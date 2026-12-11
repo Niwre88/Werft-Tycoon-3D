@@ -21,6 +21,9 @@
   var breite = 0, hoehe = 0, FOV = 38;
   var EINHEIT = new T.BoxGeometry(1, 1, 1), EBENE = new T.PlaneGeometry(1, 1);
   var KUGEL = new T.IcosahedronGeometry(1, 1);
+  var KUGEL_GLATT = new T.SphereGeometry(1, 28, 18);
+  KUGEL_GLATT.rotateX(Math.PI / 2);
+  KUGEL_GLATT.userData.geteilt = true;
   [EINHEIT, EBENE, KUGEL].forEach(function (g) { g.userData.geteilt = true; });   // werden nie freigegeben
   var licht = {}, himmel = {}, wasserMat, wellen;
   var hallenGruppe = null, hallenStand = '', hallen = [], kraene = [], lagerGruppe = null, lagerStand = -1;
@@ -153,7 +156,7 @@
   var geoCache = {};
   function walze(x, y, z0, z1, r, m, ziel) {   // stehender Zylinder
     var key = r + '|' + (z1 - z0);
-    if (!geoCache[key]) { geoCache[key] = new T.CylinderGeometry(r, r, z1 - z0, 10); geoCache[key].rotateX(Math.PI / 2); geoCache[key].userData.geteilt = true; }
+    if (!geoCache[key]) { geoCache[key] = new T.CylinderGeometry(r, r, z1 - z0, r > 5 ? 28 : 10); geoCache[key].rotateX(Math.PI / 2); geoCache[key].userData.geteilt = true; }
     var w = new T.Mesh(geoCache[key], m);
     w.position.set(x, -y, (z0 + z1) / 2);
     return setzen(w, ziel);
@@ -419,16 +422,19 @@
   function gruben() { return M.HALLEN.map(function (h) { return [h.g.x0, h.g.y0, M.KAI - 0.5, h.g.y1]; }); }
 
   function wellenKarte() {
-    var n = 128, c = document.createElement('canvas');
+    var n = 256, c = document.createElement('canvas');
     c.width = c.height = n;
     var g = c.getContext('2d'), bild = g.createImageData(n, n), a = 2 * Math.PI / n;
-    function hoch(x, y) { return Math.sin(x * a * 3 + Math.sin(y * a * 2) * 1.5) + 0.6 * Math.sin(y * a * 5 + x * a) + 0.3 * Math.sin((x + y) * a * 9); }
+    function hoch(x, y) {
+      return Math.sin(x * a * 3 + Math.sin(y * a * 2) * 1.5) + 0.6 * Math.sin(y * a * 5 + x * a) + 0.3 * Math.sin((x + y) * a * 9) +
+        0.18 * Math.sin(x * a * 17 - y * a * 6) + 0.12 * Math.sin(y * a * 23 + x * a * 11);   // feine Kräuselung
+    }
     for (var y = 0; y < n; y++) {
       for (var x = 0; x < n; x++) {
         var dx = hoch(x + 1, y) - hoch(x - 1, y), dy = hoch(x, y + 1) - hoch(x, y - 1);
-        var l = Math.sqrt(dx * dx * 0.36 + dy * dy * 0.36 + 1), i = (y * n + x) * 4;
-        bild.data[i] = (-dx * 0.6 / l * 0.5 + 0.5) * 255;
-        bild.data[i + 1] = (-dy * 0.6 / l * 0.5 + 0.5) * 255;
+        var l = Math.sqrt(dx * dx * 1.44 + dy * dy * 1.44 + 1), i = (y * n + x) * 4;
+        bild.data[i] = (-dx * 1.2 / l * 0.5 + 0.5) * 255;
+        bild.data[i + 1] = (-dy * 1.2 / l * 0.5 + 0.5) * 255;
         bild.data[i + 2] = (1 / l * 0.5 + 0.5) * 255;
         bild.data[i + 3] = 255;
       }
@@ -838,16 +844,21 @@
     us.push(sicht);
     for (var k = 0; k <= 4; k++) ts.push(t0 + (t1 - t0) * k / 4);
     function p(u, t, s) { return [u * m.L, -s * M.breite(u, t) * m.B / 2 * weit, t * m.top]; }
+    function w(u, t) { return [u * m.L / 24, t * m.top / 6]; }   // Bildkoordinaten: eine Platte 12 × 3
+    var uv = [];
     [1, -1].forEach(function (s) {
       for (var j = 0; j < us.length - 1; j++) {
         for (var k = 0; k < ts.length - 1; k++) {
           var a = p(us[j], ts[k], s), b = p(us[j + 1], ts[k], s), c = p(us[j + 1], ts[k + 1], s), d = p(us[j], ts[k + 1], s);
           pos.push.apply(pos, a.concat(b, c, a, c, d));
+          var wa = w(us[j], ts[k]), wb = w(us[j + 1], ts[k]), wc = w(us[j + 1], ts[k + 1]), wd = w(us[j], ts[k + 1]);
+          uv.push.apply(uv, wa.concat(wb, wc, wa, wc, wd));
         }
       }
     });
     var g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     g.computeVertexNormals();
     return g;
   }
@@ -860,6 +871,146 @@
       unten.unshift([-b, t * m.top]);
     }
     return oben.concat(unten);
+  }
+
+  // Stahlplatten: helles Bild mit versetzten Nähten und leichten Laufspuren, eingefärbt mit der Rumpffarbe
+  var plattenBild = null;
+  function rumpfMat(farbe) {
+    var key = 'rumpf|' + farbe;
+    if (matCache[key]) return matCache[key];
+    if (!plattenBild) {
+      var c = document.createElement('canvas');
+      c.width = c.height = 128;
+      var g = c.getContext('2d');
+      g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, 128, 128);
+      for (var i = 0; i < 60; i++) {
+        var x = zufall(i * 3.7) * 128, y = zufall(i * 5.1) * 128, l = 15 + zufall(i * 1.3) * 50;
+        var v = g.createLinearGradient(0, y, 0, y + l);
+        v.addColorStop(0, 'rgba(70,55,45,0.12)'); v.addColorStop(1, 'rgba(70,55,45,0)');
+        g.fillStyle = v; g.fillRect(x, y, 1 + zufall(i) * 2, l);
+      }
+      g.fillStyle = 'rgba(0,0,0,0.2)';
+      g.fillRect(0, 0, 128, 1.5); g.fillRect(0, 64, 128, 1.5);   // Längsnähte
+      g.fillRect(0, 0, 1.5, 64); g.fillRect(64, 64, 1.5, 64);    // Stoßnähte, versetzt
+      plattenBild = new T.CanvasTexture(c);
+      plattenBild.colorSpace = T.SRGBColorSpace;
+      plattenBild.wrapS = plattenBild.wrapT = T.RepeatWrapping;
+      plattenBild.anisotropy = 8;
+    }
+    return (matCache[key] = new T.MeshStandardMaterial({ color: farbe, map: plattenBild, roughness: 0.45, metalness: 0.2, side: T.DoubleSide }));
+  }
+  // Stab von Punkt zu Punkt (Weltkoordinaten), d = Dicke
+  var X_ACHSE = new T.Vector3(1, 0, 0);
+  function stange(x0, y0, z0, x1, y1, z1, d, m, ziel) {
+    var dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, l = Math.hypot(dx, dy, dz);
+    if (l < 0.01) return null;
+    var k = new T.Mesh(EINHEIT, m);
+    k.scale.set(l, d, d);
+    k.position.set((x0 + x1) / 2, -(y0 + y1) / 2, (z0 + z1) / 2);
+    k.quaternion.setFromUnitVectors(X_ACHSE, new T.Vector3(dx / l, -dy / l, dz / l));
+    return setzen(k, ziel, false);
+  }
+  // Reling entlang eines Linienzugs [[x, y], ...] in Höhe z: Handlauf, Mitteldraht, Stützen
+  function reling(punkte, z, m, ziel) {
+    var rest = 0;
+    for (var i = 0; i < punkte.length - 1; i++) {
+      var a = punkte[i], b = punkte[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      stange(a[0], a[1], z + 1.8, b[0], b[1], z + 1.8, 0.35, m, ziel);
+      stange(a[0], a[1], z + 0.9, b[0], b[1], z + 0.9, 0.18, m, ziel);
+      for (var d = rest; d < l; d += 4) {
+        var q = d / l, x = a[0] + (b[0] - a[0]) * q, y = a[1] + (b[1] - a[1]) * q;
+        kasten(x - 0.15, y - 0.15, z, x + 0.15, y + 0.15, z + 1.8, m, ziel).castShadow = false;
+      }
+      rest = d - l;
+    }
+  }
+  var BULLAUGE = new T.CylinderGeometry(1, 1, 2, 12);   // Achse quer zum Schiff
+  BULLAUGE.userData.geteilt = true;
+  // Reling an Deck, Bullaugen, Ankertaschen (nur fertig lackierte, ganze Rümpfe)
+  function rumpfDetails(m, us, fein) {
+    var weiss = mat('#eeeeea'), glas = mat('#1c2630', { roughness: 0.15, metalness: 0.4 }), rand = mat('#c9ced3', { metalness: 0.5, roughness: 0.4 });
+    [1, -1].forEach(function (s) {
+      reling(us.map(function (u) { return [u * m.L, s * (M.breite(u, 1) * m.B / 2 - 0.4)]; }), m.top, weiss, fein);
+      var tb = m.tw + (0.84 - m.tw) * 0.55;
+      for (var x = m.L * 0.1; x < m.L * 0.86; x += 7) {
+        var u = x / m.L, y = s * (M.breite(u, tb) * m.B / 2 + 0.05), z = tb * m.top;
+        if (u > 0.62 && u < 0.86) continue;   // dort steht der Name
+        [[1.5, 0.2, rand], [1, 0.35, glas]].forEach(function (b) {
+          var bu = new T.Mesh(BULLAUGE, b[2]);
+          bu.scale.set(b[0], b[1], b[0]);
+          bu.position.set(x, -y, z);
+          fein.add(bu);
+        });
+      }
+      var ya = s * M.breite(0.92, 0.82) * m.B / 2;
+      kasten(m.L * 0.92 - 1.8, ya - 0.5, 0.78 * m.top, m.L * 0.92 + 1.8, ya + 0.5, 0.86 * m.top, mat('#1b1d20'), fein);   // Ankertasche
+    });
+    reling([[0, -M.breite(0, 1) * m.B / 2 + 0.4], [0, M.breite(0, 1) * m.B / 2 - 0.4]], m.top, weiss, fein);   // am Heck
+  }
+
+  // Schaum rund ums Schiff an der Wasserlinie, vorn breiter. Dazu eine Bugwelle, die nur in Fahrt sichtbar ist.
+  var schaumBild = null, schaumMat = null;
+  function schaumBauen(m, g) {
+    if (!schaumMat) {
+      var c = document.createElement('canvas');
+      c.width = 256; c.height = 32;
+      var k = c.getContext('2d'), b = k.createImageData(256, 32);
+      function flocken(x, y, f) {   // weiches Rauschen, wiederholt sich nach 256 Bildpunkten
+        var u = x / 256 * f, v = y / 8, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+        function w(a, bb) { return zufall((a % f) * 13.7 + bb * 91.3 + f); }
+        fu = fu * fu * (3 - 2 * fu); fv = fv * fv * (3 - 2 * fv);
+        return (w(i, j) * (1 - fu) + w(i + 1, j) * fu) * (1 - fv) + (w(i, j + 1) * (1 - fu) + w(i + 1, j + 1) * fu) * fv;
+      }
+      for (var y = 0; y < 32; y++) {
+        for (var x = 0; x < 256; x++) {
+          var f = Math.pow(1 - y / 31, 1.4), n = flocken(x, y, 32) * 0.6 + flocken(x, y * 2, 64) * 0.4 + (zufall(x * 0.37 + y * 7.1) - 0.5) * 0.25;
+          var a = I.klemm((n - 0.35) * 1.8 * f, 0, 0.85) * 255, i = (y * 256 + x) * 4;
+          b.data[i] = b.data[i + 1] = b.data[i + 2] = a; b.data[i + 3] = 255;
+        }
+      }
+      k.putImageData(b, 0, 0);
+      schaumBild = new T.CanvasTexture(c);
+      schaumBild.wrapS = T.RepeatWrapping;
+      schaumMat = new T.MeshStandardMaterial({ color: '#eef3f2', alphaMap: schaumBild, transparent: true, depthWrite: false, roughness: 0.9 });
+    }
+    var tw = m.tw, z = tw * m.top + 0.25, pos = [], uv = [], rand = [];
+    for (var u = 0; u <= 1.0001; u += 0.025) rand.push([u, 1]);
+    for (u = 1; u >= -0.0001; u -= 0.025) rand.push([u, -1]);
+    var s = 0, alt = null;
+    rand.forEach(function (r, i) {
+      var vor = rand[Math.max(0, i - 1)], nach = rand[Math.min(rand.length - 1, i + 1)];
+      function pt(q) { return [q[0] * m.L, q[1] * M.breite(q[0], tw) * m.B / 2]; }
+      var p = pt(r), a = pt(vor), c = pt(nach), tx = c[0] - a[0], ty = c[1] - a[1], tl = Math.hypot(tx, ty) || 1;
+      var nx = ty / tl, ny = -tx / tl;
+      if (nx * (p[0] - m.L / 2) + ny * p[1] < 0) { nx = -nx; ny = -ny; }   // nach außen (weg von der Schiffsmitte)
+      var breit = 4 + 10 * Math.max(0, (r[0] - 0.8) / 0.2) + 4 * Math.max(0, (0.1 - r[0]) / 0.1);
+      if (alt) s += Math.hypot(p[0] - alt[0], p[1] - alt[1]);
+      alt = p;
+      pos.push(p[0], -p[1], z, p[0] + nx * breit, -(p[1] + ny * breit), z);
+      uv.push(s / 40, 0, s / 40, 1);
+    });
+    var idx = [];
+    for (var i = 0; i < rand.length - 1; i++) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+    var geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('normal', new T.Float32BufferAttribute(pos.map(function (v, j) { return j % 3 === 2 ? 1 : 0; }), 3));
+    geo.setIndex(idx);
+    var ring = new T.Mesh(geo, schaumMat);
+    ring.renderOrder = 1;
+    // Bugwelle: zwei Streifen schräg nach hinten außen, Länge je nach Fahrt (scale.x)
+    var welle = new T.Group();
+    welle.position.set(m.L, 0, z);
+    [1, -1].forEach(function (seite) {
+      var st = new T.Mesh(EBENE, schaumMat);
+      st.scale.set(m.L * 0.45, 7, 1);
+      st.position.set(-m.L * 0.21, -seite * m.B * 0.42, 0.05);
+      st.rotation.z = seite * 0.32;
+      welle.add(st);
+    });
+    welle.visible = false;
+    g.add(ring, welle);
+    g.userData.schaum = { ring: ring, welle: welle, hoehe: tw * m.top };
   }
 
   var namenCache = {};
@@ -880,10 +1031,13 @@
   function schiffBauen(m, st) {
     var g = new T.Group(), f = m.f, far = st.lackiert ? f.farben : M.ROH, sicht = st.sicht == null ? 1 : st.sicht;
     if (st.lackiert && (st.extras || []).indexOf('eisklasse') >= 0) far = Object.assign({}, far, { rumpf: '#a3302a', streifen: '#f4f4f0' });   // Eisklasse: roter Rumpf
-    function huelle(geo, farbe) { setzen(new T.Mesh(geo, mat(farbe, { side: T.DoubleSide, roughness: 0.6 })), g); }
+    function huelle(geo, farbe) { setzen(new T.Mesh(geo, rumpfMat(farbe)), g); }
     huelle(rumpfBand(m, sicht, 0, m.tw, 1), far.boden);
     huelle(rumpfBand(m, sicht, m.tw, 1, 1), far.rumpf);
-    if (st.lackiert) huelle(rumpfBand(m, sicht, 0.84, 0.88, 1.01), far.streifen);
+    if (st.lackiert) {
+      huelle(rumpfBand(m, sicht, 0.84, 0.88, 1.01), far.streifen);
+      huelle(rumpfBand(m, sicht, m.tw, m.tw + 0.03, 1.004), '#2a2d31');   // Wasserpass
+    }
     // Deck, Heckspiegel, Schnittfläche des unfertigen Rumpfs, Blocknähte
     var us = [];
     for (var u = 0; u < sicht - 1e-4; u += 0.02) us.push(u);
@@ -901,15 +1055,19 @@
         if (ub < sicht) prisma(querschnitt(m, ub, 1.012), 'x', ub * m.L - 0.4, ub * m.L + 0.4, mat('#3a2e28'), g);
       }
     }
-    aufbautenBauen(m, st, far, g);
+    var fein = new T.Group();   // kleine Teile, am Ende zu wenigen Körpern zusammengefasst
+    aufbautenBauen(m, st, far, g, fein);
     ausstattungBauen(m, st, far, g);
+    if (st.lackiert && sicht >= 1) rumpfDetails(m, us, fein);
+    g.add(zusammenfassen(fein));
+    if (st.lackiert && sicht >= 1) schaumBauen(m, g);
     if (st.lackiert && sicht >= 1 && m.name) {
-      var hellerRumpf = far.rumpf === '#f4f2ec', w = m.L * 0.26, yb = M.breite(0.8, 0.6) * m.B / 2 + 0.4;
+      var hellerRumpf = far.rumpf === '#f4f2ec', w = m.L * 0.2, yb = M.breite(0.64, 0.6) * m.B / 2 + 0.4;
       var schild = namensSchild(m.name, hellerRumpf ? '#1f3f6b' : '#f2f2f2');
       [1, -1].forEach(function (seite) {
         var n = new T.Mesh(EBENE, schild);
         n.scale.set(w, w / 8, 1);
-        n.position.set(m.L * 0.78, -seite * yb, m.top * 0.58);
+        n.position.set(m.L * 0.74, -seite * yb, m.top * 0.58);
         if (seite > 0) n.rotation.x = Math.PI / 2; else n.rotation.set(Math.PI / 2, 0, Math.PI, 'ZYX');
         g.add(n);
       });
@@ -917,7 +1075,7 @@
     return g;
   }
 
-  function aufbautenBauen(m, st, far, g) {
+  function aufbautenBauen(m, st, far, g, fein) {
     var f = m.f, n = f.aufbauten.length;
     var zeigen = st.fertig ? n : Math.min(n, Math.ceil(st.stufe * (n + 0.6)));
     var leuchten = st.elektro > 0.4 || st.fertig;
@@ -930,13 +1088,22 @@
       else gebaeude([x0, y0, x1, y1], z0, z1 - z0, far.aufbau, I.mischenHex(far.aufbau, '#9aa3aa', 0.25), anzahl, 0,
         a.reihen || 1, g, !!a.bullaugen, !leuchten || !!a.luken);
       if (!roh && a.fenster && i === n - 1) kasten(x1 - 7, y0 - 3, z1 - 1.6, x1, y1 + 3, z1 - 0.6, mat(far.aufbau), g);   // Brückennock
+      if (!roh && st.lackiert) {   // Deckskante mit Reling oben herum
+        kasten(x0 - 0.6, y0 - 0.8, z1 - 0.4, x1 + 0.6, y1 + 0.8, z1 + 0.3, mat(I.mischenHex(far.aufbau, '#6b737b', 0.35)), fein);
+        reling([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], z1 + 0.3, mat('#eeeeea'), fein);
+      }
     });
     var boote = { kreuzfahrtschiff: [8, 0.2, 0.075], grosskreuzer: [9, 0.18, 0.07], faehre: [5, 0.3, 0.09] }[m.typ];
     if (boote && zeigen >= 2 && st.lackiert) {
       var zB = f.aufbauten[1].y0 * m.hd + 1.5, yB = m.B / 2 * 0.86 + 1.5;
       for (var b = 0; b < boote[0]; b++) {
         var bx = m.L * (boote[1] + b * boote[2]);
-        [1, -1].forEach(function (s) { kasten(bx, s * yB - 1.5, zB, bx + m.L * 0.05, s * yB + 1.5, zB + 3, mat('#f07a1a'), g); });
+        [1, -1].forEach(function (s) {
+          var bl = m.L * 0.05;
+          kasten(bx, s * yB - 1.5, zB, bx + bl, s * yB + 1.5, zB + 1.8, mat('#f07a1a'), fein);
+          kasten(bx + bl * 0.08, s * yB - 1.2, zB + 1.8, bx + bl * 0.92, s * yB + 1.2, zB + 3, mat('#f3f1ea'), fein);
+          [bx + bl * 0.15, bx + bl * 0.85].forEach(function (dx) { kasten(dx - 0.3, s * yB - 2.2 * s - 0.3, zB, dx + 0.3, s * yB + 0.3, zB + 4.5, mat('#8c939a'), fein); });   // Davits
+        });
       }
     }
     if (st.fertig && (m.typ === 'kreuzfahrtschiff' || m.typ === 'grosskreuzer')) {
@@ -950,9 +1117,11 @@
     if (f.kuppeln && (st.stufe > 0.1 || st.fertig)) {
       f.kuppeln.forEach(function (u, i) {
         if (!st.fertig && i / f.kuppeln.length > st.stufe * 1.3) return;
-        var r = m.B * 0.36, k = setzen(new T.Mesh(KUGEL, mat(st.lackiert ? far.kuppel || '#e9e6dd' : M.ROH.kuppel, { flatShading: false })), g);
+        var r = m.B * 0.36, farbe = mat(st.lackiert ? far.kuppel || '#e9e6dd' : M.ROH.kuppel, { roughness: 0.5 });
+        var k = setzen(new T.Mesh(KUGEL_GLATT, farbe), g);
         k.scale.set(r, r, r);
         k.position.set(u * m.L, 0, m.top + r * 0.55);
+        walze(u * m.L, 0, m.top, m.top + r * 0.55, r * 0.99, farbe, g);   // Sockel bis zur Mitte der Kugel
       });
     }
     if ((st.extras || []).length && (st.fertig || st.stufe > 0.7)) extrasBauen(m, st.extras, g);
@@ -961,6 +1130,10 @@
       var bw = m.B * 0.16, z1 = sch.y1 * m.hd;
       kasten(sch.x0 * m.L, -bw, sch.y0 * m.hd, sch.x1 * m.L, bw, z1, mat(far.schornstein), g);
       kasten(sch.x0 * m.L - 0.2, -bw - 0.2, z1 - 2.5, sch.x1 * m.L + 0.2, bw + 0.2, z1, mat('#1b1d20'), g);
+      if (st.lackiert) {   // Reedereiband
+        var band = far.streifen === far.schornstein ? '#f4f4f0' : far.streifen, zb = z1 - (z1 - sch.y0 * m.hd) * 0.32;
+        kasten(sch.x0 * m.L - 0.15, -bw - 0.15, zb - 1.6, sch.x1 * m.L + 0.15, bw + 0.15, zb + 1.6, mat(band), g);
+      }
       g.userData.rauch = [(sch.x0 + sch.x1) / 2 * m.L, z1 + 2];
     }
     var ma = f.mast;
@@ -1034,6 +1207,15 @@
     var h = kurs || 0, g = e.gruppe;
     g.position.set(m.x, -m.y, m.zk);
     g.rotation.z = -h;
+    var sm = g.userData.schaum;
+    if (sm) {   // Schaum nur, wenn das Schiff im Wasser schwimmt; Bugwelle je nach Fahrt
+      var t = zt.echtT, v = e.t != null && t > e.t ? Math.hypot(m.x - e.px, m.y - e.py) / (t - e.t) : 0;
+      e.fahrt = (e.fahrt || 0) + (I.klemm(v / 25, 0, 1) - (e.fahrt || 0)) * 0.1;
+      e.px = m.x; e.py = m.y; e.t = t;
+      sm.ring.visible = Math.abs(m.zk + sm.hoehe - M.WZ) < 1.5;
+      sm.welle.visible = sm.ring.visible && e.fahrt > 0.05;
+      sm.welle.scale.set(0.4 + e.fahrt * 0.6, 0.6 + e.fahrt * 0.6, 1);
+    }
     if (g.userData.radar) g.userData.radar.rotation.z = zt.echtT * 2.5;
     if (st.rauch && g.userData.rauch && Math.random() < 0.35) {
       var r = g.userData.rauch, q = bild(m.x + Math.cos(h) * r[0], m.y + Math.sin(h) * r[0], m.zk + r[1]);
@@ -1325,6 +1507,7 @@
     wasserMat.color.set(s.wetter === 'sturm' ? '#3a4d52' : I.mischenHex('#1d3139', '#41686f', z.hell));
     var wind = s.wetter === 'sturm' ? 3 : 1;
     wellen.offset.x += dt * 0.02 * wind; wellen.offset.y += dt * 0.012 * wind;
+    if (schaumBild) schaumBild.offset.x -= dt * 0.03;
     wasserMat.normalScale.set(0.35 * wind, 0.35 * wind);
     // Spiegelungen: Himmel ab und zu neu einfangen (kostet etwas Zeit)
     umgebungUhr -= dt;

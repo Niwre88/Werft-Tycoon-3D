@@ -9,7 +9,7 @@
 <body>
 <!-- Testwerkzeug: zeigt die Werft zu einer bestimmten Spielwoche.
      Parameter: ?woche=30&saat=7&bilder=0&wetter=regen&bisSignal=stapellauf&sek=3&ruf=60&typ=faehre&halle2=1
-     Kamera: &dreh=0.8 dreht, &zoom=2.5&zx=900&zy=300 vergrößert, &live=1 lässt das Bild weiterlaufen -->
+     Kamera: &dreh=0.8 dreht, &kipp=-0.3 flacher, &zoom=2.5&zx=900&zy=300 vergrößert, &live=1 lässt das Bild weiterlaufen -->
 <div id="buehne"><canvas id="werft"></canvas></div>
 <script src="../js/data.js"></script>
 <script src="../js/logic.js"></script>
@@ -51,7 +51,7 @@
   }
   // ?zoom=2.5&zx=900&zy=300 -> Kamera vergrößert auf den Bildpunkt zx/zy
   var ansicht = WT.Render3D;
-  if (q.get('dreh')) { R.zeichne(s, 16, 1); WT.Render3D.kamera.drehen(Number(q.get('dreh')), 0); for (var kd = 0; kd < 60; kd++) R.zeichne(s, 33, 0); }
+  if (q.get('dreh') || q.get('kipp')) { R.zeichne(s, 16, 1); WT.Render3D.kamera.drehen(Number(q.get('dreh') || 0), Number(q.get('kipp') || 0)); for (var kd = 0; kd < 60; kd++) R.zeichne(s, 33, 0); }
   if (q.get('zoom')) {
     R.zeichne(s, 16, 1);
     ansicht.kamera.zoomen(Number(q.get('zoom')), q.get('zx') ? Number(q.get('zx')) : null, q.get('zy') ? Number(q.get('zy')) : null);

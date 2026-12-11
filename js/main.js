@@ -139,10 +139,20 @@
 
   // Kurze Einblendung unten, ohne das Spiel anzuhalten
   var toastZeit = null;
-  function toast(text) {
+  // Kurze Einblendung oben im Werftbild. ziel: Element, zu dem ein Klick auf die Einblendung springt
+  function toast(text, ziel) {
     var el = document.getElementById('toast');
-    if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'toast';
+      (document.getElementById('buehne') || document.body).appendChild(el);
+      el.addEventListener('click', function () {
+        if (el.ziel) el.ziel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.remove('sichtbar');
+      });
+    }
     el.textContent = text;
+    el.ziel = ziel || null;
+    el.classList.toggle('klickbar', !!ziel);
     el.classList.add('sichtbar');
     clearTimeout(toastZeit);
     toastZeit = setTimeout(function () { el.classList.remove('sichtbar'); }, 3500);
@@ -215,7 +225,9 @@
     if (neu) {
       if (annehmbar(s)) autoPause('leerAnfrage');
       autoPause('anfrage');
-      if (tempo > 0) toast('Neue Anfrage eingegangen.');
+      var a = s.angebote[s.angebote.length - 1];
+      if (tempo > 0) toast('Neue Anfrage: ' + D.schiffe[a.typ].name + ' für ' + a.kunde + '. Annehmen oder ablehnen unter „Anfragen“ (antippen).',
+        document.getElementById('angebote'));
     }
     if (s.status === 'pleite') klang('schlecht');
   }
