@@ -34,6 +34,11 @@
     var vorAusdocken = s.projekte.filter(function (p) { return p.phase === 'planung' || L.ablaufIndex(p.phase) >= 0; }).length;
     if (!opts.vorbau && vorAusdocken >= s.docks.length) passend = [];
     passend.sort(function (a, b) { return b.preis - a.preis; });   // das größte Schiff zuerst
+    // Wie ein Einsteiger nach dem Tutorial: ganz am Anfang den kleinen Einstiegsauftrag nehmen
+    if (!s.projekte.length && !s.stats.abgeliefert) {
+      var klein = passend.filter(function (a) { return WT.DATA.schiffe[a.typ].nurAmStart; });
+      if (klein.length) passend = klein;
+    }
     if (passend.length) L.annehmen(s, passend[0].id);
     // Standorte: den größten erlaubten Auftrag starten, wenn Geld da ist
     Object.keys(WT.DATA.standorte).forEach(function (ort) {

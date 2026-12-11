@@ -162,6 +162,7 @@
     };
     for (var i = 0; i < st.docks; i++) s.docks.push({ projekt: null });
     for (var k = 0; k < st.kais; k++) s.kais.push({ projekt: null });
+    Object.keys(D.schiffe).forEach(function (t) { if (D.schiffe[t].nurAmStart) s.angebote.push(neuesAngebot(s, t)); });
     angeboteAuffuellen(s, true);
     log(s, 'Erster Arbeitstag in Papenburg. Die Dockhalle ist größer als auf den Fotos.', 'gut');
     ereignisAusloesen(s, 'willkommen', {});
@@ -172,18 +173,21 @@
 
   function verfuegbareTypen(s) {
     var gross = s.docks.some(function (d) { return d.gross; });
-    return Object.keys(D.schiffe).filter(function (t) { return s.ruf >= D.schiffe[t].ruf && (gross || !D.schiffe[t].grossesDock); });
+    return Object.keys(D.schiffe).filter(function (t) {
+      var T = D.schiffe[t];
+      return !T.nurAmStart && s.ruf >= T.ruf && (gross || !T.grossesDock);
+    });
   }
 
-  function neuesAngebot(s) {
+  function neuesAngebot(s, festerTyp) {
     var A = D.angebote;
-    var typId = waehle(s, verfuegbareTypen(s));
+    var typId = festerTyp || waehle(s, verfuegbareTypen(s));
     if (typId === 'kreuzfahrtschiff' && s.krise && s.krise.turkuVerkauft && zufall(s) < D.krise.turku.rivaleChance) {
       log(s, 'Eine Reederei hat ihr Kreuzfahrtschiff in Turku bestellt. Die Konkurrenz schläft nicht.');
       typId = waehle(s, verfuegbareTypen(s).filter(function (x) { return x !== 'kreuzfahrtschiff'; }));
     }
     var T = D.schiffe[typId];
-    var kunde = waehle(s, D.kunden);
+    var kunde = T.kunde || waehle(s, D.kunden);
     var fristF = zwischen(s, A.fristStreuung[0], A.fristStreuung[1]);
     var preisF = zwischen(s, A.preisStreuung[0], A.preisStreuung[1]) *
       (1 + (1.1 - fristF) * A.fristPreisKopplung) *
@@ -934,6 +938,7 @@
     var schnitt = 0;
     GEWERKE.forEach(function (g) { schnitt += qualitaet(p, g) / GEWERKE.length; });
     if (schnitt >= R.qualitaetGutAb) ruf += R.qualitaetGut;
+    if (T.rufFaktor) ruf = Math.round(ruf * T.rufFaktor);   // kleines Schiff: weniger Ruf, im Guten wie im Schlechten
     s.ruf = begrenzen(s.ruf + ruf, 0, 100);
 
     // Verdeckte Mängel, die keiner gefunden hat, kommen manchmal wieder

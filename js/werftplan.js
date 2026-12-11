@@ -230,8 +230,21 @@
 
   /* ---------- Schiffe ----------------------------------------------------- */
   /* Schiffsformen: Bruchteile von Länge (x) und Rumpfhöhe (y, nach oben). Heck links, Bug rechts.
-     Aufbauten: fenster = Fensterreihe, bullaugen = runde Fenster, luken = Lüftungsöffnungen in Reihen. */
+     Aufbauten: fenster = Fensterreihe, bullaugen = runde Fenster, luken = Lüftungsöffnungen in Reihen.
+     breite = Breite im Verhältnis zur Länge (Standard 0,155). */
   var FORMEN = {
+    hafenschlepper: {
+      L: 95, H: 34, tiefgang: 0.5, oben: 3.0, breite: 0.3,
+      rumpf: [[0, 0.95], [0.03, 0.5], [0.1, 0.12], [0.2, 0], [0.78, 0], [0.92, 0.35], [1.0, 1.25]],
+      deck: [[0.97, 1.2], [0.7, 1.05], [0.03, 1.0]],
+      aufbauten: [
+        { x0: 0.46, x1: 0.78, y0: 1.0, y1: 1.55, ab: 0.1, bullaugen: 4 },
+        { x0: 0.54, x1: 0.74, y0: 1.55, y1: 2.1, ab: 0.4, fenster: 4 }
+      ],
+      schornstein: { x0: 0.36, x1: 0.44, y0: 1.0, y1: 2.0, ab: 0.3 },
+      mast: { x: 0.64, y0: 2.1, y1: 2.7 },
+      farben: { rumpf: '#c8402e', boden: '#2b2b2b', aufbau: '#f4f4f0', schornstein: '#d9a42b', streifen: '#f4f4f0' }
+    },
     tiertransporter: {
       L: 290, H: 56, tiefgang: 0.45, oben: 3.1,
       rumpf: [[0, 1.05], [0.02, 0.5], [0.06, 0.12], [0.12, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.12]],
@@ -272,7 +285,7 @@
       farben: { rumpf: '#3b4752', boden: '#9e3121', aufbau: '#f1ede2', schornstein: '#c8402e', streifen: '#f1ede2', kuppel: '#e9e6dd' }
     },
     kreuzfahrtschiff: {
-      L: 420, H: 58, tiefgang: 0.45, oben: 4.7,
+      L: 420, H: 58, tiefgang: 0.45, oben: 4.7, breite: 0.17,
       rumpf: [[0, 1.15], [0.01, 0.5], [0.05, 0.1], [0.1, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.25]],
       deck: [[0.97, 1.18], [0.9, 1.1], [0.02, 1.1]],
       aufbauten: [
@@ -308,7 +321,7 @@
 
   function masse(typ, x, y, zk) {
     var f = form(typ), L = f.L * 0.95, hd = f.H * 0.8, deck = f.deck[f.deck.length - 1][1];
-    return { f: f, typ: typ, x: x, y: y, zk: zk, L: L, B: L * (typ === 'kreuzfahrtschiff' ? 0.17 : 0.155), hd: hd, top: deck * hd, tw: f.tiefgang / deck * 0.6 };
+    return { f: f, typ: typ, x: x, y: y, zk: zk, L: L, B: L * (f.breite || 0.155), hd: hd, top: deck * hd, tw: f.tiefgang / deck * 0.6 };
   }
   function kielSchwimmend(m) { return WZ - m.tw * m.top; }
 

@@ -1,7 +1,7 @@
 # Fehnwerft – Werft-Tycoon 3D
 
 Ein Browserspiel auf Deutsch: Du leitest eine Werft an der Ems in Papenburg und arbeitest dich
-vom Tiertransporter über Fähre und Gastanker bis zum Kreuzfahrtschiff hoch.
+vom kleinen Hafenschlepper über Tiertransporter, Fähre und Gastanker bis zum Kreuzfahrtschiff hoch.
 Termin, Budget und Qualität ziehen dabei ständig in verschiedene Richtungen.
 
 **▶ Direkt spielen:** https://niwre88.github.io/Werft-Tycoon-3D/

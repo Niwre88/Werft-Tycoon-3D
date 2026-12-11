@@ -223,6 +223,32 @@
     // Schiffstypen. Preise, Arbeit und Material sind Spielwerte (erfunden).
     // Arbeit in Mann-Wochen (MW). maxPersonal = so viele Leute können gleichzeitig daran arbeiten.
     schiffe: {
+      // Kleiner Einstiegsauftrag: in rund 15 Wochen fertig, damit man früh Ausdocken, Probefahrt und Zahlung erlebt.
+      hafenschlepper: {
+        name: 'Hafenschlepper',
+        ruf: 0,
+        nurAmStart: true,             // nur einmal als feste Anfrage beim Spielstart
+        kunde: { name: 'Schleppreederei Dollart', wankelmut: 0.2 },
+        rufFaktor: 0.4,               // Ruf bei Ablieferung (Plus wie Minus) zählt nur zu 40 %
+        preis: 1900000,
+        fristWochen: 23,
+        strafeAnteil: 0.025,
+        maxStrafeAnteil: 0.3,
+        minQualitaet: [50, 62],
+        bloecke: 3,
+        tiefgang: 4.8,
+        probefahrtWochen: 1,
+        arbeit:      { paneele: 12, sektionen: 16, leitungen: 4, bloecke: 8,  dock: 10, maschine: 8,  elektro: 8,  technik: 4, innenausbau: 6 },
+        maxPersonal: { paneele: 8,  sektionen: 8,  leitungen: 3, bloecke: 6,  dock: 6,  maschine: 3,  elektro: 3,  technik: 2, innenausbau: 3 },
+        material: {
+          stahl:       { kosten: 140000, lieferzeit: 2 },
+          elektro:     { kosten: 70000,  lieferzeit: 4 },
+          maschine:    { kosten: 220000, lieferzeit: 7 },
+          technik:     { kosten: 60000,  lieferzeit: 6 },
+          innenausbau: { kosten: 40000,  lieferzeit: 5 }
+        },
+        namen: ['Fehnbulle', 'Emsknecht', 'Wattwurm', 'Dollartstier', 'Hafenkater', 'Pollerfritz']
+      },
       tiertransporter: {
         name: 'Tiertransporter',
         ruf: 0,                       // nötiger Ruf für Angebote
@@ -379,7 +405,7 @@
         ohneWasser: 0.72,             // ohne nötigen Aufstau ist die nutzbare Rinne schmaler
         engstellen: { schleuse: 70, bruecke: 80, sperrwerk: 90 },   // Durchfahrtsbreiten in Metern
         schiffe: {                    // Breite und Länge in Metern (Spielwerte)
-          tiertransporter: [20, 110], faehre: [27, 160], gastanker: [30, 175], kreuzfahrtschiff: [40, 280]
+          hafenschlepper: [11, 32], tiertransporter: [20, 110], faehre: [27, 160], gastanker: [30, 175], kreuzfahrtschiff: [40, 280]
         },
         wind: { sonnig: 0.15, wolkig: 0.3, regen: 0.45, nebel: 0.2, schnee: 0.5, sturm: 0.8 },
         sauberRuf: 1,                 // Ruf für eine Fahrt ganz ohne Berührung
@@ -835,7 +861,7 @@
         { ziel: '#b-hilfe', titel: 'Anleitung und Einstellungen',
           text: 'Das ? öffnet die Anleitung zum Nachlesen. Dort kannst du das Tutorial auch neu starten. Das Zahnrad daneben stellt Ton, automatische Pausen und Schwierigkeit ein.' },
         { ziel: '#angebote', titel: 'Los geht’s',
-          text: 'Nimm jetzt einen Auftrag an: Tippe bei einer Anfrage auf „Annehmen“. Für den Anfang ist der Tiertransporter mit der längsten Frist die sichere Wahl. Danach wählst du Lieferanten, das erkläre ich dir dann.' }
+          text: 'Nimm jetzt einen Auftrag an: Tippe bei einer Anfrage auf „Annehmen“. Für den Anfang ist der Hafenschlepper die sichere Wahl: klein und in rund 15 Wochen fertig. So siehst du schnell einmal den ganzen Ablauf bis zur Ablieferung. Danach wählst du Lieferanten, das erkläre ich dir dann.' }
       ],
       erstesMal: {
         lieferanten: { ziel: '.qskala', titel: 'Lieferanten wählen',
