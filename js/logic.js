@@ -1834,6 +1834,7 @@
   function tick(s) {
     if (s.status !== 'laeuft' || s.entscheidung) return [];
     var signale = [];
+    verlaufMerken(s);   // die abgelaufene Woche, samt Zahlungen aus Entscheidungen zwischen den Ticks
     s.woche += 1;
     if (s.woche === D.bestenWoche && s.wert400 == null) s.wert400 = Math.round(s.geld - s.kredit);
     s.bilanz = { lohn: 0, fix: 0, zinsen: 0, material: 0, einnahmen: 0, sonstiges: 0 };
@@ -1870,6 +1871,16 @@
     zielePruefen(s, signale);
     pleitePruefen(s);
     return signale;
+  }
+
+  // Geldverlauf für die Finanzen-Ansicht: je Woche Konto, Kredit und Wochenbilanz (höchstens D.verlaufWochen Einträge)
+  // w Woche, g Konto, k Kredit, e Einnahmen, l Löhne, m Material, f Fixkosten, z Zinsen, so Sonstiges (Kosten negativ)
+  function verlaufMerken(s) {
+    var b = s.bilanz, v = s.verlauf = s.verlauf || [];
+    if (!b || (v.length && v[v.length - 1].w === s.woche)) return;
+    v.push({ w: s.woche, g: Math.round(s.geld), k: Math.round(s.kredit), e: Math.round(b.einnahmen), l: Math.round(b.lohn),
+      m: Math.round(b.material), f: Math.round(b.fix), z: Math.round(b.zinsen), so: Math.round(b.sonstiges) });
+    if (v.length > D.verlaufWochen) v.splice(0, v.length - D.verlaufWochen);
   }
 
   /* ---------- Störfälle zum Anklicken ------------------------------------ */

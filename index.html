@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Fehnwerft – Werft-Tycoon</title>
-  <link rel="stylesheet" href="css/style.css?v=a231a31">
+  <link rel="stylesheet" href="css/style.css?v=4cabb4f">
 </head>
 <body>
   <header id="kopf">
@@ -37,41 +37,52 @@
       <div id="pause-hinweis"><b>PAUSE</b><span id="pause-grund"></span><button id="b-weiter" data-aktion="weiter"><svg class="sym"><use href="#s-play"/></svg> Weiter</button></div>
     </div>
     <section id="panels">
-      <div class="panel">
+      <div class="panel" data-bereich="auftraege">
         <h2>Aufträge &amp; Bau</h2>
         <div id="ziele" title="Werftziele: kurze Etappen mit Belohnung"></div>
         <div id="projekte"></div>
         <h3>Anfragen</h3>
         <div id="angebote"></div>
       </div>
-      <div class="panel">
+      <div class="panel" data-bereich="personal">
         <h2>Personal</h2>
         <div id="personal"></div>
       </div>
-      <div class="panel">
-        <h2>Logbuch</h2>
+      <!-- Logbuch und Finanzen teilen sich die rechte Spalte (am PC umschaltbar, auf dem Handy je ein Reiter) -->
+      <div class="panel" data-bereich="rechts">
+        <h2 class="umschalter"><button data-aktion="rechts" data-id="log" class="aktiv">Logbuch</button><button data-aktion="rechts" data-id="finanzen">Finanzen</button></h2>
         <ul id="log"></ul>
+        <div id="finanzen" hidden></div>
       </div>
     </section>
   </main>
+
+  <!-- Reiterleiste nur auf schmalen Bildschirmen: zeigt immer nur einen Bereich -->
+  <nav id="reiter" aria-label="Bereiche">
+    <button data-aktion="reiter" data-id="auftraege" class="aktiv"><svg class="sym"><use href="#s-schiff"/></svg>Aufträge<i></i></button>
+    <button data-aktion="reiter" data-id="personal"><svg class="sym"><use href="#s-leute"/></svg>Personal<i></i></button>
+    <button data-aktion="reiter" data-id="finanzen"><svg class="sym"><use href="#s-kurve"/></svg>Finanzen<i></i></button>
+    <button data-aktion="reiter" data-id="log"><svg class="sym"><use href="#s-buch"/></svg>Logbuch<i></i></button>
+  </nav>
 
   <div id="leiste" class="versteckt"></div>
   <div id="modal" class="versteckt"><div class="box" id="modal-box"></div></div>
 
   <!-- Reihenfolge wichtig: erst Werte, dann Logik, dann Anzeige. Keine Module, damit es per Doppelklick läuft. -->
-  <script src="js/data.js?v=a231a31"></script>
-  <script src="js/sound.js?v=a231a31"></script>
-  <script src="js/musik.js?v=a231a31"></script>
-  <script src="js/logic.js?v=a231a31"></script>
-  <script src="lib/three.js?v=a231a31"></script>
-  <script src="js/render.js?v=a231a31"></script>
-  <script src="js/werftplan.js?v=a231a31"></script>
-  <script src="js/render-3d-nach.js?v=a231a31"></script>
-  <script src="js/render-3d.js?v=a231a31"></script>
-  <script src="js/render-3d-leben.js?v=a231a31"></script>
-  <script src="js/emsfahrt.js?v=a231a31"></script>
-  <script src="js/emsfahrt-3d.js?v=a231a31"></script>
-  <script src="js/ui.js?v=a231a31"></script>
-  <script src="js/main.js?v=a231a31"></script>
+  <script src="js/data.js?v=4cabb4f"></script>
+  <script src="js/sound.js?v=4cabb4f"></script>
+  <script src="js/musik.js?v=4cabb4f"></script>
+  <script src="js/logic.js?v=4cabb4f"></script>
+  <script src="lib/three.js?v=4cabb4f"></script>
+  <script src="js/render.js?v=4cabb4f"></script>
+  <script src="js/werftplan.js?v=4cabb4f"></script>
+  <script src="js/render-3d-nach.js?v=4cabb4f"></script>
+  <script src="js/render-3d.js?v=4cabb4f"></script>
+  <script src="js/render-3d-leben.js?v=4cabb4f"></script>
+  <script src="js/emsfahrt.js?v=4cabb4f"></script>
+  <script src="js/emsfahrt-3d.js?v=4cabb4f"></script>
+  <script src="js/finanzen.js?v=4cabb4f"></script>
+  <script src="js/ui.js?v=4cabb4f"></script>
+  <script src="js/main.js?v=4cabb4f"></script>
 </body>
 </html>

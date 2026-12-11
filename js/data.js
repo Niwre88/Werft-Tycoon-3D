@@ -169,6 +169,7 @@
     leitungenNachholFaktor: 1.5,
     // Terminprognose in der Auftragskarte: unter `knapp` Wochen Puffer gelb, über der Frist rot. horizont = so weit rechnet sie voraus
     termin: { knapp: 3, horizont: 260 },
+    verlaufWochen: 520,   // so viele Wochen Geldverlauf merkt sich das Spiel für die Finanzen-Ansicht (10 Jahre)
 
     personal: {
       stamm: { name: 'Stamm', lohn: 2800, einstellen: 6000, entlassen: 10000, leistung: 1.0, qualitaet: 0 },

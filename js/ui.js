@@ -34,6 +34,9 @@
     fabrik: 'M3 21V10l6 4v-4l6 4V4h4v17zM2 21h20M7 17h2M12 17h2',
     kran: 'M7 21V3M3 5h18M7 3L3 5M7 3l9 2M18 5v7M16 12h4v2.5h-4zM4 21h6',
     ort: 'M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z' + kreis(12, 10, 2),
+    buch: 'M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19M9 7.5h6M9 11h6',
+    leute: kreis(9, 8, 3) + kreis(17, 9.5, 2.3) + 'M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M15.5 14.6c3 0 5.5 2 5.5 5.4',
+    kurve: 'M3 20h18M4 16l5-5 4 3 7-8M16 6h4v4',
     saeulen: 'M3 9h18L12 4zM6 9v9M10 9v9M14 9v9M18 9v9M3 20.5h18',
     auge: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z' + kreis(12, 12, 3),
     pokal: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 21h8M9 18h6',
@@ -70,7 +73,17 @@
 
   function init() {
     symboleAnlegen();
-    ['w-geld', 'w-kredit', 'w-ruf', 'w-zeit', 'w-wetter', 'projekte', 'angebote', 'personal', 'log', 'modal', 'modal-box', 'pause-hinweis', 'pause-grund', 'leiste', 'ziele', 'stoerfall'].forEach(function (id) { el[id] = $(id); });
+    ['w-geld', 'w-kredit', 'w-ruf', 'w-zeit', 'w-wetter', 'projekte', 'angebote', 'personal', 'log', 'modal', 'modal-box', 'pause-hinweis', 'pause-grund', 'leiste', 'ziele', 'stoerfall', 'finanzen', 'reiter'].forEach(function (id) { el[id] = $(id); });
+    document.body.classList.add('reiter-' + reiter);
+    el['w-geld'].title = 'Antippen: Finanzen mit Verlauf und Bilanz';
+    el['w-geld'].addEventListener('click', function (ev) { if (!ev.target.closest('button')) bereichZeigen('finanzen'); });
+    // Spielstand aus einer Datei laden
+    el['modal-box'].addEventListener('change', function (ev) {
+      if (ev.target.id !== 'datei-laden' || !ev.target.files[0]) return;
+      var leser = new FileReader();
+      leser.onload = function () { ladenPruefen(String(leser.result)); };
+      leser.readAsText(ev.target.files[0]);
+    });
     // Ein Klick-Verteiler für alle Knöpfe mit data-aktion
     document.body.addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-aktion]');
@@ -196,6 +209,41 @@
         break;
       case 'weiter':
         M.weiter();
+        break;
+      case 'reiter':     // Handy: Bereich wechseln
+        bereichZeigen(d.id);
+        break;
+      case 'rechts':     // PC: rechte Spalte Logbuch oder Finanzen
+        rechts = d.id;
+        aktualisieren(M.stand());
+        break;
+      case 'fin-bereich':
+        WT.Finanzen.bereich(d.id);
+        aktualisieren(M.stand());
+        break;
+      case 'sichern':
+        spielstandSichern();
+        break;
+      case 'datei-waehlen':
+        $('datei-laden').click();
+        break;
+      case 'text-laden':
+        ladenPruefen($('stand-text').value);
+        break;
+      case 'text-kopieren':
+        var feld = $('stand-text');
+        feld.value = M.spielstandText();
+        feld.select();
+        try { navigator.clipboard.writeText(feld.value); } catch (e) { /* markiert ist er trotzdem */ }
+        break;
+      case 'laden-ja':
+        var neu = ladenStand;
+        ladenStand = null; einstOffen = false; modalSchluessel = null;
+        M.spielstandSetzen(neu);
+        break;
+      case 'laden-nein':
+        ladenStand = null; modalSchluessel = null;
+        aktualisieren(M.stand());
         break;
       case 'stoerfall':      // Eingreifen: Kamera fährt zur Stelle (damit man sieht, wo es war) und der Störfall ist behoben
         if (bild3d() && M.stand().stoerfall) { kam().fokus(M.stand().stoerfall.ort); kameraGeaendert(); }
@@ -594,7 +642,6 @@
       return '<tr><td>' + sym(g) + ' ' + D.gewerke[g].name + '</td><td>' + zaehler(s, g, 'stamm') + '</td><td>' + zaehler(s, g, 'leih') + '</td>' +
         '<td class="lage ' + lage[0] + '" title="' + e + ' arbeiten gerade">' + lage[1] + '<small>' + lage[2] + '</small></td><td>' + meisterZelle(s, g) + '</td></tr>';
     }).join('');
-    var b = s.bilanz;
     el.personal.innerHTML =
       '<table class="personal"><tr><th>Gewerk</th><th>Stamm</th><th>Leih</th><th>Lage</th><th>Meister</th></tr>' + zeilen + '</table>' +
       '<div class="kosten">' +
@@ -603,8 +650,6 @@
       '<span>Leiharbeiter am Markt noch frei</span><b>' + Math.max(0, L.leihFrei(s)) + ' von ' + L.leihMarkt(s) + '</b>' +
       '<span>Lohnkosten pro Woche</span><b>' + L.euro(L.lohnProWoche(s)) + '</b>' +
       '<span>Fixkosten, Unterhalt, Essen, Gehälter pro Woche</span><b>' + L.euro(L.fixProWoche(s)) + '</b>' +
-      '<span>Letzte Woche: Löhne / Material / Sonstiges</span><b>' + L.euro(b.lohn) + ' / ' + L.euro(b.material) + ' / ' + L.euro(b.sonstiges + b.zinsen) + '</b>' +
-      '<span>Letzte Woche: Einnahmen</span><b class="plus">' + L.euro(b.einnahmen) + '</b>' +
       '</div>' +
       '<div class="hinweis"><b>Stamm:</b> ' + L.euro(P.stamm.lohn) + '/Wo, einstellen ' + L.euro(P.stamm.einstellen) + ', entlassen ' + L.euro(P.stamm.entlassen) + '.<br>' +
       '<b>Leih:</b> ' + L.euro(P.leih.lohn) + '/Wo, einstellen ' + L.euro(P.leih.einstellen) + ', jederzeit weg. Etwas langsamer und schlampiger. Der Markt ist begrenzt.<br>' +
@@ -652,7 +697,43 @@
       '<label>Lautstärke <input type="range" min="0" max="1" step="0.05" value="' + E.lautstaerke + '" data-einst="lautstaerke"></label>' +
       '<label>Musik leiser / lauter <input type="range" min="0" max="1" step="0.05" value="' + E.musikLaut + '" data-einst="musikLaut"></label>' +
       '</div>' +
+      '<h3>Spielstand</h3><p class="klein">Der Spielstand liegt nur in diesem Browser. Als Datei gesichert geht er nicht verloren und lässt sich auf einem anderen Gerät weiterspielen.</p>' +
+      '<div class="tempo"><button data-aktion="sichern">' + sym('abwaerts') + ' Als Datei sichern</button><button data-aktion="datei-waehlen">' + sym('seite') + ' Aus Datei laden</button>' +
+      '<input type="file" id="datei-laden" accept=".json,application/json" hidden></div>' +
+      '<details class="ohne-datei"><summary>Klappt das Herunterladen nicht? Als Text kopieren und einfügen</summary>' +
+      '<textarea id="stand-text" rows="3" spellcheck="false" placeholder="Hier den kopierten Spielstand einfügen"></textarea>' +
+      '<div class="tempo"><button data-aktion="text-kopieren">Spielstand als Text kopieren</button><button data-aktion="text-laden">Text laden</button></div></details>' +
+      '<p class="klein" id="laden-fehler"></p>' +
       '<button class="aktiv" data-aktion="hilfe-zu">Fertig</button>';
+  }
+
+  // Spielstand als Datei herunterladen (Name mit Kalenderwoche, damit mehrere Stände unterscheidbar sind)
+  function spielstandSichern() {
+    var s = WT.Main.stand(), k = L.kalender(s.woche);
+    var blob = new Blob([WT.Main.spielstandText()], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'fehnwerft-' + k.jahr + '-KW' + (k.kw < 10 ? '0' : '') + k.kw + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // Geladenen Text prüfen; passt er, fragt ein Fenster, ob das laufende Spiel ersetzt werden soll
+  var ladenStand = null;
+  function ladenPruefen(text) {
+    var r = WT.Main.spielstandLesen(text), fehler = $('laden-fehler');
+    if (!r.ok) { if (fehler) fehler.textContent = r.grund; return; }
+    ladenStand = r.stand;
+    modalSchluessel = null;
+    aktualisieren(WT.Main.stand());
+  }
+  function ladenFenster() {
+    var n = ladenStand;
+    return '<h2>Spielstand laden?</h2><p>Gesichert in ' + kw(n.woche) + ': Konto ' + L.euro(n.geld) + ', Ruf ' + Math.round(n.ruf) + ', ' +
+      n.projekte.length + (n.projekte.length === 1 ? ' Schiff' : ' Schiffe') + ' im Bau. Das laufende Spiel wird dabei ersetzt.</p>' +
+      '<div class="optionen"><button class="option" data-aktion="laden-ja"><b>Ja, laden</b><span>Weiter mit dem gesicherten Stand.</span></button>' +
+      '<button class="option" data-aktion="laden-nein"><b>Abbrechen</b><span>Das laufende Spiel bleibt.</span></button></div>';
   }
 
   function frageFenster() {
@@ -832,7 +913,8 @@
       letzteEntscheidung = entsch;
     }
     leiste(s);
-    if (frageOffen) { schluessel = 'frage'; html = frageFenster(); }
+    if (ladenStand) { schluessel = 'laden'; html = ladenFenster(); }
+    else if (frageOffen) { schluessel = 'frage'; html = frageFenster(); }
     else if (einstOffen) { schluessel = 'einst'; html = einstellungenFenster(); }
     else if (hilfeOffen) { schluessel = 'hilfe'; html = hilfeFenster(); }
     else if (eingeklappt && s.entscheidung && s.status === 'laeuft') { html = null; }
@@ -1244,7 +1326,7 @@
     el.tutKarte.innerHTML = '<b class="titel">' + esc(k.titel) + '</b><p>' + esc(k.text) + '</p><div class="tut-knoepfe">' + knoepfe + '</div>';
     [el.tutFang, el.tutLicht, el.tutKarte].forEach(function (e) { e.hidden = false; });
     var ziel = k.ziel && document.querySelector(k.ziel);
-    if (ziel) tutRollen(ziel);
+    if (ziel) { bereichVon(ziel); tutRollen(ziel); }
     tutLage();
     el.tutKarte.querySelector('button.aktiv').focus({ preventScroll: true });
   }
@@ -1308,10 +1390,53 @@
     angebote(s);
     personal(s);
     logbuch(s);
+    finanzenZeigen(s);
+    reiterMarken(s);
     zieleZeigen(s);
     modal(s);
     if (tipp) tippZeigen(tipp);
     tutorialPruefen(s);
+  }
+
+  /* ---------- Bereiche: Reiter auf dem Handy, rechte Spalte am PC --------- */
+  // reiter: welcher Bereich auf dem Handy zu sehen ist; rechts: Logbuch oder Finanzen in der rechten Spalte
+  var reiter = 'auftraege', rechts = 'log';
+  function handy() { return window.matchMedia('(max-width: 700px)').matches; }
+  function bereichZeigen(id) {
+    if (id === 'log' || id === 'finanzen') rechts = id;
+    reiter = id;
+    document.body.className = document.body.className.replace(/\breiter-\S+/g, '').trim() + ' reiter-' + id;
+    aktualisieren(WT.Main.stand());
+    if (handy()) {   // Bereich oben unter dem klebenden Werftbild beginnen lassen
+      var oben = $('panels').getBoundingClientRect().top + window.scrollY - $('buehne').offsetHeight;
+      if (window.scrollY > oben) window.scrollTo(0, oben);
+    }
+  }
+  // Zu dem Bereich wechseln, in dem ein Element steht (Tutorial, Einblendung „Neue Anfrage“)
+  function bereichVon(ziel) {
+    var p = ziel && ziel.closest('[data-bereich]');
+    if (!p) return;
+    var id = p.dataset.bereich === 'rechts' ? (ziel.closest('#finanzen') ? 'finanzen' : 'log') : p.dataset.bereich;
+    if ((handy() && id !== reiter) || (p.dataset.bereich === 'rechts' && id !== rechts)) bereichZeigen(id);
+  }
+  function finanzenZeigen(s) {
+    var zeigen = rechts === 'finanzen';
+    el.finanzen.hidden = !zeigen;
+    el.log.hidden = zeigen;
+    document.querySelectorAll('[data-aktion=rechts]').forEach(function (b) { b.classList.toggle('aktiv', b.dataset.id === rechts); });
+    document.querySelectorAll('[data-aktion=reiter]').forEach(function (b) { b.classList.toggle('aktiv', b.dataset.id === reiter); });
+    if (!zeigen || !el.finanzen.offsetParent) return;   // unsichtbar: nicht rechnen
+    var fang = el.finanzen.querySelector('.fang');
+    if (fang && fang.matches(':active')) return;          // nicht unter dem Finger neu zeichnen
+    el.finanzen.innerHTML = WT.Finanzen.html(s, el.finanzen.clientWidth);
+    WT.Finanzen.anbinden(el.finanzen);
+  }
+  // Punkte an den Reitern: eine Anfrage wäre annehmbar (gelb), in einem Gewerk fehlen Leute (rot)
+  function reiterMarken(s) {
+    var b = L.bedarf(s), fehlt = L.GEWERKE.some(function (g) { return s.personal[g].stamm + s.personal[g].leih < b[g]; });
+    var anfrage = s.angebote.some(function (a) { return L.kannAnnehmen(s, a.typ); });
+    var marke = { auftraege: anfrage ? 'gelb' : '', personal: fehlt ? 'rot' : '' };
+    el.reiter.querySelectorAll('button').forEach(function (k) { k.querySelector('i').className = marke[k.dataset.id] || ''; });
   }
 
   function zieleZeigen(s) {
@@ -1363,5 +1488,5 @@
   function hilfeZeigen() { hilfeOffen = true; modalSchluessel = null; aktualisieren(WT.Main.stand()); }
   function modalOffen() { return !el.modal.classList.contains('versteckt'); }
 
-  WT.UI = { init: init, aktualisieren: aktualisieren, tempoAnzeigen: tempoAnzeigen, stoerfallAnzeigen: stoerfallAnzeigen, hilfeZeigen: hilfeZeigen, neustartFragen: neustartFragen, einstellungenZeigen: einstellungenZeigen, modalOffen: modalOffen, tutorialOffen: tutorialOffen };
+  WT.UI = { init: init, aktualisieren: aktualisieren, tempoAnzeigen: tempoAnzeigen, stoerfallAnzeigen: stoerfallAnzeigen, hilfeZeigen: hilfeZeigen, neustartFragen: neustartFragen, einstellungenZeigen: einstellungenZeigen, modalOffen: modalOffen, tutorialOffen: tutorialOffen, bereichVon: bereichVon };
 })(typeof window !== 'undefined' ? window : globalThis);

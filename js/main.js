@@ -147,7 +147,7 @@
       el = document.createElement('div'); el.id = 'toast';
       (document.getElementById('buehne') || document.body).appendChild(el);
       el.addEventListener('click', function () {
-        if (el.ziel) el.ziel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (el.ziel) { WT.UI.bereichVon(el.ziel); el.ziel.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         el.classList.remove('sichtbar');
       });
     }
@@ -242,6 +242,30 @@
   }
 
 
+  // Spielstand als Text (für Datei oder Zwischenablage) und zurück. Lesen prüft nur, setzen ersetzt das Spiel.
+  function spielstandText() { speichern(); return JSON.stringify(stand); }
+  function spielstandLesen(text) {
+    var s;
+    try { s = JSON.parse(String(text).trim()); } catch (e) { return { ok: false, grund: 'Das ist kein Spielstand (Datei oder Text unvollständig?).' }; }
+    if (!s || typeof s !== 'object' || !Array.isArray(s.projekte) || typeof s.woche !== 'number' || typeof s.geld !== 'number') {
+      return { ok: false, grund: 'Das ist kein Spielstand der Fehnwerft.' };
+    }
+    if (s.version !== D.version) return { ok: false, grund: 'Der Spielstand stammt aus einer anderen Spielversion (' + s.version + ', jetzt ' + D.version + ') und passt nicht mehr.' };
+    return { ok: true, stand: s };
+  }
+  function spielstandSetzen(s) {
+    if (WT.Emsfahrt.offen()) return;   // nicht mitten in der Emsfahrt tauschen
+    stand = s;
+    stoerfallSchalter();
+    sammler = 0;
+    pauseGrund = '';
+    tempoSetzen(0);
+    speichern();
+    WT.UI.aktualisieren(stand);
+    stand.projekte.forEach(function (p) { if (p.emsFahrt) emsfahrtStarten(p); });
+    toast('Spielstand geladen. Weiter mit Leertaste oder ▶.');
+  }
+
   // sofort = true: ohne Rückfrage (Rückfrage läuft über ein eigenes Fenster, weil confirm() nicht überall erlaubt ist)
   function neustart(sofort) {
     if (stand.status === 'laeuft' && sofort !== true) { WT.UI.neustartFragen(); return; }
@@ -314,7 +338,8 @@
     bestenliste: bestenliste,
     aktion: aktion, stand: function () { return stand; }, neustart: neustart, tempo: function () { return tempo; },
     weiter: function () { tempoSetzen(vorPause); },
-    einstellungen: function () { return einst; }, einstellungSetzen: einstellungSetzen, stoerfallBeheben: stoerfallBeheben
+    einstellungen: function () { return einst; }, einstellungSetzen: einstellungSetzen, stoerfallBeheben: stoerfallBeheben,
+    spielstandText: spielstandText, spielstandLesen: spielstandLesen, spielstandSetzen: spielstandSetzen
   };
   window.addEventListener('DOMContentLoaded', start);
 })(typeof window !== 'undefined' ? window : globalThis);

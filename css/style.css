@@ -452,3 +452,74 @@ table.personal .zaehler b { min-width: 18px; }
 .termin-kurz.spaet { --ampel: var(--schlecht); }
 .termin-kurz i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ampel); }
 .angebot > button { align-self: center; }
+
+/* Rechte Spalte: Logbuch | Finanzen */
+.panel h2.umschalter { gap: 4px; }
+.umschalter button { background: none; border: 0; padding: 0 6px; font: 600 16px var(--tafel); color: var(--leise); cursor: pointer; }
+.umschalter button.aktiv { color: var(--text); }
+.umschalter button + button { border-left: 1px solid var(--linie); }
+#w-geld { cursor: pointer; }
+
+/* Finanzen */
+#finanzen h3:first-child { margin-top: 2px; }
+.fin-satz { margin: 0 0 6px; font-size: 13px; }
+.fin-satz b { font-family: var(--zahl); }
+.fin-bereich { display: flex; gap: 4px; margin-bottom: 4px; }
+.fin-bereich button { font-size: 12px; padding: 2px 8px; }
+.fin-bereich button.aktiv { border-color: var(--gelb); color: var(--text); }
+.fin-diagramm { position: relative; }
+.fin-svg { display: block; overflow: visible; }
+.fin-svg text { fill: var(--leise); font: 11px var(--tafel); }
+.fin-svg .gitter { stroke: rgba(147,164,179,0.16); stroke-width: 1; }
+.fin-svg .null { stroke: rgba(147,164,179,0.55); stroke-width: 1; }
+.fin-svg .linie { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.fin-svg .zeiger line { stroke: var(--leise); stroke-width: 1; stroke-dasharray: 3 3; }
+.fin-svg .zeiger circle { stroke: var(--flaeche); stroke-width: 2; }
+.fin-svg .fang { fill: transparent; cursor: crosshair; touch-action: pan-y; }
+.fin-tipp { position: absolute; top: 4px; pointer-events: none; display: grid; grid-template-columns: auto auto; gap: 1px 10px;
+  background: #0f171f; border: 1px solid var(--linie); border-radius: 6px; padding: 6px 9px; font-size: 12px; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.fin-tipp > b:first-child { grid-column: 1 / -1; margin-bottom: 2px; }
+.fin-tipp span { color: var(--leise); }
+.fin-tipp b { font-family: var(--zahl); text-align: right; }
+.fin-schiffe { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(60px, 1fr) auto; gap: 5px 8px; align-items: center; font-size: 12px; }
+.fin-schiffe .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fin-schiffe .bahn { position: relative; height: 10px; }
+.fin-schiffe .bahn i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.fin-schiffe .bahn i.plus { background: #4fa3ea; }
+.fin-schiffe .bahn i.minus { background: #d9774a; }
+.fin-schiffe .bahn .achse { position: absolute; top: -3px; bottom: -3px; width: 1px; background: rgba(147,164,179,0.55); }
+.fin-schiffe .betrag, .fin-bilanz b { font-family: var(--zahl); text-align: right; white-space: nowrap; }
+.fin-bilanz { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 12px; font-size: 12px; }
+.fin-bilanz small { color: var(--leise); text-align: right; font-size: 11px; }
+.fin-bilanz .summe { border-top: 1px solid var(--linie); padding-top: 4px; font-weight: 600; }
+#finanzen .plus { color: var(--gut); }
+#finanzen .minus { color: #ff9a7a; }
+
+/* Spielstand im Einstellungsfenster */
+.ohne-datei { margin: 6px 0; font-size: 12px; color: var(--leise); }
+.ohne-datei summary { cursor: pointer; }
+.ohne-datei textarea { width: 100%; margin: 6px 0; font: 11px monospace; background: var(--grund); color: var(--text); border: 1px solid var(--linie); border-radius: 6px; }
+#laden-fehler:not(:empty) { color: var(--schlecht); }
+
+/* Reiterleiste: nur auf dem Handy, zeigt jeweils einen Bereich */
+#reiter { display: none; }
+@media (max-width: 700px) {
+  #reiter { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    background: #131c25; border-top: 1px solid var(--linie); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
+  #reiter button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 0;
+    padding: 5px 0 3px; font-size: 11px; color: var(--leise); min-height: 48px; border-radius: 8px; }
+  #reiter button .sym { width: 22px; height: 22px; }
+  #reiter button.aktiv { color: var(--gelb); background: rgba(242,185,39,0.08); }
+  #reiter button i { position: absolute; top: 4px; left: calc(50% + 8px); width: 8px; height: 8px; border-radius: 50%; display: none; }
+  #reiter button i.gelb { display: block; background: var(--gelb); }
+  #reiter button i.rot { display: block; background: var(--schlecht); }
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  #panels > .panel { display: none; }
+  body.reiter-auftraege #panels > [data-bereich=auftraege], body.reiter-personal #panels > [data-bereich=personal],
+  body.reiter-finanzen #panels > [data-bereich=rechts], body.reiter-log #panels > [data-bereich=rechts] { display: block; }
+  .umschalter button:not(.aktiv) { display: none; }
+  .umschalter button { padding-left: 0; }
+  #log { max-height: none; }
+  #panels { min-height: 60vh; }
+}

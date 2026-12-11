@@ -27,6 +27,9 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 
 - Die Klassifikationsgesellschaft auf die Werft holen: Abnahmen gehen leichter, Mängel fallen früher auf.
 - Ein Technisches Büro bauen und forschen: Standardsektionen, Leichtbau, neue Antriebe und mehr. Das erste Schiff mit neuer Technik ist ein Prototyp.
 - Terminampel: Jede Auftragskarte rechnet voraus, wann das Schiff fertig wird (grün mit Puffer, gelb knapp, rot zu spät) und nennt den Engpass. Auch Anfragen zeigen vorher, ob die Frist zu schaffen ist.
+- Finanzen: Vermögensverlauf als Kurve (mit Hinweis beim Überfahren), Gewinn je abgeliefertem Schiff und Wochen-/Quartalsbilanz. Antippen des Kontos öffnet sie.
+- Handy: Reiterleiste unten (Aufträge, Personal, Finanzen, Logbuch) mit Punkt, wenn dort etwas zu tun ist.
+- Spielstand als Datei sichern und laden (Einstellungen), zum Beispiel um vom PC aufs Handy zu wechseln.
 - Drei Schwierigkeitsstufen, Tag und Nacht, Wetter, Jahreszeiten.
 
 ## Die 3D-Werft
