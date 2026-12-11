@@ -404,6 +404,9 @@
     var sauer = D.kunden.filter(function (k) { return L.kundenStatus(s, k.name) === 'veraergert'; }).length;
     zeilen += '<div class="ausbau-zeile"><span>Reedereien: <b>' + (stamm ? stamm + ' Stammkunde' + (stamm > 1 ? 'n' : '') : 'noch keine Stammkunden') + '</b>' +
       (sauer ? ' · ' + sauer + ' verärgert' : '') + '<small>Pflegen im Haus der Reedereien am Hafen (Werftbild)</small></span></div>';
+    var ch = s.chronik || [];
+    if (ch.length) zeilen += '<div class="ausbau-zeile"><span>Werftchronik: <b>' + ch.length + ' Schiff' + (ch.length > 1 ? 'e' : '') + ' abgeliefert</b>' +
+      '<small>Rekorde und Modelle im Pavillon hinter dem Haus der Reedereien (Werftbild)</small></span></div>';
     var F = L.forschungStand(s);
     if (L.wirkung(s, 'forschung')) {
       zeilen += '<div class="ausbau-zeile"><span>Forschung: <b>' + (F.laeuft ? esc(D.forschung.projekte[F.laeuft.id].name) : 'nichts in Arbeit') + '</b><small>' +
@@ -923,6 +926,29 @@
   }
   function tempoZeile(s, p) { return '<div><div class="klein">Tempo „' + esc(p.name) + '":</div><div class="zeile">' + tempoKnoepfe(s, p) + '</div></div>'; }
 
+  // Werftchronik: Summen, Rekorde und die letzten Schiffe
+  function chronikText(s) {
+    var ch = s.chronik || [];
+    if (!ch.length) return '<div>Noch kein Schiff abgeliefert. Das erste Modell bekommt hier einen Ehrenplatz.</div>';
+    function bestes(liste, wert) { return liste.reduce(function (a, b) { return wert(b) > wert(a) ? b : a; }); }
+    var puenktlich = ch.filter(function (c) { return !c.verspaetung; }).length;
+    var summe = ch.reduce(function (a, c) { return a + c.gewinn; }, 0);
+    var reich = bestes(ch, function (c) { return c.gewinn; }), gut = bestes(ch, function (c) { return c.qualitaet; });
+    var schnell = Object.keys(D.schiffe).map(function (t) {
+      var eigene = ch.filter(function (c) { return c.typ === t; });
+      if (!eigene.length) return '';
+      var b = bestes(eigene, function (c) { return -c.bauzeit; });
+      return '<div class="klein">' + D.schiffe[t].name + ' (' + eigene.length + '×): schnellster Bau „' + esc(b.name) + '“ in ' + b.bauzeit + ' Wochen</div>';
+    }).join('');
+    return '<div><b>' + ch.length + '</b> Schiffe abgeliefert, <b>' + puenktlich + '</b> davon pünktlich. Gewinn zusammen <b class="' + (summe < 0 ? 'minus' : 'plus') + '">' + L.euro(summe) + '</b>.</div>' +
+      '<div class="klein">Bester Gewinn: „' + esc(reich.name) + '“ mit ' + L.euro(reich.gewinn) + ' · Beste Qualität: „' + esc(gut.name) + '“ mit ' + gut.qualitaet + '</div>' + schnell +
+      '<div class="angebot ausbau"><div>' + ch.slice(-10).reverse().map(function (c) {
+        return '<div class="ausbau-zeile"><span><b>' + D.schiffe[c.typ].name + ' „' + esc(c.name) + '“</b><small>' + esc(c.kunde) + ' · ' + kw(c.woche) + ' · ' + c.bauzeit + ' Wo. Bauzeit' +
+          (c.verspaetung ? ', ' + c.verspaetung + ' Wo. zu spät' : ', pünktlich') + ' · Qualität ' + c.qualitaet + (c.prototyp ? ' · Prototyp' : '') + '</small></span>' +
+          '<b class="' + (c.gewinn < 0 ? 'minus' : 'plus') + '">' + L.euro(c.gewinn) + '</b></div>';
+      }).join('') + (ch.length > 10 ? '<div class="klein">… und ' + (ch.length - 10) + ' ältere.</div>' : '') + '</div></div>';
+  }
+
   // Meister eines Gewerks: Name mit Stand oder Knopf zum Einstellen
   function meisterZelle(s, g) {
     var m = (s.meister || {})[g], MS = D.meister;
@@ -1021,6 +1047,8 @@
               '>Besuchen<br><small>' + L.euro(D.reedereien.besuch.kosten) + '</small></button></div>';
           }).join('') + '<div class="ausbau-zeile"><span><b>Werftfest</b><small>Alle Reedereien +' + FE.plus + ', ' + FE.wochen + ' Wochen lang doppelt so viele Anfragen. Höchstens einmal im Jahr.</small></span>' +
           '<button data-aktion="fest"' + (fest ? ' disabled title="wieder ab ' + kw(s.fest.sperre) + '"' : '') + '>Feiern<br><small>' + L.euro(FE.kosten) + '</small></button></div></div></div>' };
+      case 'chronik':
+        return { titel: sym('pokal') + ' Werftchronik', text: chronikText(s) };
       case 'lehre':
         var azubis = s.azubis || [];
         return { titel: sym('haken') + ' Lehrwerkstatt', text: '<div>' + (azubis.length ? '<b>' + azubis.length + '</b> Azubis in der Ausbildung' : 'Gerade keine Azubis.') +

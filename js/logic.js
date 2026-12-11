@@ -1316,6 +1316,10 @@
       bauzeit: s.woche - p.start, fristWochen: p.frist - p.start, verspaetung: verspaetung, ruf: ruf,
       qualitaet: qualitaeten, minQualitaet: p.minQualitaet
     };
+    // Werftchronik: jedes abgelieferte Schiff mit den wichtigsten Zahlen
+    (s.chronik = s.chronik || []).push({ name: p.name, typ: p.typ, kunde: p.kunde, woche: s.woche, bauzeit: s.woche - p.start,
+      verspaetung: verspaetung, qualitaet: Math.round(schnitt), prototyp: p.prototyp || null,
+      gewinn: Math.round(endpreis - strafe - k.lohn - k.material - k.sonstiges) });
     if (signale) signale.push({ typ: 'ablieferung', projekt: p.id, typSchiff: p.typ, name: p.name, zahlung: zahlung });
 
     if (p.typ === D.zielSchiff && s.krise && s.krise.staat && !s.krise.zurueckgekauft) {

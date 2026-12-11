@@ -601,7 +601,7 @@
     var baut = function (id) { return A[id] && A[id].bauBis != null; };
     var d = A.dockhalle2, A2 = WT.DATA.ausbau.dockhalle2.stufen[0];
     var f = d && d.bauBis != null ? I.klemm(1 - (d.bauBis - s.woche) / A2.wochen, 0, 1) : 0;
-    var stand = Object.keys(WT.DATA.ausbau).map(function (id) { return stufe(id) + (baut(id) ? 'b' : ''); }).join('|') + '|' + Math.round(f * 10) + '|' + (s.gf ? s.gf.id : '');
+    var stand = Object.keys(WT.DATA.ausbau).map(function (id) { return stufe(id) + (baut(id) ? 'b' : ''); }).join('|') + '|' + Math.round(f * 10) + '|' + (s.gf ? s.gf.id : '') + '|' + (s.chronik || []).length;
     if (stand === ausbauStand) return;
     ausbauStand = stand;
     if (ausbauGruppe) wegwerfen(ausbauGruppe);
@@ -689,6 +689,18 @@
       R.walze(TB.x1 - 20, TB.y1 - 20, TB.h, TB.h + 22, 0.6, mat('#3a3f44'), g);
       R.walze(TB.x1 - 20, TB.y1 - 20, TB.h + 18, TB.h + 19, 4, mat('#e8ebee'), g);   // Schüssel
     }
+    // Werftchronik: Modellteich mit den letzten acht Schiffen (wie die Schiffsnachbauten in Papenburgs Kanälen)
+    var CH = M.CHRONIK, liste = (s.chronik || []).slice(-8);
+    R.kasten(CH.x0, CH.y0, 0, CH.x1, CH.y1, 1.6, mat('#b9b6ae'), g);   // Steinkante
+    R.kasten(CH.x0 + 2, CH.y0 + 2, 1.6, CH.x1 - 2, CH.y1 - 2, 1.7, mat('#3d6f8e', { roughness: 0.15, metalness: 0.2 }), g);
+    liste.forEach(function (c, i) {
+      var m = M.masse(c.typ, 0, 0, 0), laenge = 21, k = laenge / m.L;
+      var modell = R.schiffBauen(m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true });
+      modell.scale.set(k, k, k);
+      modell.position.set(CH.x0 + 3 + (i % 4) * 24, -(CH.y0 + 11 + Math.floor(i / 4) * 18), 1.7 - m.tw * m.top * k);   // bis zur Wasserlinie eingetaucht
+      g.add(modell);
+    });
+    R.zone(ausbauZonen, 'chronik', CH.x0, CH.y0, 0, CH.x1, CH.y1, CH.h);
     // Rohbau eines Neubaus: Bodenplatte und Stützen
     function rohbau(r) {
       R.kasten(r.x0, r.y0, 0, r.x1, r.y1, 2, mat('#a7a097'), g);
