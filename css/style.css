@@ -11,7 +11,10 @@
   --gut: #5fcf7a;
   --schlecht: #ff6b5b;
   --info: #6cb6ff;
-  --zahl: "Cascadia Mono", Consolas, monospace;
+  /* Tafelschrift wie auf Werft- und Hafenschildern (DIN-Art), für Zahlen, Überschriften und Termine.
+     Bahnschrift bringt Windows mit, DIN Alternate das iPhone; ohne Internet nutzbar. */
+  --tafel: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", sans-serif;
+  --zahl: var(--tafel);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -39,12 +42,12 @@ button.extra { font-size: 11px; padding: 1px 7px; margin: 3px 4px 0 0; font-weig
   background: linear-gradient(#1d2a36, #16202a); border-bottom: 3px solid var(--gelb);
   background-image: repeating-linear-gradient(135deg, transparent 0 14px, rgba(242,185,39,0.04) 14px 28px);
 }
-.logo { font-weight: 800; font-size: 18px; white-space: nowrap; }
-.logo small { display: block; font-weight: 500; font-size: 11px; color: var(--leise); }
+.logo { font: 700 20px var(--tafel); white-space: nowrap; }
+.logo small { display: block; font: 400 11px "Segoe UI", system-ui, sans-serif; color: var(--leise); }
 .werte { display: flex; gap: 10px; flex: 1; flex-wrap: wrap; }
 .wert { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 8px; padding: 3px 10px; min-width: 130px; }
-.wert .label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--leise); }
-.wert b { font-family: var(--zahl); font-size: 15px; }
+.wert .label { display: block; font-size: 11px; color: var(--leise); }
+.wert b { font-family: var(--zahl); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .wert small { color: var(--leise); margin-left: 6px; font-family: var(--zahl); }
 .minus { color: var(--schlecht); }
 .plus { color: var(--gut); }
@@ -66,7 +69,7 @@ main { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
   z-index: 3;   /* über der Werft-Bildfläche (z 1) und den Kameraknöpfen (z 2), sonst ist „Weiter“ nicht antippbar */
 }
 #pause-hinweis.an { display: flex; }
-#pause-hinweis b { font-weight: 800; letter-spacing: .2em; }
+#pause-hinweis b { font: 700 15px var(--tafel); letter-spacing: .08em; }
 #pause-hinweis { flex-wrap: wrap; justify-content: center; row-gap: 2px; }
 #pause-hinweis span { order: 3; flex-basis: 100%; text-align: center; color: var(--text); font-size: 13px; }
 @media (max-width: 700px) { #pause-hinweis { top: 4px; padding: 2px 8px; } #pause-hinweis span { font-size: 11px; } }
@@ -88,7 +91,7 @@ main { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
 .einst label { display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: var(--flaeche2); border-radius: 6px; cursor: pointer; }
 .einst input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--gelb); }
 .einst input[type=range] { flex: 1; accent-color: var(--gelb); }
-#modal h3 { margin: 14px 0 4px; font-size: 13px; color: var(--gelb); text-transform: uppercase; letter-spacing: .06em; }
+#modal h3 { margin: 14px 0 4px; font: 600 15px var(--tafel); color: var(--gelb); }
 
 /* Personal: Lage in Worten */
 .lage { font-size: 12px; }
@@ -98,18 +101,18 @@ main { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
 .lage small { display: block; color: var(--leise); font-size: 11px; }
 
 /* Panels */
-#panels { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 10px; padding: 10px; min-height: 0; }
+#panels { display: grid; grid-template-columns: 1.3fr 1.1fr 0.8fr; gap: 10px; padding: 10px; min-height: 0; }
 /* Breitbild: Aufträge bekommen den meisten Platz, das Logbuch wird schmaler */
 @media (min-width: 1600px) { #panels { grid-template-columns: 1.7fr 1.25fr 0.8fr; } }
 .panel { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; padding: 8px 12px; overflow-y: auto; min-height: 0; }
-.panel h2 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--gelb); }
-.panel h3 { margin: 12px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--leise); }
+.panel h2 { margin: 0 0 6px; font: 600 16px var(--tafel); color: var(--text); }
+.panel h3 { margin: 12px 0 6px; font: 600 13px var(--tafel); color: var(--leise); }
 .leer { color: var(--leise); font-style: italic; }
 
 /* Projektkarte */
 .projekt { border: 1px solid var(--linie); border-radius: 8px; padding: 8px; margin-bottom: 8px; background: var(--flaeche2); }
 .projekt .titel { display: flex; justify-content: space-between; gap: 8px; }
-.projekt .titel b { font-size: 15px; }
+.projekt .titel b { font: 600 17px var(--tafel); }
 .klein { font-size: 12px; color: var(--leise); }
 .pipeline { display: flex; gap: 3px; margin: 6px 0; }
 .pipeline span { flex: 1; text-align: center; font-size: 11px; padding: 2px 0; border-radius: 4px; background: #182330; color: var(--leise); }
@@ -208,11 +211,11 @@ table.personal td:last-child button { padding: 1px 6px; font-size: 11px; }
   animation: rein .18s ease-out;
 }
 @keyframes rein { from { transform: translateY(12px) scale(.98); opacity: 0; } }
-#modal h2 { margin: 0 0 8px; font-size: 21px; }
+#modal h2 { margin: 0 0 8px; font: 600 23px var(--tafel); }
 #modal p { white-space: pre-line; margin: 0 0 12px; }
 .optionen { display: grid; gap: 8px; margin-top: 12px; }
 .option { text-align: left; padding: 10px 12px; border-radius: 8px; }
-.option b { display: block; font-size: 15px; color: var(--gelb); }
+.option b { display: block; font: 600 16px var(--tafel); color: var(--gelb); }
 .option span { font-size: 12.5px; color: var(--leise); }
 .befunde { list-style: none; padding: 0; margin: 0 0 10px; font-size: 13px; }
 .befunde li { padding: 4px 0; border-bottom: 1px solid var(--linie); }
@@ -255,7 +258,7 @@ table.personal td:last-child button { padding: 1px 6px; font-size: 11px; }
 .summe { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; }
 .ende-werte { display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; margin: 10px 0 16px; font-family: var(--zahl); }
 
-@media (max-width: 1100px) {
+@media (max-width: 1180px) {
   body { overflow: auto; }
   #panels { grid-template-columns: 1fr; }
 }
@@ -308,10 +311,10 @@ table.personal td:last-child button { padding: 1px 6px; font-size: 11px; }
 .kosten b.warn { color: var(--gelb); }
 
 /* Vertragsdaten in der Auftragskarte */
-.vertrag { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 4px; margin: 6px 0 8px; }
+.vertrag { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 4px; margin: 6px 0 8px; }
 .vertrag span { background: rgba(255,255,255,0.04); border: 1px solid var(--linie); border-radius: 6px; padding: 3px 8px; }
-.vertrag span > small { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--leise); }
-.vertrag b { font-family: var(--zahl); font-size: 13px; }
+.vertrag span > small { display: block; font-size: 11px; color: var(--leise); }
+.vertrag b { font-family: var(--zahl); font-size: 14.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .vertrag b small { display: block; font-family: inherit; font-weight: 400; font-size: 10.5px; color: var(--leise); text-transform: none; letter-spacing: 0; }
 .vertrag b small.frist-spaet { color: var(--schlecht); }
 .vertrag b small.frist-knapp { color: var(--gelb); }
@@ -370,7 +373,7 @@ table.personal td:last-child button { padding: 1px 6px; font-size: 11px; }
 /* Panels: weichere Ränder, Überschrift mit kleiner Markierung statt Großbuchstaben-Wand */
 .panel { background: linear-gradient(180deg, #1c2833, #18222c); border-color: rgba(47,65,83,0.7);
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.03); }
-.panel h2 { display: flex; align-items: center; gap: 8px; font-size: 12.5px; letter-spacing: .1em; padding-bottom: 6px;
+.panel h2 { display: flex; align-items: center; gap: 8px; padding-bottom: 6px;
   margin-bottom: 8px; border-bottom: 1px solid rgba(47,65,83,0.6); }
 .panel h2::before { content: ''; width: 4px; height: 13px; border-radius: 2px; background: var(--gelb); }
 .projekt { background: rgba(34,49,64,0.6); border-color: rgba(47,65,83,0.7); }
@@ -411,3 +414,41 @@ button:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }
   .wert .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9px; }
   .wert small { display: block; margin-left: 0; }
 }
+
+/* ---------- Terminleiste je Schiff (Prognose aus L.termine) ---------- */
+/* Farbe sagt nur eins: Schafft das Schiff die Frist? Grün = mit Puffer, Gelb = knapp, Rot = zu spät. */
+.projekt { --ampel: var(--gut); border-left: 4px solid var(--ampel); }
+.projekt.knapp, .termin.knapp { --ampel: var(--gelb); }
+.projekt.spaet, .termin.spaet { --ampel: var(--schlecht); }
+.termin { --ampel: var(--gut); margin: 8px 0 10px; padding: 8px 10px 12px; border-radius: 6px; background: rgba(5,10,15,0.35); }
+.termin.spaet { background: rgba(255,107,91,0.08); box-shadow: inset 0 0 0 1px rgba(255,107,91,0.35); }
+.termin-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin-bottom: 20px; }
+.termin-text b { font: 600 17px var(--tafel); color: var(--ampel); }
+.termin-text span { font-size: 12.5px; color: var(--text); }
+.termin-bahn { position: relative; height: 8px; border-radius: 4px; background: #0d141b; box-shadow: inset 0 0 0 1px #2a3a4a; }
+.termin-bahn i { position: absolute; top: 0; bottom: 0; }
+.termin-bahn .vorbei { left: 0; background: #3b5063; border-radius: 4px 0 0 4px; }
+.termin-bahn .rest { background: var(--ampel); opacity: 0.75; }
+.termin-bahn .ende { width: 6px; margin-left: -3px; top: -4px; bottom: -4px; border-radius: 3px; background: var(--ampel); box-shadow: 0 0 0 2px #0d141b; }
+.termin-bahn .frist { width: 2px; margin-left: -1px; top: -18px; bottom: -4px; background: #e6ebef; }
+.termin-bahn .frist span { position: absolute; top: -1px; right: 5px; white-space: nowrap; font: 600 11.5px var(--tafel); color: #e6ebef; }
+.termin-hinweis { margin-top: 10px; font-size: 12.5px; color: var(--ampel); }
+.ampel.gut { color: var(--gut); } .ampel.knapp { color: var(--gelb); } .ampel.spaet { color: var(--schlecht); }
+
+/* Personal: jede Zelle einzeilig, Lage kurz */
+table.personal td:first-child, table.personal td button { white-space: nowrap; }
+.lage { white-space: nowrap; }
+
+/* Auftragskarte: Kopf untereinander, Vertragsdaten als ruhige Zeile ohne Kacheln */
+.projekt .titel { flex-direction: column; gap: 1px; }
+.vertrag { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 2px 12px; margin: 8px 0 4px; }
+.vertrag span { background: none; border: 0; border-radius: 0; padding: 0; }
+table.personal td { padding: 4px 3px; }
+table.personal .zaehler { gap: 2px; }
+table.personal .zaehler button { padding: 0 5px; }
+table.personal .zaehler b { min-width: 18px; }
+.termin-kurz { --ampel: var(--gut); color: var(--ampel) !important; display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.termin-kurz.knapp { --ampel: var(--gelb); }
+.termin-kurz.spaet { --ampel: var(--schlecht); }
+.termin-kurz i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ampel); }
+.angebot > button { align-self: center; }

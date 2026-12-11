@@ -895,6 +895,19 @@
     if (!kannAnnehmen(s, typ)) return { ok: false, grund: D.schiffe[typ].grossesDock ? 'Dockhalle 2 ist schon verplant.' : 'Fertigungshalle und Docks sind voll verplant.' };
 
     var a = s.angebote.splice(idx, 1)[0];
+    var T = D.schiffe[a.typ], p = vertragAus(s, a), extras = p.extras;
+    prototypZuordnen(s, p);
+    s.projekte.push(p);
+    s.geld += p.anzahlung;
+    s.bilanz.einnahmen += p.anzahlung;
+    log(s, 'Vertrag unterschrieben: ' + T.name + ' „' + p.name + '" für ' + p.kunde + '. Anzahlung ' + euro(p.anzahlung) + '.' +
+      (extras.length ? ' Sonderwünsche: ' + extras.map(function (id) { return D.extras.liste[id].name; }).join(', ') + '.' : ''), 'gut');
+    s.entscheidung = { typ: 'lieferanten', projekt: p.id };
+    return { ok: true };
+  }
+
+  // Auftrag, wie er aus einer Anfrage entsteht (noch ohne Lieferanten)
+  function vertragAus(s, a) {
     var T = D.schiffe[a.typ], vertrag = mitExtras(a), extras = (a.gewaehlt || []).slice();
     var p = {
       id: a.id, typ: a.typ, name: a.name, kunde: a.kunde, wankelmut: a.wankelmut,
@@ -914,15 +927,7 @@
       Object.keys(mehr).forEach(function (k) { p.arbeit[k].soll *= 1 + mehr[k]; });
     });
     GEWERKE.forEach(function (g) { p.qual[g] = { sum: 0, menge: 0, bonus: 0 }; p.maengel[g] = 0; });
-
-    prototypZuordnen(s, p);
-    s.projekte.push(p);
-    s.geld += p.anzahlung;
-    s.bilanz.einnahmen += p.anzahlung;
-    log(s, 'Vertrag unterschrieben: ' + T.name + ' „' + p.name + '" für ' + p.kunde + '. Anzahlung ' + euro(p.anzahlung) + '.' +
-      (extras.length ? ' Sonderwünsche: ' + extras.map(function (id) { return D.extras.liste[id].name; }).join(', ') + '.' : ''), 'gut');
-    s.entscheidung = { typ: 'lieferanten', projekt: p.id };
-    return { ok: true };
+    return p;
   }
 
   // wahl: { stahl: 'billig', maschine: 'solide', ... }
@@ -1452,6 +1457,118 @@
   }
 
   // Verteilt die Leute auf die Projekte (ältestes zuerst) und lässt sie arbeiten.
+  // Mann-Wochen, die ein Kopf des Gewerks in einer Woche an diesem Paket schafft (ohne Zufall)
+  function kopfLeistung(s, g, paket, tempoId) {
+    var P = D.personal, pers = s.personal[g], n = pers.stamm + pers.leih;
+    var leih = n ? pers.leih / n : 0, meister = meisterAktiv(s, g) ? 1 : 0;
+    return ((1 - leih) * P.stamm.leistung + leih * P.leih.leistung) * D.tempo[tempoId].leistung * (1 - (s.muede || 0) * D.erschoepfung.leistung) *
+      (1 + wirkung(s, 'leistung', paket) + meister * D.meister.leistung + azubiHilfe(s, g)) * (1 + (stimmung(s) - 50) * D.stimmung.leistung);
+  }
+
+  // Terminprognose: spielt den Bau aller Schiffe ohne Zufall mit der heutigen Belegschaft durch
+  // (älteste zuerst, wie arbeitsWoche; Abnahme und Probefahrt gelten als bestanden).
+  // Gewerke, die gerade Arbeit haben, rechnen mit der heutigen Zahl an Leuten. Gewerke ohne Arbeit stellen ein,
+  // sobald ihr Teil dran ist (so viele, wie die Pakete brauchen, höchstens bis zur Umkleide-Grenze).
+  // Ergebnis je Auftrag-ID: { ende: Woche der Ablieferung oder null, puffer: Frist − ende, stufe: 'gut' | 'knapp' | 'spaet', engpass }
+  function termine(s) {
+    var Z = D.termin, kf = krankFaktor(s), cache = {}, ergebnis = {}, jetzt = bedarf(s), spaeter = {};
+    var docks = s.docks.map(function (d) { return d.projekt; });
+    var sim = s.projekte.map(function (p) {
+      var a = {};
+      Object.keys(p.arbeit).forEach(function (k) { a[k] = { soll: p.arbeit[k].soll, ist: p.arbeit[k].ist }; });
+      return { p: p, T: typVon(p), phase: p.phase === 'planung' ? D.ablauf[0].id : p.phase, arbeit: a, stopp: p.stopp, dock: p.dock,
+        rest: p.probefahrtRest, emsAb: p.emsAb, ende: null, grund: {} };
+    });
+    function fertigSim(x, k) { return x.arbeit[k].ist >= x.arbeit[k].soll - 1e-6; }
+    function aktiv(x) {
+      var i = ablaufIndex(x.phase);
+      if (i >= 0) return D.ablauf[i].pakete;
+      if (x.phase === 'ausruestung') return AUSRUESTUNG;
+      return x.phase === 'nachbesserung' ? x.p.nachbessern : [];
+    }
+    function materialDa(x, paket, w) {
+      var m = MATERIAL_VON[paket], mat = x.p.material[m];
+      if (!mat) return w >= s.woche + 1 + x.T.material[m].lieferzeit;   // noch nicht bestellt
+      var modul = Object.keys(x.p.partner || {}).filter(function (id) { return D.partner[id].paket === paket && w < x.p.partner[id].ankunft; });
+      return (mat.da || w >= mat.ankunft) && !modul.length;
+    }
+    function zaehlen(x, grund) { x.grund[grund] = (x.grund[grund] || 0) + 1; }
+    for (var w = s.woche + 1; w <= s.woche + Z.horizont && sim.some(function (x) { return x.ende == null; }); w++) {
+      var frei = {}, braucht = {};
+      sim.forEach(function (x) {
+        if (x.ende == null && !(x.stopp > 0)) aktiv(x).forEach(function (k) { var g = GEWERK_VON[k]; braucht[g] = (braucht[g] || 0) + x.T.maxPersonal[k]; });
+      });
+      GEWERKE.forEach(function (g) {
+        if (!jetzt[g]) spaeter[g] = Math.min(maxProGewerk(s), Math.max(spaeter[g] || 0, braucht[g] || 0));
+        frei[g] = Math.floor(Math.max(koepfe(s, g), spaeter[g] || 0) * kf);
+      });
+      sim.forEach(function (x) {
+        if (x.ende != null) return;
+        if (x.stopp > 0) { x.stopp -= 1; zaehlen(x, 'stopp'); return; }
+        aktiv(x).forEach(function (paket) {
+          if (fertigSim(x, paket)) return;
+          if (!materialDa(x, paket, w)) { zaehlen(x, 'material'); return; }
+          if (paket === 'technik' && x.phase === 'ausruestung' && x.arbeit.elektro.ist < x.arbeit.elektro.soll * 0.5) return;
+          var g = GEWERK_VON[paket], max = x.T.maxPersonal[paket], n = Math.min(max, frei[g]);
+          var nebenbei = ablaufIndex(x.phase) >= 0 && paket !== aktiv(x)[0];   // z. B. Leitungen: halten die Phase nicht auf
+          if (n < max && !nebenbei) zaehlen(x, 'leute:' + g);
+          if (n <= 0) return;
+          frei[g] -= n;
+          var key = g + paket + x.p.tempo;
+          if (cache[key] == null) cache[key] = kopfLeistung(s, g, paket, x.p.tempo);
+          var a = x.arbeit[paket];
+          a.ist = Math.min(a.soll, a.ist + n * cache[key]);
+        });
+      });
+      sim.forEach(function (x) {   // Phasenwechsel wie in phasenPruefen
+        if (x.ende != null) return;
+        var i = ablaufIndex(x.phase), phase = D.ablauf[i];
+        if (phase && phase.id !== 'dock' && fertigSim(x, phase.pakete[0])) {
+          phase.pakete.slice(1).forEach(function (k) {
+            var rest = x.arbeit[k].soll - x.arbeit[k].ist;
+            if (rest <= 0) return;
+            x.arbeit[k].soll = x.arbeit[k].ist;
+            if (k === 'leitungen') x.arbeit.elektro.soll += Math.round(rest * D.leitungenNachholFaktor);
+          });
+          var naechste = D.ablauf[i + 1];
+          if (naechste.id === 'dock' && x.dock == null) {
+            var gross = x.T.grossesDock, d = -1;
+            s.docks.forEach(function (dk, j) { if (d < 0 && docks[j] === null && (!gross || dk.gross)) d = j; });
+            if (d < 0) { zaehlen(x, 'dock'); return; }
+            x.dock = d; docks[d] = x.p.id;
+          }
+          x.phase = naechste.id;
+        } else if (x.phase === 'dock' && fertigSim(x, 'dock')) {
+          docks[x.dock] = null; x.dock = null;
+          x.phase = 'ausruestung';
+        } else if (x.phase === 'ausruestung' && AUSRUESTUNG.every(function (k) { return fertigSim(x, k); })) {
+          x.phase = 'ueberfuehrung'; x.emsAb = w;
+        } else if (x.phase === 'ueberfuehrung' && (x.emsAb == null || w >= x.emsAb)) {
+          if (emsBedarf(s, x.p, w).moeglich) { x.phase = 'probefahrt'; x.rest = x.T.probefahrtWochen; }
+          else { x.emsAb = w + 1; zaehlen(x, 'ems'); }
+        } else if (x.phase === 'nachbesserung' && x.p.nachbessern.every(function (k) { return fertigSim(x, k); })) {
+          x.phase = 'probefahrt'; x.rest = 1;
+        } else if (x.phase === 'probefahrt') {
+          x.rest -= 1;
+          if (x.rest <= 0) x.ende = w;
+        }
+      });
+    }
+    sim.forEach(function (x) {
+      var puffer = x.ende == null ? null : x.p.frist - x.ende, engpass = null, meist = 0;
+      Object.keys(x.grund).forEach(function (k) { if (x.grund[k] > meist) { meist = x.grund[k]; engpass = k; } });
+      ergebnis[x.p.id] = { ende: x.ende, puffer: puffer, engpass: engpass,
+        stufe: puffer == null || puffer < 0 ? 'spaet' : (puffer < Z.knapp ? 'knapp' : 'gut') };
+    });
+    return ergebnis;
+  }
+
+  // Prognose für eine Anfrage: als wäre sie heute angenommen (mit den gewählten Sonderwünschen)
+  function angebotTermin(s, a) {
+    var probe = Object.assign({}, s, { projekte: s.projekte.concat([vertragAus(s, a)]) });
+    return termine(probe)[a.id];
+  }
+
   function arbeitsWoche(s) {
     var Q = D.qualitaet, P = D.personal;
     var frei = {}, druck = {};
@@ -1482,11 +1599,9 @@
 
         var pers = s.personal[g];
         var leihAnteil = pers.leih / (pers.stamm + pers.leih);
-        var proKopf = (1 - leihAnteil) * P.stamm.leistung + leihAnteil * P.leih.leistung;
         // Papenburg baut in überdachten Hallen: Das Wetter bremst hier nicht.
         var meister = meisterAktiv(s, g) ? 1 : 0;
-        var leistung = n * proKopf * tempo.leistung * (1 - muede * E.leistung) * (1 + wirkung(s, 'leistung', paket) + meister * D.meister.leistung + azubiHilfe(s, g)) *
-          (1 + (stimmung(s) - 50) * D.stimmung.leistung);
+        var leistung = n * kopfLeistung(s, g, paket, p.tempo);
         var a = p.arbeit[paket];
         a.ist = Math.min(a.soll, a.ist + leistung);
 
@@ -1861,7 +1976,7 @@
     forschungStand: forschungStand, forschungWochen: forschungWochen, forschungStarten: forschungStarten, tiefgang: tiefgang, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
     unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
     freiesDock: freiesDock, stufe: stufe, leihFrei: leihFrei, krankFaktor: krankFaktor, maxProGewerk: maxProGewerk, kannAnnehmen: kannAnnehmen, aktivePakete: aktivePakete, ablaufIndex: ablaufIndex,
-    kannArbeiten: kannArbeiten, bedarf: bedarf, lohnProWoche: lohnProWoche,
+    kannArbeiten: kannArbeiten, bedarf: bedarf, termine: termine, angebotTermin: angebotTermin, lohnProWoche: lohnProWoche,
     lieferant: lieferant, projekt: projekt, euro: euro, fertig: fertig
   };
 })(typeof window !== 'undefined' ? window : globalThis);

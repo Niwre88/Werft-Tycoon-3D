@@ -311,19 +311,52 @@
     var strafeBisher = rest < 0 ? Math.min(-rest * p.strafe, p.preis * T.maxStrafeAnteil) : 0;
     var felder = [
       ['Preis', L.euro(preis) + (aenderung.length ? '<small>' + aenderung.join(', ') + '</small>' : '')],
-      ['Anzahlung erhalten', L.euro(p.anzahlung)],
+      ['Anzahlung', L.euro(p.anzahlung)],
       ['Bei Ablieferung', L.euro(preis - p.anzahlung - strafeBisher) + (strafeBisher ? '<small>nach Strafe</small>' : '')],
-      ['Frist', kw(p.frist) + '<small class="' + (rest < 0 ? 'frist-spaet' : (rest < 6 ? 'frist-knapp' : '')) + '">' + (rest >= 0 ? 'noch ' + rest + ' Wo.' : Math.abs(rest) + ' Wo. drüber!') + '</small>'],
-      ['Strafe pro Woche', L.euro(p.strafe) + (strafeBisher ? '<small class="frist-spaet">bisher ' + L.euro(strafeBisher) + '</small>' : '<small>max. ' + L.euro(p.preis * T.maxStrafeAnteil) + '</small>')],
-      ['Qualität min.', p.minQualitaet + '<small>je Gewerk</small>']
-    ];
+      ['Strafe/Woche', L.euro(p.strafe) + (strafeBisher ? '<small class="frist-spaet">bisher ' + L.euro(strafeBisher) + '</small>' : '<small>max. ' + L.euro(p.preis * T.maxStrafeAnteil) + '</small>')]
+    ];   // Mindestqualität steht bei den Qualitätsbalken
     return '<div class="titel"><b>' + T.name + ' „' + esc(p.name) + '"</b><span class="klein">' + esc(p.kunde) + kundeMarke(s, p.kunde) + ' · Kunde ' + launeText(p.wankelmut) +
       (p.prototyp ? ' · <b title="Neue Technik an Bord: Die erste Probefahrt ist schwerer.">Prototyp: ' + esc(p.prototyp) + '</b>' : '') +
       ((p.extras || []).length ? ' · <b title="Sonderwünsche: Die erste Probefahrt ist schwerer.">' + p.extras.map(function (id) { return esc(D.extras.liste[id].name); }).join(', ') + '</b>' : '') + '</span></div>' +
       '<div class="vertrag">' + felder.map(function (f) { return '<span><small>' + f[0] + '</small><b>' + f[1] + '</b></span>'; }).join('') + '</div>';
   }
 
-  function projektKarte(s, p) {
+  // Terminleiste: Bahn vom Vertragsstart bis zur Frist, heute, voraussichtliches Ende. Farbe nach Prognose (L.termine).
+  var ENGPASS = { material: 'wartet auf Material', dock: 'das Dock ist noch belegt', stopp: 'Stillstand auf der Baustelle', ems: 'wartet auf genug Wasser in der Ems' };
+  function engpassText(e) {
+    if (!e) return '';
+    if (e.indexOf('leute:') === 0) return 'Engpass: zu wenig Leute im Gewerk ' + D.gewerke[e.slice(6)].name + '. Mehr Leute einstellen oder schneller arbeiten.';
+    return 'Engpass: ' + ENGPASS[e] + '.';
+  }
+  function terminLeiste(s, p, t) {
+    var T = D.schiffe[p.typ], ende = t.ende, rest = p.frist - s.woche;
+    var bis = Math.max(p.frist, ende || p.frist + 6, s.woche) + 1, spanne = Math.max(1, bis - p.start);
+    function pos(w) { return (Math.max(0, Math.min(1, (w - p.start) / spanne)) * 100).toFixed(1) + '%'; }
+    var kopf, unter;
+    if (ende == null) {
+      kopf = 'Mit der heutigen Belegschaft nicht absehbar';
+      unter = 'Frist ' + kw(p.frist);
+    } else {
+      kopf = 'Voraussichtlich fertig ' + kw(ende);
+      if (t.puffer > 0) unter = t.puffer + (t.puffer === 1 ? ' Woche' : ' Wochen') + ' vor der Frist';
+      else if (t.puffer === 0) unter = 'genau zur Frist';
+      else unter = -t.puffer + (t.puffer === -1 ? ' Woche' : ' Wochen') + ' nach der Frist, Strafe ca. ' + L.euro(Math.min(-t.puffer * p.strafe, p.preis * T.maxStrafeAnteil));
+    }
+    if (rest < 0) unter = 'Frist ' + kw(p.frist) + ' ist seit ' + -rest + (rest === -1 ? ' Woche' : ' Wochen') + ' vorbei. ' + unter;
+    var hinweis = t.stufe === 'gut' ? '' : engpassText(t.engpass) ||
+      (p.tempo !== 'druck' ? 'Es ist einfach viel Arbeit. „Unter Druck“ holt Zeit auf, kostet aber Qualität und Kraft.' : '');
+    return '<div class="termin ' + t.stufe + '" title="Prognose mit der heutigen Belegschaft und dem gewählten Tempo, ohne Zwischenfälle">' +
+      '<div class="termin-text"><b>' + kopf + '</b><span>' + unter + '</span></div>' +
+      '<div class="termin-bahn">' +
+        '<i class="vorbei" style="width:' + pos(s.woche) + '"></i>' +
+        (ende != null ? '<i class="rest" style="left:' + pos(s.woche) + ';width:calc(' + pos(ende) + ' - ' + pos(s.woche) + ')"></i><i class="ende" style="left:' + pos(ende) + '"></i>' : '') +
+        '<i class="frist" style="left:' + pos(p.frist) + '"><span>Frist ' + kw(p.frist) + '</span></i>' +
+      '</div>' +
+      (hinweis ? '<div class="termin-hinweis">' + hinweis + '</div>' : '') +
+      '</div>';
+  }
+
+  function projektKarte(s, p, t) {
     var T = D.schiffe[p.typ];
     var phaseIdx = p.phase === 'nachbesserung' ? PIPELINE.length - 2 : -1;
     PIPELINE.forEach(function (ph, i) { if (ph[0] === p.phase) phaseIdx = i; });
@@ -372,7 +405,7 @@
         ' · −' + Math.round(P.anteil * 100) + ' % ' + esc(D.pakete[P.paket].name) + '</button>';
     }).join('');
 
-    return '<div class="projekt">' + vertragKopf(s, p) +
+    return '<div class="projekt ' + t.stufe + '">' + vertragKopf(s, p) + terminLeiste(s, p, t) +
       '<div class="pipeline">' + pipe + '</div>' +
       '<div class="spalten"><div><h3>Arbeit (MW = Mann-Wochen)</h3><div class="zeilen">' + zeilen + '</div></div>' +
       '<div><h3>Qualität (weiße Marke = Vertrag)</h3><div class="zeilen">' + qual + '</div></div></div>' +
@@ -392,7 +425,8 @@
   }
 
   function projekte(s) {
-    var html = s.projekte.map(function (p) { return projektKarte(s, p); }).join('');
+    var t = L.termine(s);
+    var html = s.projekte.map(function (p) { return projektKarte(s, p, t[p.id]); }).join('');
     el.projekte.innerHTML = html || '<p class="leer">Kein Schiff in Arbeit. Die Halle hallt. Nimm unten einen Auftrag an.</p>';
   }
 
@@ -509,6 +543,16 @@
     return html;
   }
 
+  // Schafft die Werft die Frist, wenn sie die Anfrage heute annimmt?
+  function angebotTermin(s, a) {
+    var t = L.angebotTermin(s, a), text;
+    if (t.ende == null) text = 'mit der heutigen Belegschaft nicht absehbar';
+    else if (t.puffer >= 0) text = 'zu schaffen, fertig etwa ' + kw(t.ende) + (t.puffer ? ' (' + t.puffer + ' Wo. Puffer)' : ' (ohne Puffer)');
+    else text = 'eher nicht zu schaffen: etwa ' + -t.puffer + ' Wo. zu spät' +
+      (t.engpass && t.engpass.indexOf('leute:') === 0 ? ', es fehlen Leute im Gewerk ' + D.gewerke[t.engpass.slice(6)].name : '');
+    return '<div class="daten termin-kurz ' + t.stufe + '" title="Prognose mit der heutigen Belegschaft, ohne Zwischenfälle"><i></i>Termin ' + text + '</div>';
+  }
+
   function angebote(s) {
     var html = s.angebote.map(function (a) {
       var T = D.schiffe[a.typ];
@@ -521,6 +565,7 @@
       }).join('');
       return '<div class="angebot"><div><b>' + T.name + ' „' + esc(a.name) + '"</b> <span class="klein">· ' + esc(a.kunde) + kundeMarke(s, a.kunde) + '</span>' +
         '<div class="daten">Preis <b>' + L.euro(v.preis) + '</b> · Frist <b>' + v.fristWochen + ' Wo.</b> · Strafe <b>' + L.euro(v.strafe) + '</b>/Wo · Qualität min. <b>' + a.minQualitaet + '</b></div>' +
+        (dockFrei ? angebotTermin(s, a) : '') +
         (wuensche ? '<div class="daten">Sonderwünsche: ' + wuensche + '</div>' : '') +
         '<div class="daten">Kunde ' + laune + ' · Angebot gilt bis ' + kw(a.gueltigBis) + '</div></div>' +
         '<button data-aktion="annehmen" data-id="' + a.id + '"' + (dockFrei ? '' : ' disabled title="Fertigungshalle und Docks sind voll verplant"') + '>Annehmen</button></div>';
@@ -542,12 +587,12 @@
       var pers = s.personal[g], n = pers.stamm + pers.leih, e = einsatz[g] || 0, b = bedarf[g];
       // Lage in Worten statt drei nackter Zahlen
       var lage;
-      if (n > b) lage = ['leerlauf', (n - b) + ' ohne Arbeit', b ? 'nur ' + b + ' gebraucht' : 'gerade keine Arbeit'];
+      if (n > b) lage = ['leerlauf', (n - b) + ' zu viel', b ? b + ' gebraucht' : 'keine Arbeit'];
       else if (n < b) lage = ['mangel', (b - n) + ' fehlen', b + ' gebraucht'];
       else if (b) lage = ['passt', '✓ passt', b + ' gebraucht'];
-      else lage = ['', '–', 'gerade keine Arbeit'];
+      else lage = ['', '–', 'keine Arbeit'];
       return '<tr><td>' + sym(g) + ' ' + D.gewerke[g].name + '</td><td>' + zaehler(s, g, 'stamm') + '</td><td>' + zaehler(s, g, 'leih') + '</td>' +
-        '<td class="lage ' + lage[0] + '">' + lage[1] + '<small>' + lage[2] + (e ? ' · ' + e + ' arbeiten' : '') + '</small></td><td>' + meisterZelle(s, g) + '</td></tr>';
+        '<td class="lage ' + lage[0] + '" title="' + e + ' arbeiten gerade">' + lage[1] + '<small>' + lage[2] + '</small></td><td>' + meisterZelle(s, g) + '</td></tr>';
     }).join('');
     var b = s.bilanz;
     el.personal.innerHTML =
@@ -763,6 +808,7 @@
       'Standorte: Rostock und Turku nehmen eigene Aufträge an, die im Hintergrund laufen. Du bekommst 20 % sofort und den Rest am Ende, zahlst aber jede Woche die Kosten. In Turku wird im Freien montiert: Sturm kostet dort Wochen.\n\n' +
       'Krise: Irgendwann nach dem zweiten Jahr kommt eine Auftragsflaute mit steigenden Stahlpreisen. Halte Geld zurück! Wird es eng, entscheidest du über die Rettung: Sanierung aus eigener Kraft, Staatseinstieg (dann musst du für den Sieg die Anteile zurückkaufen) oder Verkauf von Turku.\n\n' +
       'Mehrere Aufträge: Das Dock wird erst belegt, wenn die Blöcke fertig sind. Während ein Schiff im Dock liegt, kannst du das nächste schon in der Fertigungshalle vorbauen. Aber Vorsicht: Mehr Aufträge heißt mehr Leute und mehr Terminrisiko.\n\n' +
+      'Termine: Jede Auftragskarte rechnet mit deiner heutigen Belegschaft voraus, wann das Schiff fertig wird. Grün heißt Puffer, gelb knapp, rot zu spät. Darunter steht der Engpass, meist fehlen Leute in einem Gewerk. Auch jede Anfrage zeigt vorher, ob die Frist zu schaffen ist.\n\n' +
       'Ausbau: Ab Ruf 50 kannst du unter „Anfragen“ die Dockhalle 2 bauen. Erst dann kommen Anfragen für Kreuzfahrtschiffe (ab Ruf 60). Wer eins abliefert, gewinnt.\n\n' +
       'Geld: Der Kunde zahlt 20 % bei Vertrag und 80 % bei Ablieferung. Dazwischen finanzierst du den Bau mit Baukredit (oben: + aufnehmen, − tilgen). Material zahlst du bei Lieferung zum Tagespreis, der Preisindex schwankt.\n' +
       'Rutscht das Konto unter den Dispo, gibt die Bank Notkredit und dein Ruf leidet. Pleite bist du erst, wenn auch die Kreditlinie ausgeschöpft ist.\n\n' +
@@ -945,9 +991,11 @@
     return soll ? ist / soll : 1;
   }
   function schiffZeile(s, p) {
-    var rest = p.frist - s.woche;
+    var rest = p.frist - s.woche, t = L.termine(s)[p.id];
+    var prognose = t.ende == null ? 'Ende offen' : t.puffer >= 0 ? 'fertig ' + kw(t.ende) : -t.puffer + ' Wo. zu spät';
     return '<div>' + D.schiffe[p.typ].name + ' <b>„' + esc(p.name) + '"</b><br><span class="klein">' + esc(D.phasen[p.phase]) +
-      (phasenAnteil(p) < 1 ? ' · ' + prozent(phasenAnteil(p)) + ' %' : '') + ' · Frist ' + (rest >= 0 ? 'noch ' + rest + ' Wo.' : Math.abs(rest) + ' Wo. drüber') + '</span></div>';
+      (phasenAnteil(p) < 1 ? ' · ' + prozent(phasenAnteil(p)) + ' %' : '') + ' · Frist ' + (rest >= 0 ? 'noch ' + rest + ' Wo.' : Math.abs(rest) + ' Wo. drüber') +
+      ' · <b class="ampel ' + t.stufe + '">' + prognose + '</b></span></div>';
   }
   // Personal als kleine Tabelle: je Gewerk eine Zeile, Stamm und Leih in festen Spalten
   function personalTabelle(s, gewerke) {
@@ -985,7 +1033,7 @@
   function meisterZelle(s, g) {
     var m = (s.meister || {})[g], MS = D.meister;
     if (!m) return '<button class="klein" data-aktion="meister" data-id="' + g + '"' + (s.ruf < MS.ab ? ' disabled title="ab Ruf ' + MS.ab + '"' : ' title="' +
-      L.euro(MS.antritt) + ' Antrittsgeld, ' + L.euro(MS.gehalt) + '/Wo"') + '>+ Meister</button>';
+      'Meister einstellen: ' + L.euro(MS.antritt) + ' Antrittsgeld, ' + L.euro(MS.gehalt) + '/Wo"') + ' aria-label="Meister einstellen">+</button>';
     var stand = m.ab > s.woche ? 'Einarbeitung bis ' + kw(m.ab) : m.rente - s.woche <= MS.vorwarnung ? 'Rente ' + kw(m.rente) : 'seit ' + kw(m.ab);
     var nach = m.nachfolger ? '<small>Nachfolge: ' + esc(m.nachfolger.name) + '</small>'
       : m.rente - s.woche <= MS.vorwarnung ? '<button class="klein" data-aktion="meister" data-id="' + g + '">Nachfolge</button>' : '';

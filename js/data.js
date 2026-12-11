@@ -169,6 +169,8 @@
     },
     // Leitungen, die beim Sektionsbau nicht fertig wurden, kosten später im fertigen Rumpf mehr
     leitungenNachholFaktor: 1.5,
+    // Terminprognose in der Auftragskarte: unter `knapp` Wochen Puffer gelb, über der Frist rot. horizont = so weit rechnet sie voraus
+    termin: { knapp: 3, horizont: 260 },
 
     personal: {
       stamm: { name: 'Stamm', lohn: 2800, einstellen: 6000, entlassen: 10000, leistung: 1.0, qualitaet: 0 },
@@ -1112,7 +1114,7 @@
         lieferanten: { ziel: '.qskala', titel: 'Lieferanten wählen',
           text: 'Für jedes Material wählst du einen Lieferanten. Billig spart Geld, liefert aber oft zu spät und bringt versteckte Mängel. Solide ist der sichere Mittelweg. Premium ist teurer, pünktlich und liefert zum Festpreis, egal wie der Stahlpreis schwankt. Die Skala zeigt, ob deine Wahl reicht: gelber Strich = Mindestqualität, Punkt = voraussichtliche Qualität. Beim ersten Schiff: überall „Solide“ lassen und „Bestellen“.' },
         bau: { ziel: '#projekte', titel: 'Der Bau läuft',
-          text: 'Gebaut wird in Blöcken: Platten schneiden und zu Paneelen schweißen, Sektionen bauen (Elektro verlegt dabei schon die Leitungen), Blöcke fügen. Fortschritt und Frist stehen in der Auftragskarte. Dort stellst du auch das Arbeitstempo ein: „Unter Druck“ ist schneller, kostet Überstunden und bringt Pfusch, „Sorgfältig“ ist langsamer, aber sauber. Stell das Spiel jetzt auf 1× und schau zu.' },
+          text: 'Gebaut wird in Blöcken: Platten schneiden und zu Paneelen schweißen, Sektionen bauen (Elektro verlegt dabei schon die Leitungen), Blöcke fügen. Fortschritt und Frist stehen in der Auftragskarte. Der Terminbalken zeigt, wann das Schiff mit deiner heutigen Belegschaft voraussichtlich fertig ist: grün mit Puffer, gelb knapp, rot zu spät. Dort stellst du auch das Arbeitstempo ein: „Unter Druck“ ist schneller, kostet Überstunden und bringt Pfusch, „Sorgfältig“ ist langsamer, aber sauber. Stell das Spiel jetzt auf 1× und schau zu.' },
         entscheidung: { ziel: null, titel: 'Eine Entscheidung',
           text: 'Ab und zu passiert etwas und du musst wählen. Das Spiel hält dafür an. Jede Möglichkeit hat Folgen für Geld, Termin oder Qualität. Mit „Fenster einklappen“ siehst du dir vorher in Ruhe die Zahlen an.' },
         stoerfall: { ziel: '#stoerfall', titel: 'Störfall',
