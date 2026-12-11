@@ -86,7 +86,7 @@
   }
 
   function pausiert() {
-    return tempo === 0 || !!stand.entscheidung || stand.status !== 'laeuft' || WT.UI.modalOffen() || WT.Emsfahrt.offen();
+    return tempo === 0 || !!stand.entscheidung || stand.status !== 'laeuft' || WT.UI.modalOffen() || WT.UI.tutorialOffen() || WT.Emsfahrt.offen();
   }
 
   // Jede Spieleraktion läuft hier durch: Logik ausführen, speichern, Anzeige neu.

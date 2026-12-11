@@ -234,6 +234,20 @@ table.personal td { padding: 4px; border-top: 1px solid var(--linie); }
 .qwert.gut { color: var(--gut); } .qwert.knapp { color: var(--gelb); } .qwert.schlecht { color: var(--schlecht); }
 @media (prefers-reduced-motion: reduce) { .qpunkt { transition: none; } }
 @media (max-width: 700px) { .qreihen { grid-template-columns: 92px minmax(0, 1fr) 52px; gap: 6px; } }
+/* Tutorial: Fänger sperrt die Seite, Lichtkegel dunkelt alles außer dem Ziel ab, Karte erklärt */
+#tut-fang { position: fixed; inset: 0; z-index: 68; }
+#tut-licht { position: fixed; z-index: 69; border: 2px solid var(--gelb); border-radius: 8px; pointer-events: none;
+  box-shadow: 0 0 0 200vmax rgba(5,9,13,0.66); }
+#tut-licht.ohne { left: 50% !important; top: 50% !important; width: 0 !important; height: 0 !important; border: 0; }
+#tut-karte { position: fixed; z-index: 70; left: 50%; transform: translateX(-50%); width: min(460px, calc(100vw - 16px));
+  max-height: 60vh; overflow-y: auto; background: var(--flaeche); border: 1px solid var(--gelb); border-radius: 10px;
+  padding: 14px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+#tut-karte.mitte { transform: translate(-50%, -50%); }
+#tut-karte .titel { display: block; color: var(--gelb); font-size: 16px; margin-bottom: 6px; }
+#tut-karte p { margin: 0 0 12px; line-height: 1.5; font-size: 14px; }
+.tut-knoepfe { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.tut-knoepfe .zaehler { margin-right: auto; color: var(--leise); font-family: var(--zahl); font-size: 12px; }
+[hidden] { display: none !important; }
 .summe { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; }
 .ende-werte { display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; margin: 10px 0 16px; font-family: var(--zahl); }
 

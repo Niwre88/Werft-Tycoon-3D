@@ -479,7 +479,7 @@
        Effekte: geld, geldProKopf, ruf, stopp, stoppAlle, mehrarbeit, qualitaet,
        maengel, maengelWeg, muede (Erschöpfung +/-), preisAnteil, frist, lohnFaktor, personal,
        materialAufschlag, preisIndex, expressLieferung, improvisieren, abnahmeOk,
-       kontextGeld, chance, wennMaengel, spezial, text
+       kontextGeld, chance, wennMaengel, spezial, text, tutorial (true = Tutorial an, false = aus)
        beimAusloesen: Effekte, die schon beim Auftreten wirken (z. B. Preissprung)
        -------------------------------------------------------------------- */
     ereignisListe: [
@@ -488,7 +488,8 @@
         titel: 'Willkommen bei der Fehnwerft in Papenburg',
         text: 'Du leitest jetzt die Fehnwerft an der Ems: eine überdachte Dockhalle, eine Fertigungshalle, ein Ausrüstungspier und eine Belegschaft, die ihr Handwerk kann. Die Bank glaubt an dich. Vorsichtig.\n\nSo geht es: Nimm links unten einen Auftrag an und wähle Lieferanten. Gebaut wird in Blöcken: Platten schneiden, Paneele schweißen, Sektionen mit Leitungen bauen, Blöcke fügen, im Dock montieren. Danach wird ausgedockt und am Pier ausgerüstet.\n\nDie Kunden zahlen 20 % an und 80 % erst bei Ablieferung. Den Rest finanzierst du mit Baukredit. Leute ohne Arbeit kosten trotzdem Lohn.\n\nTermin, Budget, Qualität: Such dir zwei aus. Meistens eins.',
         optionen: [
-          { label: 'An die Arbeit', desc: 'Der Kaffee in der Meisterbude ist schon kalt.', effekt: {} }
+          { label: 'Mit Tutorial starten', desc: 'Kurze Führung durch die Werft, danach Erklärungen immer dann, wenn etwas zum ersten Mal passiert. Empfohlen beim ersten Spiel.', effekt: { tutorial: true } },
+          { label: 'Ohne Tutorial, an die Arbeit', desc: 'Der Kaffee in der Meisterbude ist schon kalt. Die Anleitung gibt es jederzeit unter „?“.', effekt: { tutorial: false } }
         ]
       },
       {
@@ -804,6 +805,59 @@
         'Im Pausenraum wird darüber gestritten, ob eine Fähre ein Schiff oder ein Lebensgefühl ist.',
         'Ein Lehrling hat seine erste Naht geprüft bekommen: einwandfrei. Die Meisterbude spendiert Kuchen.'
       ]
+    },
+
+    // Tutorial: erst die Tour (ziel = CSS-Auswahl des hervorgehobenen Bereichs), dann Erklärungen beim ersten Mal.
+    // Wann eine Erklärung kommt, steht in ui.js (TUT_WANN). Das Spiel ist angehalten, solange eine Karte offen ist.
+    tutorial: {
+      tour: [
+        { ziel: null, titel: 'Kurze Führung',
+          text: 'In zwei Minuten zeige ich dir, wo was steht und warum es wichtig ist. Das Spiel ist so lange angehalten. Später erkläre ich Neues genau dann, wenn es zum ersten Mal passiert.' },
+        { ziel: '#buehne', titel: 'Deine Werft',
+          text: 'Fertigungshalle, Dockhalle und Ausrüstungspier an der Ems. Was du entscheidest, siehst du hier passieren. Tippst du ein Gebäude an, öffnet sich ein Fenster mit passenden Einstellungen, zum Beispiel fürs Personal. Ziehen verschiebt das Bild, zwei Finger oder das Mausrad zoomen.' },
+        { ziel: '#zeitleiste', titel: 'Die Zeit',
+          text: 'Das Spiel läuft in Wochen. Pause hält alles an, 1×, 2× und 4× bestimmen das Tempo. Bei wichtigen Ereignissen hält das Spiel von selbst an. Pause kostet nichts: Lass dir am Anfang ruhig Zeit.' },
+        { ziel: '#w-geld', titel: 'Kontostand',
+          text: 'Dein Geld. Darunter steht, was jede Woche rein- oder rausgeht: Löhne, Material, Zinsen. Wichtig: Kunden zahlen 20 % bei Vertrag und 80 % erst bei Ablieferung. Bis dahin baust du auf eigene Rechnung.' },
+        { ziel: '#w-kredit', titel: 'Baukredit und Materialpreis',
+          text: 'Mit + nimmst du 500.000 € Kredit auf, mit − zahlst du zurück (rund 6 % Zinsen im Jahr). So überbrückst du die Zeit bis zur Restzahlung. Die Kreditlinie wächst mit Ruf und offenen Restzahlungen. „Material“ ist der Stahlpreis-Index: über 100 % ist Material gerade teurer als sonst.' },
+        { ziel: '#w-ruf', titel: 'Ruf',
+          text: 'Pünktliche, saubere Schiffe bringen Ruf, Verspätung und Mängel kosten ihn. Mehr Ruf bringt größere Aufträge: Fähre ab 38, Gastanker ab 48, Dockhalle 2 ab 50, Kreuzfahrtschiff ab 60. Wer ein Kreuzfahrtschiff abliefert, gewinnt das Spiel.' },
+        { ziel: '#angebote', titel: 'Anfragen',
+          text: 'Hier kommen Aufträge rein. Vier Zahlen zählen: Preis (was du bekommst), Frist (bis wann), Strafe pro Woche Verspätung und Mindestqualität (die muss jedes Gewerk bei der Probefahrt schaffen). Ein hoher Preis nützt nichts, wenn die Frist nicht zu halten ist.' },
+        { ziel: '#personal', titel: 'Personal',
+          text: 'Fünf Gewerke. Stammkräfte sind pro Woche günstiger, aber teuer zu entlassen. Leiharbeiter sind teurer, etwas langsamer und schlampiger, dafür jederzeit wieder weg. „Lage“: rot = es fehlen Leute, grün = passt, gelb = Leute ohne Arbeit. Auch wer nichts zu tun hat, kostet Lohn.' },
+        { ziel: '#ziele', titel: 'Werftziele',
+          text: 'Kleine Etappen mit Belohnung. Ein guter Wegweiser, wenn du nicht weißt, was als Nächstes dran ist.' },
+        { ziel: '#log', titel: 'Logbuch',
+          text: 'Hier steht, was passiert ist: Lieferungen, Zahlungen, Fortschritt. Wenn dich etwas überrascht, schau hier nach.' },
+        { ziel: '#b-hilfe', titel: 'Anleitung und Einstellungen',
+          text: 'Das ? öffnet die Anleitung zum Nachlesen. Dort kannst du das Tutorial auch neu starten. Das Zahnrad daneben stellt Ton, automatische Pausen und Schwierigkeit ein.' },
+        { ziel: '#angebote', titel: 'Los geht’s',
+          text: 'Nimm jetzt einen Auftrag an: Tippe bei einer Anfrage auf „Annehmen“. Für den Anfang ist der Tiertransporter mit der längsten Frist die sichere Wahl. Danach wählst du Lieferanten, das erkläre ich dir dann.' }
+      ],
+      erstesMal: {
+        lieferanten: { ziel: '.qskala', titel: 'Lieferanten wählen',
+          text: 'Für jedes Material wählst du einen Lieferanten. Billig spart Geld, liefert aber oft zu spät und bringt versteckte Mängel. Solide ist der sichere Mittelweg. Premium ist teurer, pünktlich und liefert zum Festpreis, egal wie der Stahlpreis schwankt. Die Skala zeigt, ob deine Wahl reicht: gelber Strich = Mindestqualität, Punkt = voraussichtliche Qualität. Beim ersten Schiff: überall „Solide“ lassen und „Bestellen“.' },
+        bau: { ziel: '#projekte', titel: 'Der Bau läuft',
+          text: 'Gebaut wird in Blöcken: Platten schneiden und zu Paneelen schweißen, Sektionen bauen (Elektro verlegt dabei schon die Leitungen), Blöcke fügen. Fortschritt und Frist stehen in der Auftragskarte. Dort stellst du auch das Arbeitstempo ein: „Unter Druck“ ist schneller, kostet Überstunden und bringt Pfusch, „Sorgfältig“ ist langsamer, aber sauber. Stell das Spiel jetzt auf 1× und schau zu.' },
+        entscheidung: { ziel: null, titel: 'Eine Entscheidung',
+          text: 'Ab und zu passiert etwas und du musst wählen. Das Spiel hält dafür an. Jede Möglichkeit hat Folgen für Geld, Termin oder Qualität. Mit „Fenster einklappen“ siehst du dir vorher in Ruhe die Zahlen an.' },
+        stoerfall: { ziel: '#stoerfall', titel: 'Störfall',
+          text: 'Ein Störfall muss behoben werden, bevor der Balken abläuft: Tippe auf „Eingreifen“ (oder aufs blinkende Warnzeichen im Bild). Verpasst du ihn, kostet das Geld, Zeit oder Qualität. Die Uhr steht, solange dieses Fenster offen ist.' },
+        geld: { ziel: '#w-kredit', titel: 'Konto im Minus',
+          text: 'Kein Grund zur Panik, das ist beim Bauen normal: Die 80 % vom Kunden kommen erst bei Ablieferung. Nimm hier beim Baukredit mit + Geld auf. Gefährlich wird es erst, wenn auch die Kreditlinie ausgeschöpft ist. Prüf auch das Personal: Leute ohne Arbeit kosten trotzdem Lohn.' },
+        dock: { ziel: '#buehne', titel: 'Ab ins Dock',
+          text: 'Die Blöcke sind fertig und werden in der überdachten Dockhalle zum Rumpf zusammengesetzt. Erst jetzt ist das Dock belegt. Die Fertigungshalle ist wieder frei: Wenn Geld und Leute reichen, kannst du schon den nächsten Auftrag annehmen und vorbauen.' },
+        ausruestung: { ziel: '#buehne', titel: 'Ausgedockt',
+          text: 'Das Dock wurde geflutet, das Schiff liegt am Ausrüstungspier. Jetzt kommen Maschine, Elektro, Technik und Innenausbau dran. Die Technik beginnt erst, wenn die Elektrik zur Hälfte steht. Jetzt brauchst du Leute in diesen Gewerken, Stahlbauer haben am Pier wenig zu tun.' },
+        ems: { ziel: null, titel: 'Emsüberführung',
+          text: 'Das Schiff muss von Papenburg die schmale Ems hinab zur Nordsee. Tiefe Schiffe brauchen einen Aufstau am Sperrwerk. Wetter und Tiefgang bestimmen das Risiko einer Grundberührung. Du kannst Lotsen fahren lassen oder selbst ans Steuer gehen.' },
+        probefahrt: { ziel: '#projekte', titel: 'Probefahrt',
+          text: 'Auf der Nordsee wird jedes Gewerk geprüft und muss die Mindestqualität aus dem Vertrag schaffen. Pfusch und versteckte Mängel aus dem Bau zeigen sich genau hier. Fällt etwas durch, wird nachgebessert, und das kostet Zeit.' },
+        bericht: { ziel: null, titel: 'Erste Ablieferung',
+          text: 'Geschafft! Der Bericht zeigt, was das Schiff gekostet und eingebracht hat. Daraus lernst du am meisten: Wo ist das Geld geblieben? Damit ist das Tutorial durch. Die Anleitung bleibt unter „?“.' }
+      }
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

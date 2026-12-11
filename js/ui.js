@@ -162,6 +162,14 @@
         modalSchluessel = null;
         aktualisieren(M.stand());
         break;
+      case 'tut-weiter': case 'tut-zurueck': case 'tut-ok': case 'tut-aus':
+        tutKlick(d.aktion);
+        break;
+      case 'tutorial-neu':
+        hilfeOffen = false;
+        modalSchluessel = null;
+        M.aktion(function (s) { return L.tutorialSetzen(s, true); });
+        break;
       case 'hilfe-zu':
         modalSchluessel = null;
         hilfeOffen = false;
@@ -652,7 +660,8 @@
       'Die Spalte „Lage“ sagt dir, ob Leute fehlen (rot), ob es passt (grün) oder ob welche ohne Arbeit herumstehen (gelb). Wie viele gleichzeitig arbeiten können, hängt vom Bauabschnitt ab: Im Dock gibt es mehr Platz als in der Technik.\n\n' +
       'Pausen: Bei Entscheidungen hält das Spiel an. Mit „Fenster einklappen“ siehst du dir vorher in Ruhe die Zahlen an. Außerdem hält das Spiel bei Ablieferung, Ausdocken und Geldproblemen automatisch an. Das stellst du über das Zahnrad oben rechts ein, ebenso den Ton.\n\n' +
       'Tasten: Leertaste = Pause, 1/2/4 = Tempo.</p>' +
-      '<button class="aktiv" data-aktion="hilfe-zu">Verstanden</button>';
+      '<div class="optionen"><button class="aktiv" data-aktion="hilfe-zu">Verstanden</button>' +
+      '<button data-aktion="tutorial-neu">Tutorial neu starten (Führung und Erklärungen)</button></div>';
   }
 
   function modal(s) {
@@ -918,6 +927,106 @@
     return null;
   }
 
+  /* ---------- Tutorial: Tour mit Lichtkegel, danach Erklärungen beim ersten Mal ---------- */
+  // Wann eine Erklärung kommt (Reihenfolge = Vorrang). Texte stehen in data.js (tutorial.erstesMal).
+  function inPhase(s, phasen) { return s.projekte.some(function (p) { return phasen.indexOf(p.phase) >= 0; }); }
+  var TUT_WANN = {
+    lieferanten: function (s) { return s.entscheidung && s.entscheidung.typ === 'lieferanten'; },
+    ems: function (s) { return s.entscheidung && s.entscheidung.id === 'ems'; },
+    entscheidung: function (s) { return s.entscheidung && s.entscheidung.typ === 'ereignis' && ['willkommen', 'ems'].indexOf(s.entscheidung.id) < 0; },
+    stoerfall: function (s) { return !!s.stoerfall; },
+    geld: function (s) { return s.geld < 0; },
+    bau: function (s) { return inPhase(s, ['paneele', 'sektionen', 'bloecke']); },
+    dock: function (s) { return inPhase(s, ['dock']); },
+    ausruestung: function (s) { return inPhase(s, ['ausruestung']); },
+    probefahrt: function (s) { return inPhase(s, ['probefahrt']); },
+    bericht: function (s) { return !!s.bericht; }
+  };
+  var tut = null;   // { art: 'tour' | Schlüssel aus TUT_WANN, nr } solange eine Karte offen ist
+
+  function tutorialPruefen(s) {
+    if (tut || !s.tutorial || s.status !== 'laeuft') return;
+    var g = s.tutorial.gesehen;
+    if (!g.tour) { if (!s.entscheidung) tutZeigen('tour', 0); return; }   // Tour erst nach dem Willkommensfenster
+    for (var art in TUT_WANN) if (!g[art] && TUT_WANN[art](s)) { tutZeigen(art, 0); return; }
+  }
+
+  function tutZeigen(art, nr) {
+    var T = D.tutorial, tour = art === 'tour', k = tour ? T.tour[nr] : T.erstesMal[art];
+    tut = { art: art, nr: nr };
+    if (!el.tutKarte) {
+      document.body.insertAdjacentHTML('beforeend', '<div id="tut-fang"></div><div id="tut-licht"></div><div id="tut-karte" role="dialog" aria-live="polite"></div>');
+      el.tutFang = $('tut-fang'); el.tutLicht = $('tut-licht'); el.tutKarte = $('tut-karte');
+      window.addEventListener('scroll', tutLage, { passive: true });
+      window.addEventListener('resize', tutLage);
+    }
+    var knoepfe = tour
+      ? '<span class="zaehler">' + (nr + 1) + ' / ' + T.tour.length + '</span>' +
+        '<button class="leise" data-aktion="tut-aus">Tutorial beenden</button>' +
+        (nr > 0 ? '<button data-aktion="tut-zurueck">Zurück</button>' : '') +
+        '<button class="aktiv" data-aktion="tut-weiter">' + (nr < T.tour.length - 1 ? 'Weiter' : 'Los geht’s') + '</button>'
+      : '<button class="leise" data-aktion="tut-aus">Tutorial ausschalten</button><button class="aktiv" data-aktion="tut-ok">Verstanden</button>';
+    el.tutKarte.innerHTML = '<b class="titel">' + esc(k.titel) + '</b><p>' + esc(k.text) + '</p><div class="tut-knoepfe">' + knoepfe + '</div>';
+    [el.tutFang, el.tutLicht, el.tutKarte].forEach(function (e) { e.hidden = false; });
+    var ziel = k.ziel && document.querySelector(k.ziel);
+    if (ziel) tutRollen(ziel);
+    tutLage();
+    el.tutKarte.querySelector('button.aktiv').focus({ preventScroll: true });
+  }
+
+  // Ziel in den sichtbaren Bereich rollen. Auf dem Handy klebt das Werftbild oben (sticky), darunter ist Platz.
+  // Hohe Bereiche (z. B. Personal) beginnen oben, damit die Karte unten Platz hat.
+  function tutRollen(ziel) {
+    if (ziel.closest('#modal')) { ziel.scrollIntoView({ block: 'center' }); return; }
+    var spalte = ziel.closest('.panel');   // am PC scrollen die Spalten einzeln: Ziel dort nach oben holen
+    if (spalte) spalte.scrollTop += ziel.getBoundingClientRect().top - spalte.getBoundingClientRect().top - 30;
+    var buehne = $('buehne'), oben = 0;
+    if (getComputedStyle(buehne).position === 'sticky' && !buehne.contains(ziel) && !$('kopf').contains(ziel)) oben = buehne.offsetHeight;
+    var r = ziel.getBoundingClientRect(), platz = window.innerHeight - oben;
+    var soll = r.height > platz * 0.55 ? oben + 10 : oben + (platz - r.height) / 2;
+    window.scrollBy(0, r.top - soll);
+  }
+
+  // Lichtkegel auf den Zielbereich legen, Karte in die andere Bildschirmhälfte (bei hohen Bereichen nach unten)
+  function tutLage() {
+    if (!tut) return;
+    var k = tut.art === 'tour' ? D.tutorial.tour[tut.nr] : D.tutorial.erstesMal[tut.art];
+    var ziel = k.ziel && document.querySelector(k.ziel), r = ziel && ziel.getBoundingClientRect();
+    var spalte = ziel && ziel.closest('.panel');
+    if (r && spalte) {   // nur den sichtbaren Teil innerhalb der Spalte hervorheben
+      var sp = spalte.getBoundingClientRect(), o = Math.max(r.top, sp.top), u = Math.min(r.bottom, sp.bottom);
+      r = { left: r.left, width: r.width, top: o, height: Math.max(0, u - o) };
+    }
+    var licht = el.tutLicht.style, karte = el.tutKarte.style;
+    if (r && r.width && r.height) {
+      licht.left = (r.left - 6) + 'px'; licht.top = (r.top - 6) + 'px';
+      licht.width = (r.width + 12) + 'px'; licht.height = (r.height + 12) + 'px';
+      el.tutLicht.classList.remove('ohne');
+      var unten = r.height > window.innerHeight * 0.45 || r.top + r.height / 2 < window.innerHeight / 2;
+      karte.top = unten ? 'auto' : '12px'; karte.bottom = unten ? '12px' : 'auto';
+    } else {
+      el.tutLicht.classList.add('ohne');
+      karte.top = '50%'; karte.bottom = 'auto';
+    }
+    el.tutKarte.classList.toggle('mitte', !(r && r.width && r.height));
+  }
+
+  function tutSchliessen() {
+    tut = null;
+    [el.tutFang, el.tutLicht, el.tutKarte].forEach(function (e) { e.hidden = true; });
+  }
+
+  function tutKlick(aktion) {
+    var M = WT.Main, war = tut;
+    if (!war) return;
+    if (aktion === 'tut-weiter' && war.nr < D.tutorial.tour.length - 1) { tutZeigen('tour', war.nr + 1); return; }
+    if (aktion === 'tut-zurueck') { tutZeigen('tour', Math.max(0, war.nr - 1)); return; }
+    tutSchliessen();
+    if (aktion === 'tut-aus') M.aktion(function (s) { return L.tutorialSetzen(s, false); });
+    else M.aktion(function (s) { return L.tutorialGesehen(s, war.art); });   // Tour fertig oder Erklärung gelesen
+  }
+  function tutorialOffen() { return !!tut; }
+
   function aktualisieren(s) {
     hallenwahl(s);
     kopf(s);
@@ -928,6 +1037,7 @@
     zieleZeigen(s);
     modal(s);
     if (tipp) tippZeigen(tipp);
+    tutorialPruefen(s);
   }
 
   function zieleZeigen(s) {
@@ -971,6 +1081,7 @@
     el['pause-hinweis'].classList.toggle('an', pausiert);
     el['pause-hinweis'].classList.toggle('entscheidung', entscheidung || s.status !== 'laeuft');
     if (el['pause-grund'].textContent !== text) el['pause-grund'].textContent = text;
+    if (tut) tutLage();   // Ziel kann erst nach der Karte sichtbar werden (z. B. Störfall-Leiste)
   }
 
   function einstellungenZeigen() { einstOffen = true; modalSchluessel = null; aktualisieren(WT.Main.stand()); }
@@ -978,5 +1089,5 @@
   function hilfeZeigen() { hilfeOffen = true; modalSchluessel = null; aktualisieren(WT.Main.stand()); }
   function modalOffen() { return !el.modal.classList.contains('versteckt'); }
 
-  WT.UI = { init: init, aktualisieren: aktualisieren, tempoAnzeigen: tempoAnzeigen, stoerfallAnzeigen: stoerfallAnzeigen, hilfeZeigen: hilfeZeigen, neustartFragen: neustartFragen, einstellungenZeigen: einstellungenZeigen, modalOffen: modalOffen };
+  WT.UI = { init: init, aktualisieren: aktualisieren, tempoAnzeigen: tempoAnzeigen, stoerfallAnzeigen: stoerfallAnzeigen, hilfeZeigen: hilfeZeigen, neustartFragen: neustartFragen, einstellungenZeigen: einstellungenZeigen, modalOffen: modalOffen, tutorialOffen: tutorialOffen };
 })(typeof window !== 'undefined' ? window : globalThis);

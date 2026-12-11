@@ -113,6 +113,10 @@
     return Math.round(begrenzen(wert, 0, 100));
   }
 
+  // Tutorial: { gesehen: { tour: true, lieferanten: true, … } } oder null (aus)
+  function tutorialSetzen(s, an) { s.tutorial = an ? { gesehen: {} } : null; return { ok: true }; }
+  function tutorialGesehen(s, art) { if (s.tutorial) s.tutorial.gesehen[art] = true; return { ok: true }; }
+
   function lieferant(id) {
     for (var i = 0; i < D.lieferanten.length; i++) if (D.lieferanten[i].id === id) return D.lieferanten[i];
     return D.lieferanten[1];
@@ -768,6 +772,7 @@
     if (eff.geldProKopf) { var b = eff.geldProKopf * koepfeGesamt(s); s.geld += b; s.bilanz.sonstiges += b; }
     if (eff.kontextGeld && ctx.kosten) { var k = eff.kontextGeld * ctx.kosten; s.geld += k; s.bilanz.sonstiges += k; }
     if (eff.ruf) s.ruf = begrenzen(s.ruf + eff.ruf, 0, 100);
+    if (eff.tutorial != null) tutorialSetzen(s, eff.tutorial);
     if (eff.muede) s.muede = begrenzen((s.muede || 0) + eff.muede, 0, 100);
     if (eff.preisIndex) s.preisIndex = begrenzen(s.preisIndex + eff.preisIndex, D.materialpreis.min, D.materialpreis.max);
     if (eff.lohnFaktor) s.lohnFaktor += eff.lohnFaktor;
@@ -1401,7 +1406,7 @@
   WT.Logic = {
     GEWERKE: GEWERKE, AUSRUESTUNG: AUSRUESTUNG, GEWERK_VON: GEWERK_VON,
     neuesSpiel: neuesSpiel, tick: tick,
-    annehmen: annehmen, lieferantenWaehlen: lieferantenWaehlen, qualitaetSchaetzung: qualitaetSchaetzung,
+    annehmen: annehmen, lieferantenWaehlen: lieferantenWaehlen, qualitaetSchaetzung: qualitaetSchaetzung, tutorialSetzen: tutorialSetzen, tutorialGesehen: tutorialGesehen,
     personalAendern: personalAendern, tempoSetzen: tempoSetzen, entscheiden: entscheiden,
     entscheidungAnzeige: entscheidungAnzeige, qualitaet: qualitaet, kalender: kalender,
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
