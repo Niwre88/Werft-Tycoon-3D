@@ -29,7 +29,6 @@
       eilen: true,            // ruhige Wochen schneller laufen lassen (zeit.eilFaktor)
       stoerfaelle: true,      // Störfälle im Werftbild (stoerfall), die man anklicken muss
       pause: {
-        ablieferung: true,
         ausdocken: true,
         geld: true,
         leerAnfrage: true,
@@ -39,7 +38,6 @@
       }
     },
     pauseTexte: {
-      ablieferung: { name: 'Ein Schiff wird abgeliefert', grund: 'Schiff abgeliefert. Zeit, den nächsten Auftrag zu planen.' },
       ausdocken:   { name: 'Ausdocken (die Dockhalle wird frei)', grund: 'Ausgedockt. Das Dock ist frei, und eine Anfrage wartet auf dich.' },
       geld:        { name: 'Konto rutscht ins Minus oder die Bank gibt Notkredit', grund: 'Achtung Geld: Das Konto ist im Minus. Kredit, Personal und Aufträge prüfen.' },
       leerAnfrage: { name: 'Neue Anfrage, die du sofort annehmen könntest', grund: 'Neue Anfrage, und du hast Platz für einen weiteren Auftrag.' },
@@ -621,7 +619,7 @@
     // ort: Gebäude im Bild (fertigung, stahllager, blocklager, kantine, pier, dock = Dockhalle des Schiffs).
     // phasen: nur, wenn ein Schiff in dieser Phase ist (dann treffen die Folgen dieses Schiff). verpasst: Effekte wie bei Ereignissen.
     stoerfall: {
-      chance: 0.14,           // je Woche (mal Ereignisfaktor der Schwierigkeit)
+      chance: 0.07,           // je Woche (mal Ereignisfaktor der Schwierigkeit); vorher 0.14, zu viele Unterbrechungen
       frist: 9,
       liste: [
         { id: 'funken', ort: 'fertigung', phasen: ['paneele', 'sektionen'], titel: 'Funkenflug in der Fertigung',
@@ -742,8 +740,8 @@
     },
 
     ereignisse: {
-      chanceProWoche: 0.12,
-      pause: 4,
+      chanceProWoche: 0.08,   // vorher 0.12: zu viele Unterbrechungen (11.12.)
+      pause: 6,
       flavorChance: 0.06
     },
 
@@ -755,6 +753,7 @@
        materialAufschlag, preisIndex, expressLieferung, improvisieren, abnahmeOk,
        kontextGeld, chance, wennMaengel, spezial, text, tutorial (true = Tutorial an, false = aus)
        beimAusloesen: Effekte, die schon beim Auftreten wirken (z. B. Preissprung)
+       ohneKlick: true -> Ereignis mit nur einer Antwort wird sofort ausgeführt (main.js), kein Fenster
        -------------------------------------------------------------------- */
     ereignisListe: [
       {
@@ -824,6 +823,7 @@
       },
       {
         id: 'krise_ende',
+        ohneKlick: true,   // nur eine Antwort: läuft ohne Fenster durch, Titel als Einblendung
         titel: 'Die Krise flaut ab',
         text: 'Die ersten Reedereien rufen wieder an. Der Stahlpreis gibt etwas nach. Wer jetzt noch steht, hat gute Karten.',
         beimAusloesen: { preisIndex: -0.15 },
@@ -845,6 +845,7 @@
       },
       {
         id: 'probefahrt_ok',
+        ohneKlick: true,   // danach kommt ohnehin der Ablieferungsbericht
         titel: 'Probefahrt bestanden!',
         text: 'Die „{schiff}" ist zurück. Alles hat gehalten, sogar der Kapitän. Der Kunde sucht noch nach etwas zum Meckern und findet nichts.',
         optionen: [

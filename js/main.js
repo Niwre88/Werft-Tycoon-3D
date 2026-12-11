@@ -121,6 +121,7 @@
     else if (ergebnis && ergebnis.ok === false && ergebnis.grund) zeigeHinweis(ergebnis.grund);
     speichern();
     WT.UI.aktualisieren(stand);
+    ohneKlickErledigen();   // z. B. wenn nach einer Entscheidung „Probefahrt bestanden“ aus der Warteschlange nachrückt
     return ergebnis;
   }
 
@@ -174,8 +175,7 @@
     signale.forEach(function (sig) {
       var p = sig.projekt != null ? L.projekt(stand, sig.projekt) : null;
       if (sig.typ === 'ablieferung') {
-        klang('kasse'); klang('jubel');
-        autoPause('ablieferung', '„' + sig.name + '" abgeliefert: ' + L.euro(sig.zahlung) + ' Restzahlung.' + (annehmbar(stand) ? ' Zeit für den nächsten Auftrag.' : ''));
+        klang('kasse'); klang('jubel');   // der Ablieferungsbericht hält das Spiel ohnehin an
       }
       if (sig.typ === 'stapellauf') {
         // Nur anhalten, wenn du jetzt wirklich einen neuen Auftrag annehmen kannst
@@ -186,6 +186,7 @@
       if (sig.typ === 'standortFertig') { klang('kasse'); toast('Standortauftrag fertig: Geld ist da.'); }
       if (sig.typ === 'meister') { klang('schlecht'); autoPause('ausbau', sig.text); }
       if (sig.typ === 'forschung') { klang('gut'); autoPause('ausbau', 'Forschung fertig: ' + sig.name + '.'); }
+      if (sig.typ === 'hinweis') toast(sig.text);
       if (sig.typ === 'ort') { klang('gut'); toast('Papenburg wächst: ' + sig.name + '.'); }
       if (sig.typ === 'ausbau') { klang('gut'); autoPause('ausbau', sig.name + ' ist fertig.'); }
       if (sig.typ === 'emsFahrt' && p) emsfahrtStarten(p);
@@ -207,6 +208,14 @@
       });
       return text;
     });
+  }
+
+  // Ereignisse mit nur einer Antwort (ohneKlick in data.js) laufen ohne Fenster durch
+  function ohneKlickErledigen() {
+    var e = stand.entscheidung, def = e && e.typ === 'ereignis' && D.ereignisListe.filter(function (d) { return d.id === e.id; })[0];
+    if (!def || !def.ohneKlick) return;
+    toast(L.entscheidungAnzeige(stand).titel);
+    aktion(function (s) { return L.entscheiden(s, 0); });
   }
 
   // Nach einer Woche: was ist passiert?
@@ -261,6 +270,7 @@
         wocheAuswerten(vorher, signale);
         speichern();
         WT.UI.aktualisieren(stand);
+        ohneKlickErledigen();
       }
     }
     WT.UI.tempoAnzeigen(tempo, pausiert(), pauseGrund, !halt && eiltGerade());
@@ -295,6 +305,7 @@
     });
 
     WT.UI.aktualisieren(stand);
+    ohneKlickErledigen();
     tempoSetzen(1);
     window.requestAnimationFrame(bild);
   }

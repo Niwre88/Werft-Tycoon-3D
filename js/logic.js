@@ -1431,7 +1431,8 @@
       (mat.festIndex != null ? ', Festpreis' : ', Tagespreis') + (ausVorrat ? ', davon ' + euro(ausVorrat * v.index) + ' aus dem Vorrat' : '') + ').');
   }
 
-  function lieferungen(s) {
+  // Verspätete Lieferung: gefragt wird nur, wenn sie den Termin gefährdet (Prognose nicht mehr grün), sonst nur Logbuch und Einblendung
+  function lieferungen(s, signale) {
     s.projekte.forEach(function (p) {
       Object.keys(p.material).forEach(function (m) {
         var mat = p.material[m];
@@ -1439,6 +1440,13 @@
         if (mat.verzug > 0 && !mat.gemeldet) {
           mat.gemeldet = true;
           mat.ankunft += mat.verzug;
+          if (termine(s)[p.id].stufe === 'gut') {
+            var text = lieferant(mat.lieferant).name + ' liefert „' + D.material[m].name + '" für die „' + p.name + '" ' + mat.verzug +
+              (mat.verzug === 1 ? ' Woche' : ' Wochen') + ' später. Der Termin hält trotzdem.';
+            log(s, text, 'schlecht');
+            signale.push({ typ: 'hinweis', text: text });
+            return;
+          }
           ereignisAusloesen(s, 'lieferverzug', { projekt: p.id, material: m, wochen: mat.verzug });
           return;
         }
@@ -1831,7 +1839,7 @@
     s.bilanz = { lohn: 0, fix: 0, zinsen: 0, material: 0, einnahmen: 0, sonstiges: 0 };
     wetterWuerfeln(s);
     marktWoche(s);
-    lieferungen(s);
+    lieferungen(s, signale);
     s.projekte.forEach(function (p) {   // Module der Partnerwerften
       p.modulFehlt = {};
       Object.keys(p.partner || {}).forEach(function (id) {
