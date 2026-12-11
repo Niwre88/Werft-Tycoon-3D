@@ -11,9 +11,7 @@
   var an = true, geraeusche = true, lautstaerke = 0.6;
   var zuletzt = {};   // Name -> Zeit des letzten Abspielens (gegen Dauerfeuer)
 
-  // iPhone/iPad: Ohne diese Angabe gilt Web Audio als „Umgebungston“ und bleibt stumm,
-  // sobald der Lautlos-Schalter an ist. „playback“ klingt wie ein Video (Safari ab 16.4).
-  // Zweiter Weg für iPhone/iPad, falls audioSession nicht greift (z. B. im eingebetteten Artefakt):
+  // iPhone/iPad, falls audioSession (siehe iosTonFreigeben) nicht greift, z. B. im eingebetteten Artefakt:
   // Ein stilles, endlos laufendes <audio>-Element stellt das Gerät auf „Medienwiedergabe“.
   // Dann ist auch Web Audio trotz Lautlos-Schalter hörbar. Muss im Antippen starten.
   var IOS = !!(root.navigator && (/iPad|iPhone|iPod/.test(root.navigator.userAgent) ||
@@ -43,6 +41,8 @@
     } catch (e) { /* Ton ist Beiwerk */ }
   }
 
+  // iPhone/iPad: Ohne diese Angabe gilt Web Audio als „Umgebungston“ und bleibt stumm,
+  // sobald der Lautlos-Schalter an ist. „playback“ klingt wie ein Video (Safari ab 16.4).
   function iosTonFreigeben() {
     try { if (root.navigator && root.navigator.audioSession) root.navigator.audioSession.type = 'playback'; } catch (e) { /* älteres Safari */ }
     stilleSpielen();
@@ -224,18 +224,5 @@
 
   function zustand() { return ac ? ac.state : 'noch nicht gestartet'; }
 
-  // Für den Knopf „Ton testen“ in den Einstellungen: spielt das Horn, auch wenn Töne aus sind,
-  // und beschreibt, was der Browser meldet (hilft bei der Fehlersuche auf dem Handy).
-  function testen() {
-    starten();
-    if (ac && KLAENGE.horn) { try { KLAENGE.horn(); } catch (e) { /* siehe Bericht */ } }
-  }
-  function bericht() {
-    var namen = { running: 'läuft', suspended: 'angehalten (einmal tippen)', interrupted: 'unterbrochen (einmal tippen)', closed: 'geschlossen' };
-    var teile = ['Ton: ' + (ac ? (namen[ac.state] || ac.state) : 'noch nicht gestartet (einmal tippen)')];
-    if (root.navigator && root.navigator.audioSession) teile.push('Wiedergabe-Art: ' + root.navigator.audioSession.type);
-    if (IOS) teile.push('iPhone-Freischaltung: ' + (stille && !stille.paused ? 'aktiv' : 'noch nicht aktiv'));
-    return teile.join(' · ');
-  }
-  WT.Sound = { spiele: spiele, einstellen: einstellen, zustand: zustand, testen: testen, bericht: bericht, namen: Object.keys(KLAENGE) };
+  WT.Sound = { spiele: spiele, einstellen: einstellen, zustand: zustand, namen: Object.keys(KLAENGE) };
 })(typeof window !== 'undefined' ? window : globalThis);

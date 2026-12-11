@@ -162,12 +162,6 @@
         modalSchluessel = null;
         aktualisieren(M.stand());
         break;
-      case 'tontest':
-        if (WT.Sound) {
-          WT.Sound.testen();
-          setTimeout(function () { var t = $('ton-bericht'); if (t) t.textContent = WT.Sound.bericht(); }, 300);
-        }
-        break;
       case 'hilfe-zu':
         modalSchluessel = null;
         hilfeOffen = false;
@@ -509,7 +503,6 @@
       '<label>Lautstärke <input type="range" min="0" max="1" step="0.05" value="' + E.lautstaerke + '" data-einst="lautstaerke"></label>' +
       '<label>Musik leiser / lauter <input type="range" min="0" max="1" step="0.05" value="' + E.musikLaut + '" data-einst="musikLaut"></label>' +
       '</div>' +
-      '<p class="klein"><button data-aktion="tontest">Ton testen</button> <span id="ton-bericht">' + (WT.Sound ? esc(WT.Sound.bericht()) : '') + '</span></p>' +
       '<button class="aktiv" data-aktion="hilfe-zu">Fertig</button>';
   }
 
