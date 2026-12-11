@@ -333,6 +333,12 @@ table.personal td { padding: 4px; border-top: 1px solid var(--linie); }
 #werft-tipp .angebot { margin: 0; grid-template-columns: 1fr; }
 #werft-tipp .angebot > button { justify-self: start; }
 #werft-tipp .zu { position: absolute; top: 4px; right: 4px; padding: 0 6px; }
+/* Handy: Werftfenster bleibt im Werftbild (gleiche Höhe wie #werft) und lässt rechts die Kameraknöpfe frei,
+   damit man daneben tippen kann; Inhalt scrollt, großes ✕ */
+@media (max-width: 700px) {
+  #werft-tipp { max-width: calc(100% - 52px); max-height: calc(min(46vh, 100vw * 520 / 1280) - 12px); overflow-y: auto; font-size: 12px; }
+  #werft-tipp .zu { position: sticky; float: right; top: 0; margin: -4px -26px 0 4px; padding: 4px 10px; font-size: 16px; }
+}
 
 /* ---------- Paket C: Symbole und ruhigere Oberfläche ---------- */
 .sym { width: 1.15em; height: 1.15em; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 1.8;
