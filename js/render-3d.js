@@ -250,6 +250,17 @@
     gebaeude([VW.x0, VW.y0, VW.x1, VW.y1], 0, VW.h, '#d9d4c7', '#5d6268', 12, 7, 4, g);
     kasten(VW.x0 + 50, VW.y1, 12, VW.x0 + 90, VW.y1 + 14, 14, mat('#5d6268'), g);   // Vordach am Eingang
     zone(z, 'verwaltung', VW.x0, VW.y0, 0, VW.x1, VW.y1, VW.h);
+    // Haus der Reedereien: Backstein-Kontorhaus mit Satteldach und drei Fahnen an der Straße
+    var RE = M.REEDEREIEN, ry = (RE.y0 + RE.y1) / 2;
+    gebaeude([RE.x0, RE.y0, RE.x1, RE.y1], 0, RE.h, '#8e4a38', '#3f4a52', 9, 5, 2, g);
+    prisma([[RE.y0 - 2, RE.h], [RE.y1 + 2, RE.h], [ry, RE.h + 16]], 'x', RE.x0 - 2, RE.x1 + 2, mat('#3f4a52'), g);
+    kasten(RE.x0 + 45, RE.y0 - 8, 9, RE.x0 + 70, RE.y0, 10, mat('#3f4a52'), g);   // Vordach
+    ['#2e5d8c', '#e9e5da', '#b03a2e'].forEach(function (farbe, i) {
+      var fx = RE.x0 + 12 + i * 14;
+      walze(fx, RE.y0 - 6, 0, 30, 0.5, mat('#d9d9d9'), g);
+      kasten(fx + 0.5, RE.y0 - 6.3, 22, fx + 10, RE.y0 - 5.7, 29, mat(farbe), g);
+    });
+    zone(z, 'reedereien', RE.x0, RE.y0, 0, RE.x1, RE.y1, RE.h + 16);
     var KT = M.KANTINE;
     gebaeude([KT.x0, KT.y0, KT.x1, KT.y1], 0, KT.h, '#b8643f', '#4a4f55', 8, 6, 1, g);
     zone(z, 'kantine', KT.x0, KT.y0, 0, KT.x1, KT.y1, KT.h);

@@ -385,6 +385,10 @@
         konfetti(640, 200, 220);
         schwebeText('Das Kreuzfahrtschiff ist abgeliefert!', 640, 150, '#ffe08a', 34);
       }
+      if (sig.typ === 'fest') {
+        for (var f = 0; f < 4; f++) setTimeout(function () { feuerwerk(ort('pier')[0] + Math.random() * 300 - 150, ort('pier')[1] - 80 - Math.random() * 80); }, f * 500);
+        schwebeText('Werftfest!', ort('pier')[0], ort('pier')[1], '#ffe08a', 28);
+      }
       if (sig.typ === 'probefahrtEnde' && p) schwebeText(sig.fehler ? 'Probefahrt: ' + sig.fehler + ' Mängel' : 'Probefahrt bestanden!', ort('pier')[0], ort('pier')[1], sig.fehler ? '#ff8a7a' : '#9dff8a', 22);
       if (sig.typ === 'ablieferung') {
         schwebeText('+' + WT.Logic.euro(sig.zahlung), ort('pier')[0], ort('pier')[1] + 20, '#9dff8a', 26);

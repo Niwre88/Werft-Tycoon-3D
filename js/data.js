@@ -193,6 +193,7 @@
       nachbesserungBonus: 5,
       gewaehrleistungChance: 0.35, // je verbliebenem Mangel nach Ablieferung
       gewaehrleistungAnteil: 0.02, // Kosten je Mangel (Anteil am Preis)
+      fruehAnteil: 0.003,          // Kosten je Mangel, den die Klassifikation früh findet
       schweigenChance: 0.8,        // „Augen zu": Chance je Befund auf späteren Ärger
       schweigenAnteil: 0.06
     },
@@ -458,6 +459,11 @@
         { name: 'Simulationsrechner', kosten: 1200000, wochen: 8, unterhalt: 2000, ruf: 50,
           text: 'Strömung und Festigkeit am Rechner statt im Versuch: Forschung geht ein Drittel schneller.',
           wirkung: { forschungTempo: 0.33 } }
+      ] },
+      klasse: { name: 'Klassifikation', stufen: [
+        { name: 'Büro von Seefest e.V. auf der Werft', kosten: 500000, wochen: 6, unterhalt: 2500, ruf: 40,
+          text: 'Die Gutachter ziehen aufs Gelände. Sie schauen öfter vorbei, finden Mängel früher, und die Abnahme geht leichter.',
+          wirkung: { abnahme: 0.5, mangelFinden: 0.06, leistung: { dock: 0.05 } } }
       ] }
     },
     // Forschung im Technischen Büro: immer nur ein Projekt, Kosten beim Start. wirkung wie bei den Ausbauten,
@@ -615,6 +621,17 @@
     ],
 
     // Alle Kunden erfunden.
+    // Reedereien: Zufriedenheit 0–100 je Kunde (nicht beim festen Kunden des Hafenschleppers).
+    // Ab stammAb Stammkunde: fragt öfter an (gewicht), zahlt mehr (preis), bestellt nach guter Ablieferung oft nach (folge).
+    // Unter veraergert fragt die Reederei nicht mehr an. Jede Woche läuft der Wert um anpassung zurück zu start.
+    reedereien: {
+      start: 50, anpassung: 0.015, stammAb: 75, stammBis: 65, veraergert: 25,   // Stammkunde ab 75, bleibt es bis unter 65
+      stamm: { gewicht: 3, preis: 0.05, folge: 0.5 },
+      ablieferung: { puenktlich: 12, gut: 8, proWocheSpaet: -3, maxSpaet: -24, nachlass: -10 },
+      gewaehrleistung: -8,
+      besuch: { kosten: 40000, plus: 12, sperre: 10 },
+      fest: { kosten: 250000, plus: 10, sperre: 52, wochen: 20, abstand: 0.5 }
+    },
     kunden: [
       { name: 'Reederei Kielwasser & Söhne', wankelmut: 0.3 },
       { name: 'Wattenblick Fährlinien',      wankelmut: 0.5 },

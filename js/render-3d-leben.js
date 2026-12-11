@@ -664,14 +664,23 @@
       R.kasten(TB.x1 - 2, TB.y0 + 40, 9, TB.x1 + 12, TB.y1 - 40, 10, mat('#5d6268'), g);   // Vordach
       R.zone(ausbauZonen, 'tbuero', TB.x0, TB.y0, 0, TB.x1, TB.y1, TB.h);
     }
-    else if (baut('tbuero')) {   // Rohbau: Bodenplatte und Stützen
-      R.kasten(TB.x0, TB.y0, 0, TB.x1, TB.y1, 2, mat('#a7a097'), g);
-      for (var tx = TB.x0 + 5; tx < TB.x1; tx += 25) [TB.y0 + 5, TB.y1 - 9].forEach(function (y) { R.kasten(tx, y, 2, tx + 4, y + 4, 20, mat('#8b9094'), g); });
-    }
+    else if (baut('tbuero')) rohbau(TB);
+    // Büro der Klassifikation: weißer Flachbau mit blauem Band
+    var KL = M.KLASSE;
+    if (stufe('klasse') >= 1) {
+      R.gebaeude([KL.x0, KL.y0, KL.x1, KL.y1], 0, KL.h, '#eef0f2', '#4a4f55', 6, 4, 2, g);
+      R.kasten(KL.x0 - 0.3, KL.y0 - 0.3, KL.h - 5, KL.x1 + 0.3, KL.y1 + 0.3, KL.h - 2, mat('#2e5d8c'), g);
+      R.zone(ausbauZonen, 'klasse', KL.x0, KL.y0, 0, KL.x1, KL.y1, KL.h);
+    } else if (baut('klasse')) rohbau(KL);
     if (stufe('tbuero') >= 2) {
       [TB.x0 + 15, TB.x0 + 45].forEach(function (x) { R.kasten(x, TB.y0 + 15, TB.h, x + 20, TB.y0 + 35, TB.h + 6, mat('#c9ccd0'), g); });
       R.walze(TB.x1 - 20, TB.y1 - 20, TB.h, TB.h + 22, 0.6, mat('#3a3f44'), g);
       R.walze(TB.x1 - 20, TB.y1 - 20, TB.h + 18, TB.h + 19, 4, mat('#e8ebee'), g);   // Schüssel
+    }
+    // Rohbau eines Neubaus: Bodenplatte und Stützen
+    function rohbau(r) {
+      R.kasten(r.x0, r.y0, 0, r.x1, r.y1, 2, mat('#a7a097'), g);
+      for (var x = r.x0 + 5; x < r.x1; x += 25) [r.y0 + 5, r.y1 - 9].forEach(function (y) { R.kasten(x, y, 2, x + 4, y + 4, 20, mat('#8b9094'), g); });
     }
     // Dienstwagen der Geschäftsführung vor dem Eingang der Verwaltung
     if (s.gf) {
@@ -694,7 +703,7 @@
     }
     // Baustellen: Bauzaun und kleiner Kran neben dem Gebäude, solange eine Stufe gebaut wird
     var BAU = { fertigung: [F.x1 + 6, F.y1 - 30], docks: [M.HALLEN[0].x0 + 20, M.HALLEN[0].y1 + 18], pier: [P.x0 + 10, P.y1 + 30],
-      lager: [ST.x1 + 12, ST.y0], verwaltung: [VW.x1 + 12, VW.y1 + 8], sozial: [S.x1 + 12, S.y1 + 10], kantine: [KT.x0 - 60, KT.y0 + 20], tbuero: [M.TBUERO.x0 + 20, M.TBUERO.y0 + 30] };
+      lager: [ST.x1 + 12, ST.y0], verwaltung: [VW.x1 + 12, VW.y1 + 8], sozial: [S.x1 + 12, S.y1 + 10], kantine: [KT.x0 - 60, KT.y0 + 20], tbuero: [M.TBUERO.x0 + 20, M.TBUERO.y0 + 30], klasse: [M.KLASSE.x0 + 20, M.KLASSE.y1 + 12] };
     Object.keys(BAU).forEach(function (id) {
       if (!baut(id) || (id === 'sozial' && !stufe('sozial'))) return;
       var b = BAU[id];

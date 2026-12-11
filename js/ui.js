@@ -103,6 +103,12 @@
       case 'essen':
         M.aktion(function (s) { return L.essenSetzen(s, d.id); });
         break;
+      case 'besuch':
+        M.aktion(function (s) { return L.besuchen(s, D.kunden[Number(d.id)].name); });
+        break;
+      case 'fest':
+        M.aktion(function (s) { return L.werftfest(s); });
+        break;
       case 'forschung':
         M.aktion(function (s) { return L.forschungStarten(s, d.id); });
         break;
@@ -302,7 +308,7 @@
       ['Strafe pro Woche', L.euro(p.strafe) + (strafeBisher ? '<small class="frist-spaet">bisher ' + L.euro(strafeBisher) + '</small>' : '<small>max. ' + L.euro(p.preis * T.maxStrafeAnteil) + '</small>')],
       ['Qualität min.', p.minQualitaet + '<small>je Gewerk</small>']
     ];
-    return '<div class="titel"><b>' + T.name + ' „' + esc(p.name) + '"</b><span class="klein">' + esc(p.kunde) + ' · Kunde ' + launeText(p.wankelmut) +
+    return '<div class="titel"><b>' + T.name + ' „' + esc(p.name) + '"</b><span class="klein">' + esc(p.kunde) + kundeMarke(s, p.kunde) + ' · Kunde ' + launeText(p.wankelmut) +
       (p.prototyp ? ' · <b title="Neue Technik an Bord: Die erste Probefahrt ist schwerer.">Prototyp: ' + esc(p.prototyp) + '</b>' : '') + '</span></div>' +
       '<div class="vertrag">' + felder.map(function (f) { return '<span><small>' + f[0] + '</small><b>' + f[1] + '</b></span>'; }).join('') + '</div>';
   }
@@ -391,6 +397,10 @@
       return '<div class="ausbau-zeile"><span>' + name + '<small>' + wirkungText(st.wirkung) + '</small><small>' + L.euro(st.kosten) +
         (st.unterhalt ? ', danach ' + L.euro(st.unterhalt) + '/Wo' : '') + '</small></span><button data-aktion="ausbau" data-id="' + id + '">Bauen</button></div>';
     }).join('');
+    var stamm = D.kunden.filter(function (k) { return L.kundenStatus(s, k.name) === 'stamm'; }).length;
+    var sauer = D.kunden.filter(function (k) { return L.kundenStatus(s, k.name) === 'veraergert'; }).length;
+    zeilen += '<div class="ausbau-zeile"><span>Reedereien: <b>' + (stamm ? stamm + ' Stammkunde' + (stamm > 1 ? 'n' : '') : 'noch keine Stammkunden') + '</b>' +
+      (sauer ? ' · ' + sauer + ' verärgert' : '') + '<small>Pflegen im Haus der Reedereien am Hafen (Werftbild)</small></span></div>';
     var F = L.forschungStand(s);
     if (L.wirkung(s, 'forschung')) {
       zeilen += '<div class="ausbau-zeile"><span>Forschung: <b>' + (F.laeuft ? esc(D.forschung.projekte[F.laeuft.id].name) : 'nichts in Arbeit') + '</b><small>' +
@@ -421,6 +431,8 @@
     if (w.zins) teile.push('Zinsen −' + Math.round(w.zins * 100) + ' %');
     if (w.stimmung) teile.push('Stimmung +' + w.stimmung);
     if (w.forschung) teile.push('eigene Forschung möglich');
+    if (w.abnahme) teile.push('Klassenabnahme ' + Math.round(w.abnahme * 100) + ' % seltener durchgefallen');
+    if (w.mangelFinden) teile.push('findet versteckte Mängel vor der Probefahrt');
     if (w.forschungTempo) teile.push('Forschung ' + Math.round(w.forschungTempo * 100) + ' % schneller');
     if (w.tiefgang) teile.push('Tiefgang −' + String(w.tiefgang).replace('.', ',') + ' m');
     if (w.preisTyp) Object.keys(w.preisTyp).forEach(function (t) { teile.push(D.schiffe[t].name + ' +' + Math.round(w.preisTyp[t] * 100) + ' % Preis'); });
@@ -485,7 +497,7 @@
       var T = D.schiffe[a.typ];
       var dockFrei = L.kannAnnehmen(s, a.typ);
       var laune = launeText(a.wankelmut);
-      return '<div class="angebot"><div><b>' + T.name + ' „' + esc(a.name) + '"</b> <span class="klein">· ' + esc(a.kunde) + '</span>' +
+      return '<div class="angebot"><div><b>' + T.name + ' „' + esc(a.name) + '"</b> <span class="klein">· ' + esc(a.kunde) + kundeMarke(s, a.kunde) + '</span>' +
         '<div class="daten">Preis <b>' + L.euro(a.preis) + '</b> · Frist <b>' + a.fristWochen + ' Wo.</b> · Strafe <b>' + L.euro(a.strafe) + '</b>/Wo · Qualität min. <b>' + a.minQualitaet + '</b></div>' +
         '<div class="daten">Kunde ' + laune + ' · Angebot gilt bis ' + kw(a.gueltigBis) + '</div></div>' +
         '<button data-aktion="annehmen" data-id="' + a.id + '"' + (dockFrei ? '' : ' disabled title="Fertigungshalle und Docks sind voll verplant"') + '>Annehmen</button></div>';
@@ -905,6 +917,13 @@
   }
   function tempoZeile(s, p) { return '<div><div class="klein">Tempo „' + esc(p.name) + '":</div><div class="zeile">' + tempoKnoepfe(s, p) + '</div></div>'; }
 
+  // Stammkunde oder verärgert hinter dem Namen einer Reederei
+  function kundeMarke(s, name) {
+    var st = L.kundenStatus(s, name);
+    return st === 'stamm' ? ' <b class="plus" title="Stammkunde: fragt öfter an und zahlt mehr">★ Stammkunde</b>'
+      : st === 'veraergert' ? ' <b class="minus" title="Fragt nicht mehr an, bis die Zufriedenheit wieder steigt">verärgert</b>' : '';
+  }
+
   // Forschung: fertige mit Haken, laufende mit Termin, übrige mit Start-Knopf
   function forschungListe(s) {
     var F = L.forschungStand(s), bereit = L.wirkung(s, 'forschung');
@@ -972,6 +991,23 @@
         return { titel: sym('ort') + ' Papenburg', text: '<div>' + (ortN ? 'Zuletzt gebaut: <b>' + D.ort.stufen[ortN - 1].name + '</b>' : 'Ein ruhiger Ort an der Ems.') + '</div>' +
           '<div class="klein">' + leute + ' Leute auf der Werft · ' + Math.max(0, L.leihFrei(s)) + ' Leiharbeiter frei auf dem Markt</div>' +
           '<div class="klein">' + (naechste ? 'Ab ' + naechste.ab + ' Leuten auf der Werft: ' + naechste.name + ' (Leiharbeitsmarkt +' + D.ort.leihMarkt + ').' : 'Der Ort ist fertig gewachsen.') + '</div>' };
+      case 'reedereien':
+        var fest = s.fest && s.fest.sperre > s.woche, FE = D.reedereien.fest;
+        return { titel: sym('anker') + ' Haus der Reedereien', text: '<div>Hier sitzen die Vertretungen deiner Kunden. Pünktliche, gute Schiffe machen sie zufrieden, ' +
+          'Verspätung, Nachlass und Gewährleistung nicht. Ab ' + D.reedereien.stammAb + ' wird eine Reederei Stammkunde (bis sie unter ' + D.reedereien.stammBis + ' fällt): fragt öfter an, zahlt ' +
+          Math.round(D.reedereien.stamm.preis * 100) + ' % mehr und bestellt gern nach. Unter ' + D.reedereien.veraergert + ' fragt sie nicht mehr an.</div>',
+          knoepfe: '<div class="angebot ausbau"><div>' + D.kunden.map(function (k, i) {
+            var r = L.reederei(s, k.name), st = L.kundenStatus(s, k.name);
+            return '<div class="ausbau-zeile"><span><b>' + esc(k.name) + '</b>' + kundeMarke(s, k.name) + '<small>Zufriedenheit <b class="' +
+              (st === 'stamm' ? 'plus' : st === 'veraergert' ? 'minus' : '') + '">' + Math.round(r.zufrieden) + '</b> von 100</small></span>' +
+              '<button data-aktion="besuch" data-id="' + i + '"' + (r.besuchBis > s.woche ? ' disabled title="wieder ab ' + kw(r.besuchBis) + '"' : '') +
+              '>Besuchen<br><small>' + L.euro(D.reedereien.besuch.kosten) + '</small></button></div>';
+          }).join('') + '<div class="ausbau-zeile"><span><b>Werftfest</b><small>Alle Reedereien +' + FE.plus + ', ' + FE.wochen + ' Wochen lang doppelt so viele Anfragen. Höchstens einmal im Jahr.</small></span>' +
+          '<button data-aktion="fest"' + (fest ? ' disabled title="wieder ab ' + kw(s.fest.sperre) + '"' : '') + '>Feiern<br><small>' + L.euro(FE.kosten) + '</small></button></div></div></div>' };
+      case 'klasse':
+        return { titel: sym('haken') + ' Klassifikation Seefest e.V.', text: '<div>Die Gutachter nehmen jedes Schiff ab, bevor es ausdocken darf. Mit eigenem Büro auf der Werft ' +
+          'finden sie Mängel schon während des Baus. Das kostet ein wenig, ist aber viel billiger als eine Gewährleistung.</div>',
+          knoepfe: ausbauEintrag(s, 'klasse') };
       case 'tbuero':
         return { titel: sym('zahnrad') + ' Technisches Büro', text: '<div>Konstruktion und Entwicklung. Immer ein Forschungsprojekt nach dem anderen.</div>',
           knoepfe: forschungListe(s) + ausbauEintrag(s, 'tbuero') };

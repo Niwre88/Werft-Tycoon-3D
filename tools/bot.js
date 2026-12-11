@@ -66,13 +66,24 @@
       })[0];
       if (naechstes && s.geld > WT.DATA.forschung.projekte[naechstes].kosten + 2500000) L.forschungStarten(s, naechstes);
     }
+    // Kundenpflege: Werftfest bei vollem Konto, Besuche bei Reedereien kurz vor Stammkunde oder kurz vor verärgert
+    var RD = WT.DATA.reedereien;
+    if (opts.pflege !== false && opts.stil !== 'passiv' && s.kredit === 0) {
+      if (s.geld > 6000000 && !(s.fest && s.fest.sperre > s.woche)) L.werftfest(s);
+      WT.DATA.kunden.forEach(function (k) {
+        var r = L.reederei(s, k.name);
+        var lohnt = (r.zufrieden >= RD.stammAb - 15 && r.zufrieden < RD.stammAb) || r.zufrieden < RD.veraergert + 8;
+        if (lohnt && r.besuchBis <= s.woche && s.geld > 3000000) L.besuchen(s, k.name);
+      });
+    }
     // Essen: besser, solange genug Geld da ist (opts.essen = false: immer einfach)
     if (opts.essen !== false && opts.stil !== 'passiv') L.essenSetzen(s, s.geld > 8000000 ? 'gut' : s.geld > 2000000 ? 'ordentlich' : 'einfach');
     // Weitere Ausbauten: eins nach dem anderen, nur aus eigenem Geld mit Reserve (opts.investieren = false schaltet ab)
     if (opts.investieren !== false && opts.stil !== 'passiv' && s.kredit === 0) {
       var stand = L.ausbauStand(s), baut = Object.keys(stand).some(function (id) { return stand[id].bauBis != null; });
-      var wunsch = ['verwaltung', 'tbuero', 'fertigung', 'pier', 'docks', 'kantine', 'sozial'].filter(function (id) {
+      var wunsch = ['verwaltung', 'tbuero', 'klasse', 'fertigung', 'pier', 'docks', 'kantine', 'sozial'].filter(function (id) {
         if (id === 'tbuero' && opts.forschen === false) return false;
+        if (id === 'klasse' && opts.klasse === false) return false;
         var st = L.ausbauNaechste(s, id);
         return st && s.ruf >= st.ruf && (id !== 'sozial' || L.ausbauStufe(s, id) > 0);
       })[0];

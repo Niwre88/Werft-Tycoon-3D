@@ -181,7 +181,107 @@
     });
   }
 
-  function neuesAngebot(s, festerTyp) {
+  // Reedereien: Zufriedenheit je Kunde
+  function reederei(s, name) {
+    s.reedereien = s.reedereien || {};
+    if (!D.kunden.some(function (k) { return k.name === name; })) return null;
+    return s.reedereien[name] = s.reedereien[name] || { zufrieden: D.reedereien.start, besuchBis: 0 };
+  }
+  function kundenStatus(s, name) {
+    var r = reederei(s, name);
+    if (!r) return 'neu';
+    return r.stamm ? 'stamm' : r.zufrieden < D.reedereien.veraergert ? 'veraergert' : 'normal';
+  }
+  // Stammkunde ab stammAb, bleibt es bis unter stammBis (sonst wechselt es bei jeder Kleinigkeit)
+  function stammPruefen(s, name, grund) {
+    var r = reederei(s, name), vorher = kundenStatus(s, name), RD = D.reedereien;
+    if (r.zufrieden >= RD.stammAb) r.stamm = true;
+    if (r.zufrieden < RD.stammBis) r.stamm = false;
+    var jetzt = kundenStatus(s, name);
+    if (jetzt === vorher) return;
+    if (jetzt === 'stamm') log(s, name + ' ist jetzt Stammkunde. ' + (grund || ''), 'gut');
+    else if (jetzt === 'veraergert') log(s, name + ' ist verärgert und fragt vorerst nicht mehr an.', 'schlecht');
+    else if (vorher === 'stamm') log(s, name + ' ist kein Stammkunde mehr.', 'schlecht');
+  }
+  function kundeWaehlen(s) {
+    var G = { stamm: D.reedereien.stamm.gewicht, normal: 1, veraergert: 0 };
+    var gewichte = D.kunden.map(function (k) { return G[kundenStatus(s, k.name)]; });
+    var summe = gewichte.reduce(function (a, b) { return a + b; }, 0);
+    if (!summe) return waehle(s, D.kunden);
+    var z = zufall(s) * summe;
+    for (var i = 0; i < D.kunden.length; i++) { z -= gewichte[i]; if (z < 0) return D.kunden[i]; }
+    return D.kunden[D.kunden.length - 1];
+  }
+  function zufriedenAendern(s, name, wert, grund) {
+    var r = reederei(s, name);
+    if (!r || !wert) return;
+    r.zufrieden = begrenzen(r.zufrieden + wert, 0, 100);
+    stammPruefen(s, name, grund);
+  }
+  function reedereienWoche(s) {
+    Object.keys(s.reedereien || {}).forEach(function (name) {
+      var r = s.reedereien[name];
+      r.zufrieden += (D.reedereien.start - r.zufrieden) * D.reedereien.anpassung;
+      stammPruefen(s, name);
+    });
+  }
+  // Nach der Ablieferung: Zufriedenheit des Kunden, bei Stammkunden vielleicht gleich ein Folgeauftrag
+  function kundeBewerten(s, p, verspaetung, schnitt) {
+    var A = D.reedereien.ablieferung;
+    var wert = (verspaetung === 0 ? A.puenktlich : Math.max(A.maxSpaet, verspaetung * A.proWocheSpaet)) +
+      (schnitt >= D.ruf.qualitaetGutAb ? A.gut : 0) + (p.nachlass > 0 ? A.nachlass : 0);
+    zufriedenAendern(s, p.kunde, wert, 'Gute Arbeit spricht sich herum.');
+    if (kundenStatus(s, p.kunde) !== 'stamm' || zufall(s) >= D.reedereien.stamm.folge || kriseLaeuft(s)) return;
+    var typ = verfuegbareTypen(s).indexOf(p.typ) >= 0 ? p.typ : null;
+    if (!typ) return;
+    var a = neuesAngebot(s, typ, p.kunde);
+    s.angebote.push(a);
+    log(s, p.kunde + ' ist zufrieden und fragt gleich das nächste Schiff an: ' + D.schiffe[typ].name + ' „' + a.name + '“.', 'neu');
+  }
+  function besuchen(s, name) {
+    var B = D.reedereien.besuch, r = reederei(s, name);
+    if (!kannHandeln(s) || !r) return { ok: false };
+    if (r.besuchBis > s.woche) return { ok: false, grund: 'Dort warst du gerade erst.' };
+    r.besuchBis = s.woche + B.sperre;
+    s.geld -= B.kosten; s.bilanz.sonstiges -= B.kosten;
+    zufriedenAendern(s, name, B.plus);
+    log(s, 'Besuch bei ' + name + ': Kaffee, Pläne, ein Rundgang. Kostet ' + euro(B.kosten) + '.');
+    return { ok: true };
+  }
+  function werftfest(s) {
+    var F = D.reedereien.fest;
+    s.fest = s.fest || { sperre: 0, bis: 0 };
+    if (!kannHandeln(s)) return { ok: false };
+    if (s.fest.sperre > s.woche) return { ok: false, grund: 'Das nächste Werftfest gibt es frühestens in KW ' + kalender(s.fest.sperre).kw + '/' + kalender(s.fest.sperre).jahr + '.' };
+    s.fest = { sperre: s.woche + F.sperre, bis: s.woche + F.wochen };
+    s.geld -= F.kosten; s.bilanz.sonstiges -= F.kosten;
+    D.kunden.forEach(function (k) { zufriedenAendern(s, k.name, F.plus); });
+    log(s, 'Werftfest! Blasmusik in der Halle, Fischbrötchen am Pier, alle Reedereien sind da. Kostet ' + euro(F.kosten) + '.', 'gut');
+    return [{ typ: 'fest' }];
+  }
+  function naechsteAnfrage(s) {
+    var A = D.angebote.abstandWochen, f = s.fest && s.fest.bis > s.woche ? D.reedereien.fest.abstand : 1;
+    return s.woche + Math.max(1, Math.round(ganz(s, A[0], A[1]) * f));
+  }
+
+  // Klassifikation auf der Werft: findet Mängel vor der Probefahrt, die Reparatur ist billig
+  function klasseWoche(s) {
+    var chance = wirkung(s, 'mangelFinden');
+    if (!chance) return;
+    s.projekte.forEach(function (p) {
+      if (p.phase === 'planung' || p.probefahrten > 0) return;
+      var gefunden = 0;
+      GEWERKE.forEach(function (g) {
+        for (var i = p.maengel[g]; i > 0; i--) if (zufall(s) < chance) { p.maengel[g] -= 1; gefunden += 1; }
+      });
+      if (!gefunden) return;
+      var kosten = Math.round(gefunden * p.preis * D.qualitaet.fruehAnteil / 1000) * 1000;
+      s.geld -= kosten; s.bilanz.sonstiges -= kosten;
+      log(s, 'Die Gutachter von Seefest haben an der „' + p.name + '“ ' + (gefunden === 1 ? 'einen Mangel' : gefunden + ' Mängel') + ' früh gefunden. Reparatur ' + euro(kosten) + '.');
+    });
+  }
+
+  function neuesAngebot(s, festerTyp, festerKunde) {
     var A = D.angebote;
     var typId = festerTyp || waehle(s, verfuegbareTypen(s));
     if (typId === 'kreuzfahrtschiff' && s.krise && s.krise.turkuVerkauft && zufall(s) < D.krise.turku.rivaleChance) {
@@ -189,11 +289,12 @@
       typId = waehle(s, verfuegbareTypen(s).filter(function (x) { return x !== 'kreuzfahrtschiff'; }));
     }
     var T = D.schiffe[typId];
-    var kunde = T.kunde || waehle(s, D.kunden);
+    var kunde = T.kunde || (festerKunde && D.kunden.filter(function (k) { return k.name === festerKunde; })[0]) || kundeWaehlen(s);
     var fristF = zwischen(s, A.fristStreuung[0], A.fristStreuung[1]);
     var preisF = zwischen(s, A.preisStreuung[0], A.preisStreuung[1]) *
       (1 + (1.1 - fristF) * A.fristPreisKopplung) *
-      (1 + (s.ruf - 30) * D.ruf.preisBonusProRuf) * stufe(s).preis * (1 + wirkung(s, 'preis') + wirkung(s, 'preisTyp', typId));
+      (1 + (s.ruf - 30) * D.ruf.preisBonusProRuf) * stufe(s).preis * (1 + wirkung(s, 'preis') + wirkung(s, 'preisTyp', typId) +
+      (kundenStatus(s, kunde.name) === 'stamm' ? D.reedereien.stamm.preis : 0));
     var preis = Math.round(T.preis * preisF / 10000) * 10000;
     var vergeben = s.angebote.concat(s.projekte).map(function (x) { return x.name; });
     var freieNamen = T.namen.filter(function (n) { return vergeben.indexOf(n) < 0; });
@@ -218,7 +319,7 @@
     });
     if (sofort) {
       while (s.angebote.length < D.angebote.anzahl) s.angebote.push(neuesAngebot(s));
-      s.naechstesAngebot = s.woche + ganz(s, D.angebote.abstandWochen[0], D.angebote.abstandWochen[1]);
+      s.naechstesAngebot = naechsteAnfrage(s);
       return;
     }
     if (kriseLaeuft(s)) return;
@@ -226,7 +327,7 @@
       var a = neuesAngebot(s);
       s.angebote.push(a);
       log(s, 'Neue Anfrage: ' + D.schiffe[a.typ].name + ' für ' + a.kunde + '.', 'neu');
-      s.naechstesAngebot = s.woche + ganz(s, D.angebote.abstandWochen[0], D.angebote.abstandWochen[1]);
+      s.naechstesAngebot = naechsteAnfrage(s);
     }
   }
 
@@ -1125,6 +1226,7 @@
       }
     });
 
+    kundeBewerten(s, p, verspaetung, schnitt);
     s.stats.abgeliefert += 1;
     if (verspaetung === 0) s.stats.puenktlich = (s.stats.puenktlich || 0) + 1;
     s.stats.besteQualitaet = Math.max(s.stats.besteQualitaet || 0, schnitt);
@@ -1332,7 +1434,7 @@
           var A = D.abnahme;
           p.abnahmeVersuche += 1;
           var chance = p.maengel.stahl * A.chanceProMangel + (qualitaet(p, 'stahl') < p.minQualitaet ? A.chanceUnterMinimum : 0);
-          chance = Math.min(A.maxChance, chance) / p.abnahmeVersuche;
+          chance = Math.min(A.maxChance, chance) / p.abnahmeVersuche * (1 - wirkung(s, 'abnahme'));
           if (zufall(s) < chance) {
             if (!(s.entscheidung && s.entscheidung.id === 'abnahme')) ereignisAusloesen(s, 'abnahme', { projekt: p.id });
             return;
@@ -1421,6 +1523,7 @@
     s.gewaehrleistungen = s.gewaehrleistungen.filter(function (g) {
       if (s.woche < g.woche) return true;
       ereignisAusloesen(s, 'gewaehrleistung', { schiff: g.schiff, kunde: g.kunde, kosten: g.kosten });
+      zufriedenAendern(s, g.kunde, D.reedereien.gewaehrleistung);
       s.ruf = begrenzen(s.ruf + g.ruf, 0, 100);
       return false;
     });
@@ -1484,6 +1587,8 @@
     ausbauWoche(s, signale);
     ortWoche(s, signale);
     forschungWoche(s, signale);
+    reedereienWoche(s);
+    klasseWoche(s);
     standorteWoche(s, signale);
     phasenPruefen(s, signale);
     angeboteAuffuellen(s, false);
@@ -1602,6 +1707,7 @@
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
     belegschaft: belegschaft, stimmung: stimmung, betriebsrat: betriebsrat, ratGrenze: ratGrenze, essenWahl: essenWahl, essenSetzen: essenSetzen,
     leihMarkt: leihMarkt, fixProWoche: fixProWoche, gfAktuell: gfAktuell, gfAbfindung: gfAbfindung, gfEinstellen: gfEinstellen, gfEntlassen: gfEntlassen,
+    reederei: reederei, kundenStatus: kundenStatus, besuchen: besuchen, werftfest: werftfest,
     forschungStand: forschungStand, forschungWochen: forschungWochen, forschungStarten: forschungStarten, tiefgang: tiefgang, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
     unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
     freiesDock: freiesDock, stufe: stufe, leihFrei: leihFrei, krankFaktor: krankFaktor, maxProGewerk: maxProGewerk, kannAnnehmen: kannAnnehmen, aktivePakete: aktivePakete, ablaufIndex: ablaufIndex,
