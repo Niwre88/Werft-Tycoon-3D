@@ -512,6 +512,24 @@
       '<button class="option" data-aktion="neustart-nein"><b>Abbrechen</b><span>Weiterspielen wie bisher.</span></button></div>';
   }
 
+  // Skala unter der Lieferantenwahl: Mindestqualität aus dem Vertrag und wohin die gewählten Lieferanten führen
+  function qualitaetsSkala(s, p, T) {
+    var min = p.minQualitaet, tempo = D.tempo[p.tempo || 'normal'];
+    function stelle(q) { return Math.max(0, Math.min(100, (q - 50) * 2)) + '%'; }   // Skala von 50 bis 100
+    var reihen = Object.keys(T.material).map(function (m) {
+      var q = L.qualitaetSchaetzung(s, p, m, lieferWahl[m]);
+      var lage = q >= min + 5 ? 'gut' : (q >= min ? 'knapp' : 'schlecht');
+      return '<span>' + D.material[m].name + '</span>' +
+        '<span class="qbahn" style="--min:' + stelle(min) + '"><i class="qmin"></i><b class="qpunkt ' + lage + '" style="left:' + stelle(q) + '"></b></span>' +
+        '<span class="qwert ' + lage + '">ca. ' + q + '</span>';
+    }).join('');
+    return '<div class="qskala"><div class="qkopf">Mindestqualität im Vertrag: <b>' + min + '</b>' +
+      '<small>Geschätzt bei Tempo „' + esc(tempo.name) + '“ und deiner jetzigen Belegschaft. Bei der Probefahrt muss jedes Gewerk das Minimum schaffen.</small></div>' +
+      '<div class="qreihen">' + reihen + '</div>' +
+      '<small class="klein">Unter Druck −9 · Sorgfältig +8 · nur Leiharbeit −10 · Zufall ±6 je Woche. ' +
+      'Billigware bringt öfter verdeckte Mängel, jeder kostet bei der Probefahrt 6 Punkte.</small></div>';
+  }
+
   function lieferFenster(s) {
     var p = L.projekt(s, s.entscheidung.projekt), T = D.schiffe[p.typ];
     if (!lieferWahl) {
@@ -538,7 +556,7 @@
     return '<h2>Lieferanten für die „' + esc(p.name) + '"</h2>' +
       '<p>Wer liefert was? Bezahlt wird bei Lieferung zum dann gültigen Materialpreis (jetzt ' + Math.round(s.preisIndex * 100) + ' %). ' +
       'Nur der Premium-Lieferant garantiert den heutigen Preis. Billige Ware kommt gern zu spät und bringt manchmal verdeckte Mängel mit.</p>' +
-      '<div class="lieferwahl">' + kopfZeile + zeilen + '</div>' +
+      '<div class="lieferwahl">' + kopfZeile + zeilen + '</div>' + qualitaetsSkala(s, p, T) +
       '<div class="summe"><span>Materialkosten gesamt: <b>' + L.euro(summe) + '</b> · Vertragspreis ' + L.euro(p.preis) + '</span>' +
       '<button class="aktiv" data-aktion="bestellen">Bestellen</button></div>' + EINKLAPPEN;
   }

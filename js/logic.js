@@ -104,6 +104,15 @@
     return begrenzen(schnitt + q.bonus, 0, 100);
   }
 
+  // Erwartete Qualität eines Gewerks für die Lieferantenwahl: wie die Wochenprobe in arbeitsWoche, aber ohne Zufall,
+  // Erschöpfung und verdeckte Mängel (die kommen erst bei der Probefahrt dazu).
+  function qualitaetSchaetzung(s, p, gewerk, lieferantId) {
+    var pers = s.personal[gewerk], koepfe = pers.stamm + pers.leih;
+    var leihAnteil = koepfe > 0 ? pers.leih / koepfe : 0;
+    var wert = D.qualitaet.basis + leihAnteil * D.personal.leih.qualitaet + D.tempo[p.tempo || 'normal'].qualitaet + lieferant(lieferantId).qualitaet;
+    return Math.round(begrenzen(wert, 0, 100));
+  }
+
   function lieferant(id) {
     for (var i = 0; i < D.lieferanten.length; i++) if (D.lieferanten[i].id === id) return D.lieferanten[i];
     return D.lieferanten[1];
@@ -1392,7 +1401,7 @@
   WT.Logic = {
     GEWERKE: GEWERKE, AUSRUESTUNG: AUSRUESTUNG, GEWERK_VON: GEWERK_VON,
     neuesSpiel: neuesSpiel, tick: tick,
-    annehmen: annehmen, lieferantenWaehlen: lieferantenWaehlen,
+    annehmen: annehmen, lieferantenWaehlen: lieferantenWaehlen, qualitaetSchaetzung: qualitaetSchaetzung,
     personalAendern: personalAendern, tempoSetzen: tempoSetzen, entscheiden: entscheiden,
     entscheidungAnzeige: entscheidungAnzeige, qualitaet: qualitaet, kalender: kalender,
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,

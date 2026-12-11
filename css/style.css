@@ -218,6 +218,21 @@ table.personal td { padding: 4px; border-top: 1px solid var(--linie); }
 .lieferwahl button { text-align: left; padding: 5px 7px; font-size: 12px; }
 .lieferwahl button small { display: block; color: var(--leise); }
 .lieferwahl button.aktiv small { color: #3a3a3a; }
+/* Qualitätsskala im Lieferantenfenster: Strich = Mindestqualität, Punkt = Schätzung */
+.qskala { margin-top: 12px; padding: 10px 12px; background: var(--flaeche2); border: 1px solid var(--linie); border-radius: 6px; }
+.qkopf { margin-bottom: 8px; }
+.qkopf b { color: var(--gelb); font-family: var(--zahl); font-size: 15px; }
+.qkopf small { display: block; color: var(--leise); }
+.qreihen { display: grid; grid-template-columns: 130px minmax(0, 1fr) 60px; gap: 6px 10px; align-items: center; font-size: 12px; margin-bottom: 6px; }
+.qbahn { position: relative; height: 10px; border-radius: 5px;
+  background: linear-gradient(90deg, rgba(255,107,91,0.35) 0, rgba(255,107,91,0.35) var(--min), rgba(95,207,122,0.25) var(--min)); }
+.qmin { position: absolute; left: var(--min); top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--gelb); }
+.qpunkt { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid var(--grund); transition: left 0.25s; }
+.qpunkt.gut { background: var(--gut); } .qpunkt.knapp { background: var(--gelb); } .qpunkt.schlecht { background: var(--schlecht); }
+.qwert { font-family: var(--zahl); text-align: right; }
+.qwert.gut { color: var(--gut); } .qwert.knapp { color: var(--gelb); } .qwert.schlecht { color: var(--schlecht); }
+@media (prefers-reduced-motion: reduce) { .qpunkt { transition: none; } }
+@media (max-width: 700px) { .qreihen { grid-template-columns: 92px minmax(0, 1fr) 52px; gap: 6px; } }
 .summe { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; }
 .ende-werte { display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; margin: 10px 0 16px; font-family: var(--zahl); }
 
