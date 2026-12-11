@@ -103,6 +103,9 @@
       case 'essen':
         M.aktion(function (s) { return L.essenSetzen(s, d.id); });
         break;
+      case 'gf':
+        M.aktion(function (s) { return d.id === 'weg' ? L.gfEntlassen(s) : L.gfEinstellen(s, d.id); });
+        break;
       case 'partner':
         M.aktion(function (s) { return L.partnerBestellen(s, Number(d.id), d.partner); });
         break;
@@ -364,7 +367,7 @@
       var staat = t === 'druck' && s.krise && s.krise.staat && !s.krise.zurueckgekauft;   // Auflage des Staates
       var rat = t === 'druck' && L.betriebsrat(s) === 'streng';                           // Betriebsrat stimmt nicht zu
       return '<button data-aktion="tempo" data-id="' + p.id + '" data-wert="' + t + '" class="' + (p.tempo === t ? 'aktiv' : '') + '"' +
-        (staat ? ' disabled title="Auflage des Staates"' : rat ? ' disabled title="Der Betriebsrat stimmt nicht zu (Stimmung unter ' + D.betriebsrat.streng + ')"' : '') + '>' + D.tempo[t].name + '</button>';
+        (staat ? ' disabled title="Auflage des Staates"' : rat ? ' disabled title="Der Betriebsrat stimmt nicht zu (Stimmung unter ' + L.ratGrenze(s) + ')"' : '') + '>' + D.tempo[t].name + '</button>';
     }).join('');
   }
 
@@ -384,6 +387,11 @@
       return '<div class="ausbau-zeile"><span>' + name + '<small>' + wirkungText(st.wirkung) + '</small><small>' + L.euro(st.kosten) +
         (st.unterhalt ? ', danach ' + L.euro(st.unterhalt) + '/Wo' : '') + '</small></span><button data-aktion="ausbau" data-id="' + id + '">Bauen</button></div>';
     }).join('');
+    var gf = L.gfAktuell(s);
+    if (gf || s.ruf >= D.geschaeftsfuehrer.ab) {
+      zeilen += '<div class="ausbau-zeile"><span>Geschäftsführung: <b>' + (gf ? esc(gf.name) : 'noch niemand') + '</b><small>' +
+        (gf ? esc(gf.titel) + ' · ' + esc(gf.vorteil) : 'Kandidaten stellen sich in der Verwaltung vor.') + '</small></span></div>';
+    }
     return zeilen ? '<div class="angebot ausbau"><div><b>' + sym('kran') + ' Werft ausbauen</b>' + zeilen +
       '<div class="daten">Mehr zu jedem Ausbau: aufs Gebäude im Werftbild tippen.</div></div></div>' : '';
   }
@@ -884,6 +892,23 @@
   }
   function tempoZeile(s, p) { return '<div><div class="klein">Tempo „' + esc(p.name) + '":</div><div class="zeile">' + tempoKnoepfe(s, p) + '</div></div>'; }
 
+  // Geschäftsführung: wer da ist (mit Entlassen-Knopf) oder wer sich bewirbt
+  function gfEintrag(s) {
+    var G = D.geschaeftsfuehrer, gf = L.gfAktuell(s);
+    function person(k) {
+      return '<b>' + esc(k.name) + '</b> · ' + esc(k.titel) + '<div class="daten">' + esc(k.text) + '</div>' +
+        '<div class="daten">+ ' + esc(k.vorteil) + ' · − ' + esc(k.nachteil) + ' · Gehalt ' + L.euro(k.gehalt) + '/Wo</div>';
+    }
+    var inhalt;
+    if (gf) inhalt = person(gf) + '<button data-aktion="gf" data-id="weg" title="Abfindung: ' + G.abfindungWochen + ' Wochengehälter">Entlassen (' + L.euro(L.gfAbfindung(s)) + ')</button>';
+    else if (s.ruf < G.ab) inhalt = '<div class="daten">Ab Ruf ' + G.ab + ' bewerben sich Leute für die Geschäftsführung.</div>';
+    else inhalt = Object.keys(G.kandidaten).map(function (id) {
+      var k = G.kandidaten[id];
+      return '<div class="ausbau-zeile"><span>' + person(k) + '</span><button data-aktion="gf" data-id="' + id + '">Einstellen<br><small>' + L.euro(k.antritt) + '</small></button></div>';
+    }).join('');
+    return '<div class="angebot ausbau"><div><b>' + sym('buero') + ' Geschäftsführung</b>' + inhalt + '</div></div>';
+  }
+
   // Stimmung der Belegschaft und Betriebsrat in Worten
   var RAT = { streng: 'verärgert', normal: 'ruhig', hilft: 'zufrieden' };
   var RAT_TEXT = {
@@ -913,7 +938,7 @@
       case 'verwaltung':
         return { titel: sym('buero') + ' Verwaltung', text: '<div>Konto <b>' + L.euro(s.geld) + '</b> · Baukredit <b>' + L.euro(s.kredit) + '</b> von ' + L.euro(L.kreditLinie(s)) +
           '</div><div class="klein">Ruf ' + Math.round(s.ruf) + ' · Materialpreis ' + Math.round(s.preisIndex * 100) + ' %</div>',
-          knoepfe: '<div class="zeile">' + kreditKnopf(s, 'auf', 'Kredit aufnehmen') + kreditKnopf(s, 'ab', 'Kredit tilgen') + '</div>' + ausbauEintrag(s, 'verwaltung') };
+          knoepfe: '<div class="zeile">' + kreditKnopf(s, 'auf', 'Kredit aufnehmen') + kreditKnopf(s, 'ab', 'Kredit tilgen') + '</div>' + gfEintrag(s) + ausbauEintrag(s, 'verwaltung') };
       case 'ort':
         var ortN = s.ort || 0, naechste = D.ort.stufen[ortN];
         return { titel: sym('ort') + ' Papenburg', text: '<div>' + (ortN ? 'Zuletzt gebaut: <b>' + D.ort.stufen[ortN - 1].name + '</b>' : 'Ein ruhiger Ort an der Ems.') + '</div>' +

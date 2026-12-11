@@ -193,7 +193,7 @@
     var fristF = zwischen(s, A.fristStreuung[0], A.fristStreuung[1]);
     var preisF = zwischen(s, A.preisStreuung[0], A.preisStreuung[1]) *
       (1 + (1.1 - fristF) * A.fristPreisKopplung) *
-      (1 + (s.ruf - 30) * D.ruf.preisBonusProRuf) * stufe(s).preis;
+      (1 + (s.ruf - 30) * D.ruf.preisBonusProRuf) * stufe(s).preis * (1 + wirkung(s, 'preis'));
     var preis = Math.round(T.preis * preisF / 10000) * 10000;
     var vergeben = s.angebote.concat(s.projekte).map(function (x) { return x.name; });
     var freieNamen = T.namen.filter(function (n) { return vergeben.indexOf(n) < 0; });
@@ -279,18 +279,46 @@
   function ausbauNaechste(s, id) { return D.ausbau[id].stufen[ausbauStufe(s, id)] || null; }
 
   // Summe einer Wirkung über alle fertigen Stufen. teil: z. B. Arbeitspaket bei leistung/qualitaet
+  // Summe einer Wirkung aus fertigen Ausbaustufen und der Geschäftsführung
   function wirkung(s, art, teil) {
-    var summe = 0;
+    var quellen = [], summe = 0, gf = gfAktuell(s);
     Object.keys(D.ausbau).forEach(function (id) {
-      D.ausbau[id].stufen.slice(0, ausbauStufe(s, id)).forEach(function (st) {
-        var w = st.wirkung[art];
-        if (w != null) summe += typeof w === 'object' ? (w[teil] || 0) : w;
-      });
+      D.ausbau[id].stufen.slice(0, ausbauStufe(s, id)).forEach(function (st) { quellen.push(st.wirkung); });
+    });
+    if (gf) quellen.push(gf.wirkung);
+    quellen.forEach(function (q) {
+      var w = q[art];
+      if (w != null) summe += typeof w === 'object' ? (w[teil] || w.alle || 0) : w;
     });
     return summe;
   }
-  // Laufende Kosten außer Löhnen und Zinsen: Fixkosten, Unterhalt der Ausbauten, Essenszuschuss
-  function fixProWoche(s) { return D.finanzen.fixkostenProWoche + unterhaltProWoche(s) + essenWahl(s).proKopf * belegschaft(s); }
+  // Laufende Kosten außer Löhnen und Zinsen: Fixkosten, Unterhalt der Ausbauten, Essenszuschuss, Gehalt der Geschäftsführung
+  function fixProWoche(s) {
+    var gf = gfAktuell(s);
+    return D.finanzen.fixkostenProWoche + unterhaltProWoche(s) + essenWahl(s).proKopf * belegschaft(s) + (gf ? gf.gehalt : 0);
+  }
+
+  // Geschäftsführung: höchstens eine Person, einstellen ab Ruf, entlassen gegen Abfindung
+  function gfAktuell(s) { return s.gf ? D.geschaeftsfuehrer.kandidaten[s.gf.id] : null; }
+  function gfAbfindung(s) { var gf = gfAktuell(s); return gf ? gf.gehalt * D.geschaeftsfuehrer.abfindungWochen : 0; }
+  function gfEinstellen(s, id) {
+    var G = D.geschaeftsfuehrer, k = G.kandidaten[id];
+    if (!kannHandeln(s) || !k) return { ok: false };
+    if (s.gf) return { ok: false, grund: 'Es gibt schon eine Geschäftsführung. Erst die alte verabschieden.' };
+    if (s.ruf < G.ab) return { ok: false, grund: 'Für so eine kleine Werft bewirbt sich noch niemand. Ab Ruf ' + G.ab + '.' };
+    s.gf = { id: id, seit: s.woche };
+    s.geld -= k.antritt; s.bilanz.sonstiges -= k.antritt;
+    log(s, k.name + ' (' + k.titel + ') übernimmt die Geschäftsführung. Antrittsprämie ' + euro(k.antritt) + '.', 'gut');
+    return { ok: true };
+  }
+  function gfEntlassen(s) {
+    var k = gfAktuell(s), betrag = gfAbfindung(s);
+    if (!kannHandeln(s) || !k) return { ok: false };
+    s.gf = null;
+    s.geld -= betrag; s.bilanz.sonstiges -= betrag;
+    log(s, k.name + ' räumt den Schreibtisch. Abfindung ' + euro(betrag) + '.', 'schlecht');
+    return { ok: true };
+  }
   function unterhaltProWoche(s) {
     var summe = 0;
     Object.keys(D.ausbau).forEach(function (id) {
@@ -667,9 +695,10 @@
 
   // Stimmung und Betriebsrat
   function stimmung(s) { return s.stimmung == null ? D.stimmung.start : s.stimmung; }
+  function ratGrenze(s) { return D.betriebsrat.streng + wirkung(s, 'unruhe'); }   // darunter ist der Betriebsrat verärgert
   function betriebsrat(s) {
-    var B = D.betriebsrat, st = stimmung(s);
-    return st < B.streng ? 'streng' : (st >= B.hilft ? 'hilft' : 'normal');
+    var st = stimmung(s);
+    return st < ratGrenze(s) ? 'streng' : (st >= D.betriebsrat.hilft + wirkung(s, 'unruhe') ? 'hilft' : 'normal');
   }
   function sanierungRuf(s, traegtMit) { return traegtMit ? D.betriebsrat.sanierungRuf : D.krise.sanierung.ruf; }
   function essenWahl(s) { return D.essen[s.essen] || D.essen.einfach; }
@@ -752,7 +781,7 @@
     var p = projekt(s, projektId);
     if (!p || !D.tempo[tempo]) return { ok: false };
     if (tempo === 'druck' && s.krise && s.krise.staat && !s.krise.zurueckgekauft) return { ok: false, grund: 'Auflage des Staates: kein Arbeiten unter Druck.' };
-    if (tempo === 'druck' && betriebsrat(s) === 'streng') return { ok: false, grund: 'Der Betriebsrat stimmt Überstunden nicht zu. Erst muss die Stimmung über ' + D.betriebsrat.streng + ' steigen: besseres Essen, weniger Druck.' };
+    if (tempo === 'druck' && betriebsrat(s) === 'streng') return { ok: false, grund: 'Der Betriebsrat stimmt Überstunden nicht zu. Erst muss die Stimmung über ' + ratGrenze(s) + ' steigen: besseres Essen, weniger Druck.' };
     p.tempo = tempo;
     return { ok: true };
   }
@@ -1334,7 +1363,7 @@
 
   function zufallsEreignis(s) {
     if (s.ereignisPause > 0) { s.ereignisPause -= 1; return; }
-    if (zufall(s) > D.ereignisse.chanceProWoche * stufe(s).ereignis) return;
+    if (zufall(s) > D.ereignisse.chanceProWoche * stufe(s).ereignis * (1 - wirkung(s, 'ereignisse'))) return;
     var kandidaten = [];
     D.ereignisListe.forEach(function (def) {
       if (!def.zufall) return;
@@ -1530,8 +1559,8 @@
     personalAendern: personalAendern, tempoSetzen: tempoSetzen, entscheiden: entscheiden,
     entscheidungAnzeige: entscheidungAnzeige, qualitaet: qualitaet, kalender: kalender,
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
-    belegschaft: belegschaft, stimmung: stimmung, betriebsrat: betriebsrat, essenWahl: essenWahl, essenSetzen: essenSetzen,
-    leihMarkt: leihMarkt, fixProWoche: fixProWoche, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
+    belegschaft: belegschaft, stimmung: stimmung, betriebsrat: betriebsrat, ratGrenze: ratGrenze, essenWahl: essenWahl, essenSetzen: essenSetzen,
+    leihMarkt: leihMarkt, fixProWoche: fixProWoche, gfAktuell: gfAktuell, gfAbfindung: gfAbfindung, gfEinstellen: gfEinstellen, gfEntlassen: gfEntlassen, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
     unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
     freiesDock: freiesDock, stufe: stufe, leihFrei: leihFrei, krankFaktor: krankFaktor, maxProGewerk: maxProGewerk, kannAnnehmen: kannAnnehmen, aktivePakete: aktivePakete, ablaufIndex: ablaufIndex,
     kannArbeiten: kannArbeiten, bedarf: bedarf, lohnProWoche: lohnProWoche,

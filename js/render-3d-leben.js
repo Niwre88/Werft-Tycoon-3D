@@ -601,7 +601,7 @@
     var baut = function (id) { return A[id] && A[id].bauBis != null; };
     var d = A.dockhalle2, A2 = WT.DATA.ausbau.dockhalle2.stufen[0];
     var f = d && d.bauBis != null ? I.klemm(1 - (d.bauBis - s.woche) / A2.wochen, 0, 1) : 0;
-    var stand = Object.keys(WT.DATA.ausbau).map(function (id) { return stufe(id) + (baut(id) ? 'b' : ''); }).join('|') + '|' + Math.round(f * 10);
+    var stand = Object.keys(WT.DATA.ausbau).map(function (id) { return stufe(id) + (baut(id) ? 'b' : ''); }).join('|') + '|' + Math.round(f * 10) + '|' + (s.gf ? s.gf.id : '');
     if (stand === ausbauStand) return;
     ausbauStand = stand;
     if (ausbauGruppe) wegwerfen(ausbauGruppe);
@@ -655,6 +655,15 @@
     if (stufe('lager') >= 2) {
       R.kasten(ST.x0 - 6, ST.y0 - 6, 26, ST.x1 + 6, ST.y1 + 6, 36, mat('#9fb0bd'), g);
       R.kasten(ST.x0 + 30, ST.y0 - 8, 36, ST.x0 + 36, ST.y1 + 8, 40, gelb, g);
+    }
+    // Dienstwagen der Geschäftsführung vor dem Eingang der Verwaltung
+    if (s.gf) {
+      var dx = VW.x0 + 100, dy = VW.y1 + 10, schwarz = mat('#1f2328', { roughness: 0.3, metalness: 0.5 });
+      R.kasten(dx - 2.5, dy - 5.5, 0.6, dx + 2.5, dy + 5.5, 3.2, schwarz, g);
+      R.kasten(dx - 2, dy - 3, 3.2, dx + 2, dy + 2.5, 4.8, mat('#2a3138', { roughness: 0.2 }), g);
+      R.kasten(dx - 6, dy - 9, 0.4, dx + 6, dy + 9, 0.6, mat('#7d8a94'), g);   // gepflasterter Stellplatz
+      R.kasten(dx + 6, dy - 9, 0, dx + 6.6, dy - 8.4, 5, mat('#3a3f44'), g);    // Schild „Geschäftsführung“
+      R.kasten(dx + 5.5, dy - 10, 5, dx + 7.1, dy - 7.4, 7, mat('#24476b'), g);
     }
     // Verwaltung: Seitenflügel (1), Glasgeschoss oben (2)
     if (stufe('verwaltung') >= 1) R.gebaeude([VW.x1 + 6, VW.y0 + 12, VW.x1 + 48, VW.y1 - 12], 0, 30, '#d8cdb8', '#5d6268', 4, 3, 2, g);

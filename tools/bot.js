@@ -55,6 +55,8 @@
     // Sozialgebäude, wenn ein Gewerk an die Grenze stößt
     var bedarfJetzt = L.bedarf(s), S1 = WT.DATA.ausbau.sozial.stufen[0];
     if (!L.ausbauStufe(s, 'sozial') && !L.ausbauStand(s).sozial && L.GEWERKE.some(function (g) { return bedarfJetzt[g] > L.maxProGewerk(s); }) && s.geld > S1.kosten + 800000) L.ausbauen(s, 'sozial');
+    // Geschäftsführung: einmal einstellen, sobald möglich und genug Geld da ist (opts.gf: Kandidat oder false)
+    if (opts.gf !== false && opts.stil !== 'passiv' && !s.gf && s.ruf >= WT.DATA.geschaeftsfuehrer.ab && s.geld > 2000000) L.gfEinstellen(s, opts.gf || 'diplomat');
     // Essen: besser, solange genug Geld da ist (opts.essen = false: immer einfach)
     if (opts.essen !== false && opts.stil !== 'passiv') L.essenSetzen(s, s.geld > 8000000 ? 'gut' : s.geld > 2000000 ? 'ordentlich' : 'einfach');
     // Weitere Ausbauten: eins nach dem anderen, nur aus eigenem Geld mit Reserve (opts.investieren = false schaltet ab)

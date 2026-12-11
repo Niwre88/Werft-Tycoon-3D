@@ -89,6 +89,26 @@
       ordentlich: { name: 'Ordentlich', text: 'Zwei Gerichte, Salat und Kaffee umsonst.', proKopf: 60, stimmung: 10, erholung: 1 },
       gut:        { name: 'Gut',        text: 'Frisch gekocht, freitags Matjes. Es spricht sich herum.', proKopf: 150, stimmung: 20, erholung: 2 }
     },
+    // Geschäftsführung (ab Ruf ab; Personen erfunden). wirkung wie bei den Ausbauten („alle“ = jedes Arbeitspaket),
+    // dazu preis (Angebotspreise +x), ereignisse (so viel seltener) und unruhe (Betriebsrat so viele Punkte früher verärgert). Das Gehalt je Woche zählt zu den Fixkosten.
+    // Einstellen kostet antritt, Entlassen eine Abfindung von abfindungWochen Gehältern.
+    geschaeftsfuehrer: {
+      ab: 30, abfindungWochen: 26,
+      kandidaten: {
+        sparfuchs: { name: 'Gesa Wübbena', titel: 'Die Sparfüchsin', gehalt: 4000, antritt: 60000,
+          text: 'Verhandelt jeden Lieferschein nach. Die Belegschaft findet sie streng.',
+          vorteil: 'Material −8 %', nachteil: 'Betriebsrat schon unter 45 verärgert', wirkung: { rabatt: 0.08, unruhe: 10 } },
+        macher: { name: 'Jan Hinrichs', titel: 'Der Macher', gehalt: 5000, antritt: 80000,
+          text: 'Will alles gestern fertig haben. Klappt oft, nicht immer sauber.',
+          vorteil: 'alle Arbeiten +10 % schneller', nachteil: 'Qualität −3 überall', wirkung: { leistung: { alle: 0.1 }, qualitaet: { alle: -3 } } },
+        diplomat: { name: 'Dr. Ute Jansen', titel: 'Die Diplomatin', gehalt: 5500, antritt: 100000,
+          text: 'Kennt jede Reederei persönlich. Ärger beruhigt sie mit einem Anruf.',
+          vorteil: 'Angebotspreise +5 %, Ereignisse 25 % seltener', nachteil: 'das höchste Gehalt', wirkung: { preis: 0.05, ereignisse: 0.25 } },
+        kumpel: { name: 'Hero Ackermann', titel: 'Der Kumpel', gehalt: 4000, antritt: 50000,
+          text: 'War selbst Schweißer. Steht morgens am Tor und kennt alle beim Vornamen.',
+          vorteil: 'Stimmung +6, Erschöpfung sinkt schneller', nachteil: 'bringt sonst nichts mit', wirkung: { stimmung: 6, erholung: 1 } }
+      }
+    },
     // Betriebsrat: Unter streng stimmt er keinem „Unter Druck“ zu, gibt nur leihAnteil der Leiharbeit frei und
     // Entlassen kostet entlassenFaktor-mal so viel. Ab hilft trägt er eine Sanierung mit (Ruf nur sanierungRuf).
     betriebsrat: { streng: 35, hilft: 65, leihAnteil: 0.5, entlassenFaktor: 2, sanierungRuf: -2 },
