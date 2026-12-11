@@ -11,11 +11,27 @@
   var an = true, geraeusche = true, lautstaerke = 0.6;
   var zuletzt = {};   // Name -> Zeit des letzten Abspielens (gegen Dauerfeuer)
 
+  // iPhone/iPad: Ohne diese Angabe gilt Web Audio als „Umgebungston“ und bleibt stumm,
+  // sobald der Lautlos-Schalter an ist. „playback“ klingt wie ein Video (Safari ab 16.4).
+  function iosTonFreigeben() {
+    try { if (root.navigator && root.navigator.audioSession) root.navigator.audioSession.type = 'playback'; } catch (e) { /* älteres Safari */ }
+  }
+
+  // Wieder anwerfen: iOS hält den Ton auch „interrupted“ an (Anruf, App gewechselt), nicht nur „suspended“
+  function aufwecken() {
+    if (ac && ac.state !== 'running' && ac.state !== 'closed') {
+      var p = ac.resume();
+      if (p && p.catch) p.catch(function () { /* klappt beim nächsten Antippen */ });
+    }
+  }
+
   function starten() {
-    if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+    iosTonFreigeben();
+    if (ac) { aufwecken(); return; }
     var Kontext = root.AudioContext || root.webkitAudioContext;
     if (!Kontext) return;
     ac = new Kontext();
+    aufwecken();
     // Kette: alle Töne -> Kompressor (macht es satter und gleichmäßiger) -> Lautsprecher,
     // dazu ein Anteil in den Raumhall (klingt nach großer Halle statt nach Piepser)
     haupt = ac.createGain();
@@ -165,9 +181,11 @@
     if (WT.Musik) WT.Musik.einstellen(e);
   }
 
-  // Erste Berührung schaltet den Ton frei
+  // Erste Berührung schaltet den Ton frei. Safari auf dem iPhone erlaubt das erst beim Loslassen
+  // (touchend/click), nicht schon beim Aufsetzen des Fingers, deshalb alle vier.
   if (root.document) {
-    ['pointerdown', 'keydown'].forEach(function (art) { root.document.addEventListener(art, starten, true); });
+    ['pointerdown', 'touchend', 'click', 'keydown'].forEach(function (art) { root.document.addEventListener(art, starten, true); });
+    root.document.addEventListener('visibilitychange', function () { if (!root.document.hidden) aufwecken(); });
   }
 
   function zustand() { return ac ? ac.state : 'noch nicht gestartet'; }
