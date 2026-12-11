@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fehnwerft – Werft-Tycoon</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header id="kopf">
+    <div class="logo"><svg class="sym"><use href="#s-anker"/></svg> Werft-Tycoon <small>Fehnwerft · Papenburg</small></div>
+    <div class="werte">
+      <div class="wert" id="w-geld"></div>
+      <div class="wert" id="w-kredit"></div>
+      <div class="wert" id="w-ruf"></div>
+      <div class="wert" id="w-zeit"></div>
+      <div class="wert" id="w-wetter"></div>
+    </div>
+    <div class="steuerung">
+      <button id="b-hilfe" class="leise" title="Kurze Anleitung">?</button>
+      <button id="b-einst" class="leise" title="Einstellungen: Ton, automatische Pausen"><svg class="sym"><use href="#s-zahnrad"/></svg></button>
+      <button id="b-neu" class="leise" title="Spiel neu beginnen">Neustart</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="buehne">
+      <canvas id="werft"></canvas>
+      <div id="hallenwahl" class="versteckt"></div>
+      <!-- Zeitsteuerung mittig unter dem Werftbild, gut erreichbar -->
+      <div id="zeitleiste">
+        <button data-tempo="0" title="Pause (Leertaste)"><svg class="sym"><use href="#s-pause"/></svg> Pause</button>
+        <button data-tempo="1" title="Normal (Taste 1)"><svg class="sym"><use href="#s-play"/></svg> 1×</button>
+        <button data-tempo="2" title="Schnell (Taste 2)"><svg class="sym"><use href="#s-vor"/></svg> 2×</button>
+        <button data-tempo="4" title="Sehr schnell (Taste 4)"><svg class="sym"><use href="#s-vorvor"/></svg> 4×</button>
+      </div>
+      <div id="stoerfall" class="versteckt"><b></b><button data-aktion="stoerfall"></button><i class="uhr"><i></i></i></div>
+      <div id="pause-hinweis"><b>PAUSE</b><span id="pause-grund"></span><button id="b-weiter" data-aktion="weiter"><svg class="sym"><use href="#s-play"/></svg> Weiter</button></div>
+    </div>
+    <section id="panels">
+      <div class="panel">
+        <h2>Aufträge &amp; Bau</h2>
+        <div id="ziele" title="Werftziele: kurze Etappen mit Belohnung"></div>
+        <div id="projekte"></div>
+        <h3>Anfragen</h3>
+        <div id="angebote"></div>
+      </div>
+      <div class="panel">
+        <h2>Personal</h2>
+        <div id="personal"></div>
+      </div>
+      <div class="panel">
+        <h2>Logbuch</h2>
+        <ul id="log"></ul>
+      </div>
+    </section>
+  </main>
+
+  <div id="leiste" class="versteckt"></div>
+  <div id="modal" class="versteckt"><div class="box" id="modal-box"></div></div>
+
+  <!-- Reihenfolge wichtig: erst Werte, dann Logik, dann Anzeige. Keine Module, damit es per Doppelklick läuft. -->
+  <script src="js/data.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/musik.js"></script>
+  <script src="js/logic.js"></script>
+  <script src="lib/three.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/render-iso.js"></script>
+  <script src="js/render-3d.js"></script>
+  <script src="js/render-3d-leben.js"></script>
+  <script src="js/emsfahrt.js"></script>
+  <script src="js/emsfahrt-3d.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# Testbilder und lokale Werkzeug-Einstellungen
+tools/fotos/
+__pycache__/
+.claude/settings.local.json
+dist/

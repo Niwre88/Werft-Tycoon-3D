@@ -1,0 +1,46 @@
+# Fehnwerft – Werft-Tycoon 3D
+
+Ein Browserspiel auf Deutsch: Du leitest eine Werft an der Ems in Papenburg und arbeitest dich
+vom Tiertransporter über Fähre und Gastanker bis zum Kreuzfahrtschiff hoch.
+Termin, Budget und Qualität ziehen dabei ständig in verschiedene Richtungen.
+
+**▶ Direkt spielen:** https://niwre88.github.io/Werft-Tycoon-3D/
+
+Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon) (dort die 2D-Fassung).
+
+## Worum es geht
+- Schiffe entstehen im Blockbau: Platten schneiden, Sektionen, Blöcke, Montage in der überdachten Dockhalle.
+- Ausdocken, Ausrüstung am Pier, Überführung über die Ems (auf Wunsch selbst am Steuer), Probefahrt, Ablieferung.
+- Personal je Gewerk (Stamm oder Leiharbeit), Lieferanten, Baukredit, schwankender Stahlpreis.
+- Ereignisse mit Entscheidungen, Störfälle, Werftziele, Erschöpfung bei zu viel Druck, eine Krise, die man überstehen muss.
+- Drei Schwierigkeitsstufen, Tag und Nacht, Wetter, Jahreszeiten.
+
+## Drei Ansichten (Taste V)
+- **3D-Werft** (Standard): frei drehbare Werft mit Hallen, Kränen, Fahrzeugen, Leuten, Verkehr auf Ems und Fehnkanal,
+  Schatten und Spiegelungen. Die Emsfahrt „Selbst ans Steuer“ fährst du hier ebenfalls in 3D.
+  Bedienung: links ziehen = schieben, rechts ziehen = drehen, Mausrad = zoomen, auf dem Handy mit zwei Fingern.
+- **Schrägansicht**: die Werft von oben gezeichnet.
+- **Seitenansicht**: die Dockhalle im Querschnitt.
+
+## Spielen ohne Internet
+Projekt herunterladen und `index.html` doppelt anklicken. Es braucht keinen Server und keine Installation.
+Der Spielstand wird automatisch im Browser gespeichert (Edge, Chrome).
+
+## Technik
+HTML, CSS und JavaScript ohne Framework. Grafik und Töne werden im Browser erzeugt, es gibt keine Bild- oder Tondateien.
+Die 3D-Ansicht nutzt [Three.js](https://threejs.org) r187 (MIT-Lizenz), umgewandelt in ein normales Skript (`lib/three.js`),
+damit das Spiel auch per Doppelklick ohne Server startet.
+
+| Datei | Aufgabe |
+|---|---|
+| `js/data.js` | alle Spielwerte, Ereignisse, Texte |
+| `js/logic.js` | Spiellogik (läuft auch in Node) |
+| `js/render-3d.js`, `js/render-3d-leben.js` | 3D-Werft und das Leben darauf |
+| `js/render.js`, `js/render-iso.js` | Seitenansicht und Schrägansicht |
+| `js/emsfahrt.js`, `js/emsfahrt-3d.js` | Minispiel Emsfahrt (von oben bzw. in 3D) |
+| `js/ui.js`, `js/main.js`, `js/sound.js`, `js/musik.js` | Bedienung, Zeittakt, Töne, Musik |
+| `tools/` | Test- und Simulationsprogramme, z. B. `node tools/konsistenz.js` |
+
+## Hinweis
+Orte, Fluss und Abläufe sind an öffentlich beschriebene Werftabläufe angelehnt (Quellen in `RECHERCHE.md`).
+Die Werft, alle Schiffe, Reedereien und Personen sind erfunden.

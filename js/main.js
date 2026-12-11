@@ -1,0 +1,270 @@
+/* ==========================================================================
+   Werft-Tycoon – Taktgeber: Zeit, Tempo, Speichern, Neustart.
+   ========================================================================== */
+(function (root) {
+  'use strict';
+  var WT = root.WT = root.WT || {};
+  var D = WT.DATA, L = WT.Logic;
+  var SPEICHER = 'werftTycoon3d.spielstand.v' + D.version;
+  var EINSTELLUNGEN = 'werftTycoon3d.einstellungen';   // eigene Plätze: die 2D-Fassung im selben Browser bleibt unberührt
+
+  var stand = null;
+  var tempo = 1;
+  var vorPause = 1;
+  var sammler = 0;
+  var zuletzt = 0;
+  var pauseGrund = '';     // warum automatisch pausiert wurde (für den Hinweis über der Werft)
+  var einst = null;        // Einstellungen des Spielers
+
+  /* ---------- Einstellungen (getrennt vom Spielstand gespeichert) ------- */
+  function einstellungenLaden() {
+    var standard = JSON.parse(JSON.stringify(D.einstellungen));
+    try {
+      var gespeichert = JSON.parse(localStorage.getItem(EINSTELLUNGEN) || '{}');
+      Object.keys(standard).forEach(function (k) {
+        if (k === 'pause') Object.keys(standard.pause).forEach(function (p) {
+          if (gespeichert.pause && typeof gespeichert.pause[p] === 'boolean') standard.pause[p] = gespeichert.pause[p];
+        });
+        else if (typeof gespeichert[k] === typeof standard[k]) standard[k] = gespeichert[k];
+      });
+    } catch (e) { /* nicht lesbar: Standard nehmen */ }
+    return standard;
+  }
+
+  // pfad z. B. 'ton' oder 'pause.ablieferung'
+  function einstellungSetzen(pfad, wert) {
+    var teile = pfad.split('.');
+    if (teile.length === 2) einst.pause[teile[1]] = wert;
+    else einst[teile[0]] = wert;
+    try { localStorage.setItem(EINSTELLUNGEN, JSON.stringify(einst)); } catch (e) { /* egal */ }
+    if (WT.Sound) WT.Sound.einstellen(einst);
+    stoerfallSchalter();
+  }
+
+  /* Störfälle: die Logik legt sie an, hier läuft die Uhr (echte Zeit, steht bei Pause) */
+  var stoerRest = null;
+  function stoerfallSchalter() {
+    if (!stand) return;
+    stand.stoerfaelleAus = !einst.stoerfaelle;
+    if (stand.stoerfaelleAus) stand.stoerfall = null;   // abgeschaltet: offener Störfall verschwindet ohne Folgen
+  }
+  function stoerfallUhr(dt, halt) {
+    if (!stand.stoerfall) { stoerRest = null; WT.UI.stoerfallAnzeigen(null); return; }
+    var frist = D.stoerfall.frist * 1000;
+    if (stoerRest == null) stoerRest = frist;
+    if (!halt) stoerRest -= Math.min(dt, 250);
+    if (stoerRest <= 0) {
+      stoerRest = null;
+      aktion(function (s) { return L.stoerfallLoesen(s, false); });
+      return;
+    }
+    WT.UI.stoerfallAnzeigen(L.stoerfallAnzeige(stand), stoerRest / frist);
+  }
+  function stoerfallBeheben() {
+    if (!stand.stoerfall || stand.entscheidung) return;
+    stoerRest = null;
+    aktion(function (s) { return L.stoerfallLoesen(s, true); });
+  }
+
+  function klang(name) { if (WT.Sound) WT.Sound.spiele(name); }
+
+  function laden() {
+    try {
+      // Spielstände älterer Versionen passen nicht mehr zur Logik -> aufräumen
+      for (var v = 1; v < D.version; v++) localStorage.removeItem('werftTycoon3d.spielstand.v' + v);
+      var roh = localStorage.getItem(SPEICHER);
+      if (!roh) return null;
+      var s = JSON.parse(roh);
+      return s && s.version === D.version ? s : null;
+    } catch (e) {
+      return null;   // kaputter Spielstand: neu anfangen
+    }
+  }
+
+  function speichern() {
+    try { localStorage.setItem(SPEICHER, JSON.stringify(stand)); } catch (e) { /* Speicher voll oder gesperrt */ }
+  }
+
+  function pausiert() {
+    return tempo === 0 || !!stand.entscheidung || stand.status !== 'laeuft' || WT.UI.modalOffen() || WT.Emsfahrt.offen();
+  }
+
+  // Jede Spieleraktion läuft hier durch: Logik ausführen, speichern, Anzeige neu.
+  function aktion(fn) {
+    var ergebnis = fn(stand);
+    if (Array.isArray(ergebnis)) { WT.Render.signale(ergebnis, stand); signaleAuswerten(ergebnis); }   // z. B. Ablieferung nach der Probefahrt-Entscheidung
+    else if (ergebnis && ergebnis.ok === false && ergebnis.grund) zeigeHinweis(ergebnis.grund);
+    speichern();
+    WT.UI.aktualisieren(stand);
+    return ergebnis;
+  }
+
+  function zeigeHinweis(text) {
+    var oben = stand.log[0];
+    if (oben && oben.text === text && oben.woche === stand.woche) return;   // nicht doppelt
+    stand.log.unshift({ woche: stand.woche, text: text, art: 'schlecht' });
+    WT.UI.aktualisieren(stand);
+  }
+
+  function tempoSetzen(t) {
+    if (t > 0) { vorPause = t; pauseGrund = ''; }
+    tempo = t;
+    WT.UI.tempoAnzeigen(tempo, pausiert(), pauseGrund);
+  }
+
+  // Kurze Einblendung unten, ohne das Spiel anzuhalten
+  var toastZeit = null;
+  function toast(text) {
+    var el = document.getElementById('toast');
+    if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+    el.textContent = text;
+    el.classList.add('sichtbar');
+    clearTimeout(toastZeit);
+    toastZeit = setTimeout(function () { el.classList.remove('sichtbar'); }, 3500);
+  }
+
+  // Ruhige Woche: nichts anzunehmen, also darf die Zeit etwas schneller laufen (nicht bei 4×)
+  function eiltGerade() { return einst.eilen && tempo > 0 && tempo < 4 && !annehmbar(stand); }
+  function annehmbar(s) { return s.angebote.some(function (a) { return L.kannAnnehmen(s, a.typ); }); }
+
+  function autoPause(art, grundText) {
+    if (!einst.pause[art] || tempo === 0) return;
+    pauseGrund = grundText || D.pauseTexte[art].grund;
+    tempoSetzen(0);
+    klang('pause');
+  }
+
+  // Signale aus der Logik: Töne und automatische Pausen
+  function signaleAuswerten(signale) {
+    signale.forEach(function (sig) {
+      var p = sig.projekt != null ? L.projekt(stand, sig.projekt) : null;
+      if (sig.typ === 'ablieferung') {
+        klang('kasse'); klang('jubel');
+        autoPause('ablieferung', '„' + sig.name + '" abgeliefert: ' + L.euro(sig.zahlung) + ' Restzahlung.' + (annehmbar(stand) ? ' Zeit für den nächsten Auftrag.' : ''));
+      }
+      if (sig.typ === 'stapellauf') {
+        // Nur anhalten, wenn du jetzt wirklich einen neuen Auftrag annehmen kannst
+        if (annehmbar(stand)) autoPause('ausdocken');
+        else toast('Ausgedockt: „' + (p ? p.name : 'Schiff') + '" geht an den Ausrüstungspier.');
+      }
+      if (sig.typ === 'phaseFertig') { if (einst.pause.phase) autoPause('phase'); else if (p) toast(D.phasen[sig.phase] + ' der „' + p.name + '" fertig.'); }
+      if (sig.typ === 'standortFertig') { klang('kasse'); toast('Standortauftrag fertig: Geld ist da.'); }
+      if (sig.typ === 'ausbau') { klang('gut'); autoPause('ausbau', D.ausbau[sig.id].name + ' ist fertig.'); }
+      if (sig.typ === 'emsFahrt' && p) emsfahrtStarten(p);
+      if (sig.typ === 'stoerfallNeu') klang('warnung');
+      if (sig.typ === 'stoerfall') { klang(sig.behoben ? 'gut' : 'schlecht'); toast(sig.text); }
+      if (sig.typ === 'ziel') { klang('gut'); toast('Werftziel erreicht: ' + sig.text + ' (' + sig.belohnung + ')'); }
+    });
+  }
+
+  // Minispiel „Selbst ans Steuer“: das Ergebnis geht zurück in die Logik, der Text erscheint am Ende der Fahrt
+  function emsfahrtStarten(p) {
+    if (!p.emsFahrt || WT.Emsfahrt.offen()) return;
+    WT.Emsfahrt.starten(p.emsFahrt, function (ergebnis) {
+      var text = '';
+      aktion(function (s) {
+        var sig = L.emsGefahren(s, p.id, ergebnis);
+        sig.forEach(function (x) { if (x.typ === 'emsText') text = x.text; });
+        return sig;
+      });
+      return text;
+    });
+  }
+
+  // Nach einer Woche: was ist passiert?
+  function wocheAuswerten(vorher, signale) {
+    var s = stand;
+    signaleAuswerten(signale);
+    var notkredit = s.kredit > vorher.kredit;
+    if ((vorher.geld >= 0 && s.geld < 0) || notkredit) {
+      klang('warnung');
+      var ohneReserve = s.geld < 0 && s.kredit >= L.kreditLinie(s);
+      autoPause('geld', ohneReserve
+        ? 'PLEITEGEFAHR: Konto im Minus und die Kreditlinie ist ausgeschöpft. Leute entlassen oder Aufträge abschließen!'
+        : (notkredit ? 'Die Bank hat Notkredit gegeben, das Konto war überzogen. Kredit und Personal prüfen.' : null));
+    }
+    var neu = s.angebote.some(function (a) { return a.id > vorher.angebotId; });
+    if (neu) {
+      if (annehmbar(s)) autoPause('leerAnfrage');
+      autoPause('anfrage');
+      if (tempo > 0) toast('Neue Anfrage eingegangen.');
+    }
+    if (s.status === 'pleite') klang('schlecht');
+  }
+
+
+  // sofort = true: ohne Rückfrage (Rückfrage läuft über ein eigenes Fenster, weil confirm() nicht überall erlaubt ist)
+  function neustart(sofort) {
+    if (stand.status === 'laeuft' && sofort !== true) { WT.UI.neustartFragen(); return; }
+    stand = L.neuesSpiel(null, einst.stufe);
+    stoerfallSchalter();
+    sammler = 0;
+    pauseGrund = '';   // alten Pausentext nicht ins neue Spiel mitnehmen
+    WT.UI.tempoAnzeigen(tempo, pausiert(), pauseGrund);
+    speichern();
+    WT.UI.aktualisieren(stand);
+  }
+
+  function bild(jetzt) {
+    var dt = zuletzt ? jetzt - zuletzt : 16;
+    zuletzt = jetzt;
+    var halt = pausiert() || WT.Render.blockiert();
+    if (!halt) {
+      sammler += Math.min(dt, 250) * tempo * (eiltGerade() ? D.zeit.eilFaktor : 1);
+      if (sammler >= D.zeit.wocheMs) {
+        sammler -= D.zeit.wocheMs;
+        var maxId = 0;
+        stand.angebote.forEach(function (a) { maxId = Math.max(maxId, a.id); });
+        var vorher = { geld: stand.geld, kredit: stand.kredit, angebotId: maxId };
+        var signale = L.tick(stand);
+        WT.Render.signale(signale, stand);
+        wocheAuswerten(vorher, signale);
+        speichern();
+        WT.UI.aktualisieren(stand);
+      }
+    }
+    WT.UI.tempoAnzeigen(tempo, pausiert(), pauseGrund, !halt && eiltGerade());
+    stoerfallUhr(dt, halt);
+    if (!WT.Emsfahrt.offen()) WT.Render.zeichne(stand, dt, halt ? 0 : tempo);   // das Minispiel deckt die Werft ganz ab
+    window.requestAnimationFrame(bild);
+  }
+
+  function start() {
+    einst = einstellungenLaden();
+    if (WT.Sound) WT.Sound.einstellen(einst);
+    stand = laden() || L.neuesSpiel();
+    stoerfallSchalter();
+    WT.UI.init();
+    WT.Render.init(document.getElementById('werft'));
+    WT.Render.modus(einst.ansicht);
+    stand.projekte.forEach(function (p) { if (p.emsFahrt) emsfahrtStarten(p); });   // Seite mitten in der Fahrt neu geladen
+
+    document.querySelectorAll('[data-tempo]').forEach(function (b) {
+      b.addEventListener('click', function () { tempoSetzen(Number(b.dataset.tempo)); });
+    });
+    document.getElementById('b-neu').addEventListener('click', function () { neustart(false); });
+    document.getElementById('b-hilfe').addEventListener('click', function () { WT.UI.hilfeZeigen(); });
+    document.getElementById('b-einst').addEventListener('click', function () { WT.UI.einstellungenZeigen(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.code === 'Space') { e.preventDefault(); tempoSetzen(tempo === 0 ? vorPause : 0); }
+      if (e.key === '1') tempoSetzen(1);
+      if (e.key === '2') tempoSetzen(2);
+      if (e.key === '4') tempoSetzen(4);
+      if (e.key === 'v' || e.key === 'V') { var b = document.querySelector('[data-aktion=ansicht]'); if (b) b.click(); }
+      var zoom = { '+': 'rein', '-': 'raus', '0': 'ganz', q: 'links', Q: 'links', e: 'rechts', E: 'rechts' }[e.key];
+      if (zoom) { var z = document.querySelector('[data-aktion=zoom][data-wert=' + zoom + ']'); if (z) z.click(); }
+    });
+
+    WT.UI.aktualisieren(stand);
+    tempoSetzen(1);
+    window.requestAnimationFrame(bild);
+  }
+
+  WT.Main = {
+    aktion: aktion, stand: function () { return stand; }, neustart: neustart, tempo: function () { return tempo; },
+    weiter: function () { tempoSetzen(vorPause); },
+    einstellungen: function () { return einst; }, einstellungSetzen: einstellungSetzen, stoerfallBeheben: stoerfallBeheben
+  };
+  window.addEventListener('DOMContentLoaded', start);
+})(typeof window !== 'undefined' ? window : globalThis);

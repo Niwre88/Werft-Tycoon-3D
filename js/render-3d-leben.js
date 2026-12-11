@@ -1,0 +1,692 @@
+/* Fehnwerft 3D – Leben auf der Werft: Fahrzeuge, Leute, Tiere, Verkehr auf Ems und Kanal, Wolken, Ausbauten.
+   Die Wege, Bauteillisten und Orte kommen aus render-iso.js (WT.RenderIso.welt()), damit beide Ansichten
+   dasselbe zeigen. Bausteine wie kasten() und mat() kommen aus render-3d.js (WT.Render3D.intern).
+   Alles wird einmal gebaut und dann Bild für Bild nur verschoben, gedreht oder ein-/ausgeblendet. */
+(function (root) {
+  'use strict';
+  var WT = root.WT = root.WT || {};
+  var T = root.THREE;
+  if (!T) return;
+
+  var R, I, M;                         // render-3d intern, render.js intern, Maße und Wege
+  var gruppe = null, zt = null, hell = 1, dA = 0, letzteAnimT = null, leute = 0;
+
+  function mat(f) { return R.mat(f); }
+  function neueGruppe() { var g = new T.Group(); gruppe.add(g); return g; }
+  function stellen(o, x, y, z, h) { o.position.set(x, -y, z); o.rotation.z = -(h || 0); o.visible = true; }
+  // Fahrtrichtung eines Wegpunkts (Achse und Vorzeichen) als Winkel
+  function kurs(q) { return q.ach === 'x' ? (q.s > 0 ? 0 : Math.PI) : (q.s > 0 ? Math.PI / 2 : -Math.PI / 2); }
+  // Teile [u0, v0, z0, u1, v1, z1, farbe, dach] aus render-iso.js als Kästen; u zeigt nach vorn
+  function teileBauen(liste, ziel) {
+    var g = ziel || new T.Group();
+    liste.forEach(function (t) {
+      var seite = mat(t[6]), m = t[7] ? [seite, seite, seite, seite, mat(t[7]), seite] : seite;
+      R.kasten(t[0], t[1], t[2], t[3], t[4], t[5], m, g);
+    });
+    return g;
+  }
+  // Einfache Sammlung gleicher Modelle: pro Bild von vorn verteilen, Rest ausblenden
+  function sammlung(bauen) {
+    var liste = [], nr = 0;
+    return {
+      nimm: function () { var o = liste[nr] || (liste[nr] = bauen()); nr++; return o; },
+      fertig: function () { for (var i = nr; i < liste.length; i++) (liste[i].g || liste[i]).visible = false; nr = 0; }
+    };
+  }
+
+  /* ---------- Fahrzeuge der Werft ------------------------------------------ */
+  var modelle = {}, rundumMat;
+  // Ein Fahrzeug in Varianten (z. B. beladen/leer); nur die gewählte ist sichtbar
+  function modell(name, variante, bauen) {
+    var e = modelle[name] || (modelle[name] = {});
+    if (!e[variante]) { e[variante] = bauen(); gruppe.add(e[variante]); }
+    Object.keys(e).forEach(function (k) { e[k].visible = k === variante; });
+    return e[variante];
+  }
+  function verstecken(name) { var e = modelle[name]; if (e) Object.keys(e).forEach(function (k) { e[k].visible = false; }); }
+  // Orange Rundumleuchte, blinkt während der Fahrt
+  function rundum(g, z) {
+    var l = R.kasten(-2, -1, z, 0, 1, z + 1.4, rundumMat, g);
+    l.castShadow = false;
+    g.userData.rundum = l;
+    return g;
+  }
+
+  // Uhr je Fahrzeug: läuft, solange es Arbeit gibt. Ohne Arbeit fährt es die Runde zu Ende und bleibt daheim.
+  var fahrten = {};
+  function fahrt(name, weg, v, pausen, aktiv) {
+    var zyklus = 2 * M.wegLaenge(weg) / v + pausen[0] + pausen[1];
+    var f = fahrten[name] || (fahrten[name] = { t: 0 });
+    var vorher = f.t % zyklus;
+    if (aktiv || vorher > 0) {
+      f.t += dA;
+      if (!aktiv && f.t % zyklus < vorher) f.t = 0;
+    }
+    if (!aktiv && f.t === 0) return M.wegPunkt(weg, 0);
+    return M.pendel(weg, f.t, v, pausen);
+  }
+  // Lastwagen kommen von weiter her als in der Schrägansicht (dort endet die Straße am Horizont)
+  function vonWeiter(weg) { var w = weg.slice(); w[0] = [Math.min(w[0][0], -1300), w[0][1]]; return w; }
+
+  var torOffen = false, schranke = null, torWinkel = 0;
+  function fahrzeuge(s) {
+    var W = M.WEGE;
+    var stahlArbeit = s.projekte.some(function (p) { return (p.phase === 'paneele' || p.phase === 'sektionen') && !p.gestoppt; });
+    var ausr = s.projekte.filter(function (p) { return (p.phase === 'ausruestung' || p.phase === 'nachbesserung') && !p.gestoppt; });
+    torOffen = false;
+    function zeigen(name, weg, v, pausen, aktiv, teile, rundumZ, z) {
+      var q = fahrt(name, weg, v, pausen, aktiv), voll = !!q.hin;
+      var g = modell(name, voll ? 'voll' : 'leer', function () {
+        var neu = teileBauen(teile(voll));
+        return rundumZ ? rundum(neu, rundumZ) : neu;
+      });
+      stellen(g, q.x, q.y, z || 0, kurs(q));
+      var blinkt = q.faehrt && (zt.echtT * 3) % 1 < 0.5;
+      if (g.userData.rundum) {
+        g.userData.rundum.visible = blinkt;
+        if (blinkt) R.lichtPunkt(q.x, q.y, (z || 0) + rundumZ + 1, 10, 'rgba(255,150,40,0.6)');
+      }
+      if (hell < 0.55 && q.faehrt) {   // Scheinwerfer
+        var c = Math.cos(kurs(q)), sn = Math.sin(kurs(q)), vorn = name === 'stahl' || name === 'pier' ? 32 : 10;
+        R.lichtPunkt(q.x + c * vorn, q.y + sn * vorn, (z || 0) + 4, 14, 'rgba(255,240,200,0.7)');
+      }
+      if ((name === 'stahl' || name === 'pier') && Math.abs(q.x - M.TOR_X) < 70 && q.y > 340) torOffen = true;
+    }
+    zeigen('stahl', vonWeiter(W.stahl), 45, [30, 8], stahlArbeit, function (v) { return M.lkwTeile('#2e5d8c', v ? 'stahl' : null); }, 17);
+    zeigen('pier', vonWeiter(W.pier), 50, [40, 10], ausr.length > 0, function (v) { return M.lkwTeile('#c8402e', v ? 'container' : null); });
+    zeigen('stapler', W.stapler, 26, [4, 4], stahlArbeit, function (v) { return M.staplerTeile(v ? '#6f777e' : null); }, 17);
+    zeigen('pierStapler', W.pierStapler, 26, [5, 5], ausr.some(function (p) { return s.docks.length < 2 || (p.kai || 0) === 0; }),
+      function (v) { return M.staplerTeile(v ? '#b98a4f' : null); }, 17, 2);
+    [0, 1].forEach(function (i) {
+      var p = s.projekte.filter(function (x) { return x.phase === 'dock' && x.dock === i; })[0];
+      var arbeit = !!p && !p.gestoppt && I.aktiv(p, 'dock') && I.anteil(p, 'dock') < 0.97;
+      if (i >= s.docks.length) { verstecken('block' + i); return; }
+      zeigen('block' + i, W['block' + i], 20, [6, 6], arbeit, function (v) { return M.blockwagenTeile(v); }, 12);
+    });
+  }
+
+  /* ---------- Leute ------------------------------------------------------- */
+  // Figur: zwei Beine (schwingen beim Gehen), Körper, Kopf, Helm. Etwa 8,5 Einheiten groß.
+  var figuren, hunde, raeder;
+  function figurBauen() {
+    var g = new T.Group(), hose = mat('#25303d');
+    var beine = [-0.8, 0.8].map(function (v) {
+      var gelenk = new T.Group();
+      gelenk.position.set(0, v, 3.4);
+      var b = new T.Mesh(R.EINHEIT, hose);
+      b.scale.set(0.9, 0.9, 3.4); b.position.z = -1.7;
+      gelenk.add(b); g.add(gelenk);
+      return gelenk;
+    });
+    var oben = new T.Group();   // Körper, Kopf und Helm beugen sich gemeinsam
+    oben.position.z = 3.4;
+    g.add(oben);
+    var koerper = new T.Mesh(R.EINHEIT, mat('#24476b'));
+    koerper.scale.set(1.5, 2.6, 3); koerper.position.z = 1.5;
+    var kopf = new T.Mesh(R.EINHEIT, mat('#e9c39b'));
+    kopf.scale.set(1.3, 1.3, 1.4); kopf.position.z = 3.8;
+    var helm = new T.Mesh(R.EINHEIT, mat('#f08a24'));
+    helm.scale.set(1.7, 1.7, 0.7); helm.position.z = 4.75;
+    oben.add(koerper, kopf, helm);
+    gruppe.add(g);
+    return { g: g, beine: beine, oben: oben, koerper: koerper, helm: helm };
+  }
+  // pose: 'gehen', 'stehen', 'schweissen' (vorgebeugt), 'rad' (sitzt auf dem Fahrrad)
+  function figur(x, y, z, h, jacke, helm, pose, phase) {
+    var f = figuren.nimm();
+    stellen(f.g, x, y, z + (pose === 'rad' ? 2.6 : 0), h);
+    f.koerper.material = mat(jacke);
+    f.helm.visible = !!helm;
+    if (helm) f.helm.material = mat(helm);
+    var schwung = pose === 'gehen' ? Math.sin(phase * 8) * 0.55 : (pose === 'rad' ? Math.sin(phase * 10) * 0.6 - 0.8 : 0);
+    f.beine[0].rotation.y = schwung;
+    f.beine[1].rotation.y = pose === 'rad' ? -1.6 - schwung : -schwung;
+    f.oben.rotation.y = pose === 'schweissen' ? 0.5 : (pose === 'rad' ? 0.25 : 0);
+    if (pose === 'rad') {
+      var r = raeder.nimm();
+      stellen(r, x, y, z, h);
+    }
+    return f;
+  }
+  function radBauen() {
+    var g = new T.Group(), schwarz = mat('#2a2a2a');
+    [-3.5, 3.5].forEach(function (u) { R.kasten(u - 2.2, -0.2, 0, u + 2.2, 0.2, 4.4, schwarz, g); });
+    R.kasten(-3.5, -0.3, 2.2, 3.5, 0.3, 2.8, mat('#2e6f9e'), g);
+    gruppe.add(g);
+    return g;
+  }
+  function hundBauen() {
+    var g = new T.Group(), fell = mat('#7a5232');
+    R.kasten(-2.5, -1, 1.6, 2.5, 1, 3.4, fell, g);
+    R.kasten(2.2, -0.9, 2.8, 4.2, 0.9, 4.6, fell, g);
+    [[-2, -0.8], [-2, 0.5], [1.5, -0.8], [1.5, 0.5]].forEach(function (b) { R.kasten(b[0], b[1], 0, b[0] + 0.6, b[1] + 0.4, 1.7, mat('#5a3d26'), g); });
+    gruppe.add(g);
+    return g;
+  }
+  function funkenBei(x, y, z) {
+    if (zt.funkenTempo <= 0 || Math.random() > 0.04) return;
+    var q = R.bild(x, y, z);
+    if (q) { I.funken(q[0], q[1], 2); I.licht({ x: q[0], y: q[1], r: 14, farbe: 'rgba(150,200,255,0.5)' }); }
+  }
+
+  // Leute zu Fuß über das Gelände, tagsüber je nach Belegschaft mehr
+  function fussgaenger() {
+    var n = Math.min(M.GAENGE.length, Math.ceil(leute / 10));
+    if (hell < 0.4) n = Math.min(n, 2);
+    for (var i = 0; i < n; i++) {
+      var q = M.pendel(M.GAENGE[i], zt.animT * 0.9 + i * 23.7, 11, [6, 5]), g = M.GANG_HELM[i];
+      var z = q.x > M.KAI && q.y < M.PIER.y1 ? 2 : 0;
+      figur(q.x, q.y, z, kurs(q), g ? '#24476b' : '#2f3b4c', g ? I.HELM[g] : null, q.faehrt ? 'gehen' : 'stehen', zt.animT + i);
+    }
+  }
+  // Schweißer vor dem Tor der Fertigung
+  function fertigungLeute(s) {
+    var p = s.projekte.filter(function (x) { return ['paneele', 'sektionen', 'bloecke'].indexOf(x.phase) >= 0 && !x.gestoppt; })[0];
+    if (!p) return;
+    var F = M.FERTIGUNG, fy = (F.y0 + F.y1) / 2, n = I.figurenZahl(s, 'stahl', 6);
+    for (var i = 0; i < n; i++) {
+      var y = fy - 15 + i * 6, schweisst = i % 2 === 1;
+      figur(F.x1 + 5, y, 0, schweisst ? 0 : Math.PI, '#24476b', I.HELM.stahl, schweisst ? 'schweissen' : 'stehen', zt.animT + i);
+      if (schweisst) funkenBei(F.x1 + 8, y, 4);
+    }
+  }
+  // Gerüst an der Bordwand und Schweißer darauf, solange im Dock montiert wird
+  var gerueste = {};
+  function dockLeute(s, aus) {
+    var benutzt = {};
+    R.imDock().forEach(function (e) {
+      var p = e.p, m = e.m;
+      if (p.phase !== 'dock' || p.gestoppt || !I.aktiv(p, 'dock') || (aus && aus.dock === e.i)) return;
+      var xa = m.x + 6, xb = m.x + m.L * e.st.sicht - 4, ys = m.y + m.B / 2 + 6;
+      if (xb - xa < 20) return;
+      var key = e.i + '|' + Math.round(xa) + '|' + Math.round(xb / 10) + '|' + Math.round(m.top);
+      benutzt[e.i] = true;
+      if (!gerueste[e.i] || gerueste[e.i].key !== key) {
+        if (gerueste[e.i]) wegwerfen(gerueste[e.i].g);
+        var g = new T.Group(), holz = mat('#b08d5a'), rohr = mat('#a7a9ab');
+        for (var x = xa; x <= xb; x += 30) R.walze(x, ys, m.zk, m.zk + m.top + 4, 0.5, rohr, g);
+        [0.35, 0.85].forEach(function (q) { R.kasten(xa, ys - 2.5, m.zk + m.top * q - 0.6, xb, ys + 2.5, m.zk + m.top * q, holz, g); });
+        gruppe.add(g);
+        gerueste[e.i] = { key: key, g: g };
+      }
+      gerueste[e.i].g.visible = true;
+      var n = I.figurenZahl(s, 'stahl', 8);
+      for (var i = 0; i < n; i++) {
+        var fx = xa + (xb - xa) * ((i + 0.5) / n), fz = m.zk + m.top * (i % 2 ? 0.85 : 0.35);
+        figur(fx, ys, fz, -Math.PI / 2, '#24476b', I.HELM.stahl, 'schweissen', zt.animT * 1.3 + i);
+        funkenBei(fx, ys - 3, fz + 5);
+      }
+      if (n && Math.random() < 0.03) I.klang('klonk');
+    });
+    Object.keys(gerueste).forEach(function (k) { if (!benutzt[k]) gerueste[k].g.visible = false; });
+  }
+  // Ausrüster an Deck der Schiffe am Pier, einer läuft auf dem Pier
+  function pierLeute(s) {
+    R.amKai().forEach(function (e) {
+      var p = e.p, m = e.m;
+      if (!e.liegt || (p.phase !== 'ausruestung' && p.phase !== 'nachbesserung') || p.gestoppt) return;
+      var gewerke = ['maschine', 'elektro', 'technik', 'innenausbau'].filter(function (g) { return I.aktiv(p, g); });
+      var k = 0, c = Math.cos(e.h), sn = Math.sin(e.h);
+      gewerke.forEach(function (g) {
+        var n = I.figurenZahl(s, g, 3);
+        for (var i = 0; i < n; i++, k++) {
+          var gehen = k % 3 === 0, u = m.L * (0.12 + (k * 0.17) % 0.72) + (gehen ? Math.sin(zt.animT * 0.6 + k) * 14 : 0);
+          var v = m.B * (k % 2 ? 0.32 : 0.1), pose = gehen ? 'gehen' : (g === 'elektro' || g === 'maschine' ? 'schweissen' : 'stehen');
+          var richtung = gehen ? (Math.cos(zt.animT * 0.6 + k) > 0 ? 0 : Math.PI) : (k % 2 ? Math.PI / 2 : -Math.PI / 2);
+          var x = m.x + c * u - sn * v, y = m.y + sn * u + c * v;
+          figur(x, y, m.zk + m.top, e.h + richtung, '#24476b', I.HELM[g], pose, zt.animT + k);
+          if (pose === 'schweissen') funkenBei(x, y, m.zk + m.top + 4);
+        }
+      });
+      if (gewerke.length && p.kai !== 1) {
+        var P = M.PIER, px = P.x0 + 40 + (Math.sin(zt.animT * 0.3) + 1) / 2 * (P.x1 - P.x0 - 80);
+        figur(px, P.y0 + 12, 2, Math.cos(zt.animT * 0.3) > 0 ? 0 : Math.PI, '#24476b', I.HELM[gewerke[0]], 'gehen', zt.animT);
+      }
+    });
+  }
+
+  /* ---------- Wohngebiet: Autos, Spaziergänger mit Hund, Radfahrer ---------- */
+  var stadtAutos = [];
+  // Wege aus der Schrägansicht, deren Enden am Horizont liegen, laufen hier bis zum Rand weiter
+  function stadtWeg(weg) {
+    return weg.map(function (pt, k) { return (k === 0 || k === weg.length - 1) && pt[0] < 0 ? [-2500, pt[1]] : pt; });
+  }
+  function stadtVerkehr() {
+    var wege = M.STADT_WEGE.concat(M.VORSTADT_WEGE);
+    wege.forEach(function (v, i) {
+      var weg = v.weg3 || (v.weg3 = stadtWeg(v.weg)), L = M.wegLaenge(weg);
+      var q = M.wegPunkt(weg, (zt.echtT * v.v + v.versatz) % L);
+      var g = stadtAutos[i] || (stadtAutos[i] = teileBauen(M.pkwTeile(M.AUTO[(i * 3 + 1) % M.AUTO.length], false), neueGruppe()));
+      stellen(g, q.x, q.y, 0, kurs(q));
+      if (hell < 0.55) R.lichtPunkt(q.x + Math.cos(kurs(q)) * 10, q.y + Math.sin(kurs(q)) * 10, 3.5, 12, 'rgba(255,240,200,0.7)');
+    });
+    [M.STADT, M.VORSTADT].forEach(function (y, k) {
+      var g = M.pendel([[20, y - 19], [560, y - 19]], zt.echtT + k * 50, 6, [3, 3]);
+      figur(g.x, g.y, 0, kurs(g), k ? '#4f7f4a' : '#8c3b3b', null, g.faehrt ? 'gehen' : 'stehen', zt.echtT);
+      stellen(hunde.nimm(), g.x + 9 * g.s, g.y + 1, 0, kurs(g));
+      var r = M.pendel([[-20, y + 15], [600, y + 15]], zt.echtT + 40 + k * 70, 26, [1, 1]);
+      figur(r.x, r.y, 0, kurs(r), '#2e6f9e', null, 'rad', zt.echtT + k);
+    });
+  }
+
+  /* ---------- Schafe und Möwen --------------------------------------------- */
+  var schafe = [];
+  function schafBauen() {
+    var g = new T.Group(), schwarz = mat('#2b2b2b');
+    [[-2.5, -1.2], [-2.5, 0.6], [1.6, -1.2], [1.6, 0.6]].forEach(function (b) { R.kasten(b[0], b[1], 0, b[0] + 0.7, b[1] + 0.6, 1.6, schwarz, g); });
+    R.kasten(-3, -1.6, 1.4, 3, 1.6, 4, mat('#ecebe4'), g);
+    var kopf = R.kasten(3, -0.9, 2.2, 4.6, 0.9, 3.8, schwarz, g);
+    gruppe.add(g);
+    return { g: g, kopf: kopf };
+  }
+  function schafeZeigen() {
+    var t = zt.echtT;
+    M.SCHAFE.forEach(function (s, i) {
+      var e = schafe[i] || (schafe[i] = schafBauen());
+      var x = s.x + Math.sin(t * 0.05 + s.p) * 6, y = s.y + Math.cos(t * 0.037 + s.p) * 4;
+      stellen(e.g, x, y, M.schafHoehe({ x: x, weide: s.weide }), Math.cos(t * 0.05 + s.p) > 0 ? 0 : Math.PI);
+      e.kopf.position.z = Math.sin(t * 0.7 + s.p * 3) > 0 ? 2.2 : 3;   // grasen: Kopf runter
+    });
+  }
+  var moewen = [];
+  function moeweBauen() {
+    var g = new T.Group(), weiss = mat('#f4f4f0');
+    R.kasten(-1.6, -0.6, -0.5, 1.8, 0.6, 0.6, weiss, g);
+    var fluegel = [-1, 1].map(function (sd) {
+      var f = new T.Group();
+      R.kasten(-0.9, 0, -0.1, 0.9, sd * 4.5, 0.1, weiss, f);
+      R.kasten(-0.7, sd * 3.6, -0.1, 0.7, sd * 4.6, 0.12, mat('#3a3d40'), f);   // dunkle Spitzen
+      g.add(f);
+      return f;
+    });
+    g.traverse(function (o) { o.castShadow = false; });
+    gruppe.add(g);
+    return { g: g, fluegel: fluegel };
+  }
+  function moewenZeigen(s, dt) {
+    var weg = s.wetter === 'sturm' || hell < 0.3, t = zt.echtT;
+    M.MOEWEN.forEach(function (m, i) {
+      var e = moewen[i] || (moewen[i] = moeweBauen());
+      e.g.visible = !weg;
+      if (weg) return;
+      var dreh = (0.35 + i * 0.04) * (i % 2 ? 1 : -1), w = t * dreh + i;
+      var x = m[0] + Math.cos(w) * m[2], y = m[1] + Math.sin(w) * m[2] * 0.6;
+      var h = Math.atan2(Math.cos(w) * m[2] * 0.6 * dreh, -Math.sin(w) * m[2] * dreh);   // entlang der Kreisbahn
+      stellen(e.g, x, y, m[3] + Math.sin(t * 0.7 + i) * 6, h);
+      var fl = Math.sin(t * 8 + i * 2) * 0.5;
+      e.fluegel[0].rotation.x = -fl; e.fluegel[1].rotation.x = fl;
+    });
+    if (!weg && dt > 0 && Math.random() < dt * 0.05) I.klang('moewe');
+  }
+
+  /* ---------- Ems: Schiffsverkehr und Fahrwassertonnen ---------------------- */
+  var boote = [], bojen = [], kielGeo = null, kielMat = null;
+  // Kielwasser: Keil mit der Spitze am Heck, nach hinten durchsichtig auslaufend
+  function kielBauen() {
+    var c = document.createElement('canvas');
+    c.width = 64; c.height = 4;
+    var g = c.getContext('2d'), v = g.createLinearGradient(0, 0, 64, 0);
+    v.addColorStop(0, 'rgba(255,255,255,0)'); v.addColorStop(1, 'rgba(255,255,255,0.45)');
+    g.fillStyle = v; g.fillRect(0, 0, 64, 4);
+    var t = new T.CanvasTexture(c);
+    kielMat = new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false });
+    // Form im Bereich 0..1, damit die Bildkoordinaten passen; Spitze danach auf den Ursprung schieben
+    kielGeo = new T.ShapeGeometry(new T.Shape([new T.Vector2(1, 0.5), new T.Vector2(0, 0), new T.Vector2(0, 1)]));
+    kielGeo.translate(-1, -0.5, 0);
+  }
+  var EMS = { von: -5000, bis: 3000 };   // so weit fahren die Boote, dann tauchen sie am anderen Ende wieder auf
+  function bootBauen(art) {
+    var B = M.BOOTE[art], g = new T.Group();
+    teileBauen(B.teile, g);
+    if (art === 'segel') {
+      R.walze(2, 0, 5, 42, 0.4, mat('#d8d8d8'), g);
+      [[[2, 41], [2, 7], [-10, 7]], [[2, 36], [12, 4], [2, 6]]].forEach(function (pts, k) {
+        var form = new T.Shape(pts.map(function (p) { return new T.Vector2(p[0], p[1]); }));
+        var segel = new T.Mesh(new T.ShapeGeometry(form), R.mat(k ? '#ecebe5' : '#fbfbf7', { side: T.DoubleSide }));
+        segel.rotation.x = Math.PI / 2;
+        segel.castShadow = true;
+        g.add(segel);
+      });
+    } else {
+      R.kasten(-B.L * 0.4, -1, 24, -B.L * 0.4 + 2, 1, 26, R.lampenMat('#fff0c0'), g);   // Topplicht
+    }
+    // Kielwasser: heller Keil hinter dem Heck
+    var kiel = new T.Mesh(kielGeo, kielMat);
+    kiel.scale.set(B.L * 1.3, B.L * 0.5, 1);
+    kiel.position.set(-B.L / 2, 0, 0.3);
+    g.add(kiel);
+    gruppe.add(g);
+    return g;
+  }
+  function emsVerkehr(s) {
+    var lang = EMS.bis - EMS.von, t = zt.echtT;
+    M.VERKEHR.forEach(function (b, i) {
+      [0, 1].forEach(function (k) {   // jedes Boot zweimal, versetzt
+        var nr = i * 2 + k, g = boote[nr] || (boote[nr] = bootBauen(b.art));
+        var y = EMS.von + ((((b.y + k * lang / 2 + b.v * t - EMS.von) % lang) + lang) % lang);
+        var wellen = s.wetter === 'sturm' ? 1.5 : 0.4;
+        stellen(g, b.x, y, M.WZ + Math.sin(t * 1.3 + nr) * wellen, b.v > 0 ? Math.PI / 2 : -Math.PI / 2);
+        if (hell < 0.5 && b.art !== 'segel') R.lichtPunkt(b.x, y, M.WZ + 26, 9, 'rgba(255,230,170,0.7)');
+      });
+    });
+    bojen.forEach(function (e, i) {
+      var b = M.BOJEN[i];
+      e.g.position.z = M.WZ + Math.sin(t * 1.6 + i) * 0.6;
+      var an = hell < 0.5 && Math.sin(t * 2.2 + i * 1.3) > 0.6;
+      e.licht.emissiveIntensity = an ? 3 : 0;
+      if (an) R.lichtPunkt(b.x, b.y, M.WZ + 9, 7, b.gruen ? 'rgba(80,255,120,0.9)' : 'rgba(255,70,50,0.9)');
+    });
+  }
+  // Grüne spitze Tonnen am Werftufer, rote stumpfe am anderen Ufer
+  function bojenBauen() {
+    var kegel = new T.ConeGeometry(2.2, 4.5, 10); kegel.rotateX(Math.PI / 2);
+    M.BOJEN.forEach(function (b) {
+      var g = new T.Group(), farbe = b.gruen ? '#2f7d4a' : '#b8352a';
+      g.position.set(b.x, -b.y, M.WZ);
+      R.walze(0, 0, -1, 4, 1.9, mat(farbe), g);
+      if (b.gruen) { var k = new T.Mesh(kegel, mat(farbe)); k.position.z = 6.2; g.add(k); }
+      var licht = new T.MeshStandardMaterial({ color: '#333333', emissive: b.gruen ? '#50ff78' : '#ff4632', emissiveIntensity: 0 });
+      R.kasten(-0.6, -0.6, b.gruen ? 8.4 : 4, 0.6, 0.6, b.gruen ? 9.4 : 5, licht, g);
+      gruppe.add(g);
+      bojen.push({ g: g, licht: licht });
+    });
+  }
+
+  /* ---------- Fehnkanal: Brigg, Kähne, Boot, Schleusentore, Klappbrücke ----- */
+  var kanal = { boot: null, tore: [], bruecke: null, klappe: 0 };
+  function kanalBauen() {
+    var Kn = M.KANAL, ym = (Kn.y0 + Kn.y1) / 2, wz = 0.35;
+    // Verankerter Nachbau einer Brigg mit zwei Masten und aufgetuchten Segeln
+    var brigg = new T.Group();
+    brigg.position.set(390, -ym, wz);
+    brigg.rotation.z = Math.PI;
+    teileBauen([[-32, -5, 0, 28, 5, 7, '#2a2522', '#8a6a48'], [-32, -4.5, 7, -22, 4.5, 11, '#5a3a26', '#6b4a32'],
+      [28, -1, 5.5, 42, 1, 6.5, '#5a3a26'], [-32, -5.1, 4.2, 28, 5.1, 4.8, '#e9e5da']], brigg);
+    [[12, 48], [-12, 44]].forEach(function (m) {
+      R.walze(m[0], 0, 7, m[1], 0.6, mat('#3b2a1c'), brigg);
+      [0.45, 0.66, 0.85].forEach(function (h, i) {
+        var zr = 7 + (m[1] - 7) * h, br = 8 - i * 2;
+        R.kasten(m[0] - 0.8, -br, zr - 0.8, m[0] + 0.8, br, zr + 0.8, mat('#efe7d2'), brigg);
+      });
+    });
+    gruppe.add(brigg);
+    [[205, '#3d3a33'], [255, '#2d4a5e']].forEach(function (k) {   // Kähne am Ufer
+      var g = new T.Group();
+      g.position.set(k[0], -(Kn.y1 - 5), wz);
+      teileBauen([[-14, -3.5, 0, 14, 3.5, 4.5, k[1], '#6b5a3a'], [-14, -3, 4.5, -8, 3, 7, '#e9e5da', '#7b3b30']], g);
+      gruppe.add(g);
+    });
+    kanal.boot = teileBauen(M.BOOTE.motorboot.teile, neueGruppe());
+    // Stemmtore der Schleuse: zu = quer über den Kanal, offen = zwei Flügel an der Mauer
+    var holz = mat('#4a3b2c');
+    Kn.tore.forEach(function (x) {
+      var zu = R.kasten(x - 1, Kn.y0, wz - 1, x + 1, Kn.y1, wz + 2, holz, gruppe);
+      var offen = new T.Group();
+      R.kasten(x - 9, Kn.y0, wz - 1, x, Kn.y0 + 1.5, wz + 2, holz, offen);
+      R.kasten(x - 9, Kn.y1 - 1.5, wz - 1, x, Kn.y1, wz + 2, holz, offen);
+      gruppe.add(offen);
+      R.kasten(x - 3, Kn.y0 - 9, 0, x + 3, Kn.y0 - 3, 6, mat('#e6e1d6'), gruppe);   // Steuerhäuschen
+      kanal.tore.push({ x: x, zu: zu, offen: offen });
+    });
+    // Klappbrücke mit weißem Portal; das Deck dreht sich um die Achse am Südufer
+    var x0 = M.PIERWEG - 9, x1 = M.PIERWEG + 9, ya = Kn.y1 + 2, L = Kn.y1 - Kn.y0 + 4, weiss = mat('#f2f0ea');
+    R.kasten(x0, Kn.y1, 0, x1, ya + 1, 0.8, mat('#8e8f90'), gruppe);
+    var deck = new T.Group();
+    deck.position.set(M.PIERWEG, -ya, 0.8);
+    R.kasten(-9, -L, -0.8, 9, 0, 0, mat('#7a6a52'), deck);
+    gruppe.add(deck);
+    [x0 - 1.5, x1 + 1.5].forEach(function (x) { R.kasten(x - 0.8, ya + 1, 0, x + 0.8, ya + 2.6, 16, weiss, gruppe); });
+    R.kasten(x0 - 2.3, ya + 1, 15, x1 + 2.3, ya + 2.6, 16.2, weiss, gruppe);
+    kanal.bruecke = deck;
+  }
+  function kanalVerkehr(dt) {
+    var Kn = M.KANAL, ym = (Kn.y0 + Kn.y1) / 2;
+    var b = M.pendel([[Kn.x0 + 220, ym + 3], [720, ym + 3]], zt.echtT + 30, 12, [30, 10]);
+    var z = b.x < Kn.tore[1] ? 0.35 : 0.35 + (M.WZ - 0.35) * I.klemm((b.x - Kn.tore[1]) / (M.KAI - Kn.tore[1]), 0, 1);
+    stellen(kanal.boot, b.x, b.y, z, kurs(b));
+    if (hell < 0.5) R.lichtPunkt(b.x, b.y, z + 6, 7, 'rgba(255,230,170,0.7)');
+    kanal.tore.forEach(function (t) {
+      var offen = Math.abs(b.x - t.x) < 26;
+      t.zu.visible = !offen; t.offen.visible = offen;
+    });
+    var zuVorher = kanal.klappe === 0;
+    kanal.klappe = I.klemm(kanal.klappe + (Math.abs(b.x - M.PIERWEG) < 70 ? dt : -dt) * 0.6, 0, 1);
+    if (zuVorher && kanal.klappe > 0) I.klang('bruecke');   // Warnglocke, wenn die Brücke hochgeht
+    kanal.bruecke.rotation.x = kanal.klappe * 1.25;
+    if (kanal.klappe > 0.05 && Math.sin(zt.echtT * 6) > 0) R.lichtPunkt(M.PIERWEG + 12, Kn.y1 + 4, 3, 5, 'rgba(255,60,40,0.9)');
+    if (dt > 0 && Math.random() < dt * 0.03) I.klang('schaf');
+  }
+
+  /* ---------- Wolken ------------------------------------------------------ */
+  var wolken = [], wolkenMat;
+  function wolkenBauen() {
+    wolkenMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, transparent: true, opacity: 0.92, flatShading: true });
+    for (var i = 0; i < 22; i++) {
+      var g = new T.Group(), n = 4 + Math.floor(R.zufall(i * 3) * 4);
+      for (var k = 0; k < n; k++) {
+        var b = new T.Mesh(R.KUGEL, wolkenMat), r = 90 + R.zufall(i * 11 + k) * 110;
+        b.scale.set(r * 1.4, r, r * 0.55);
+        b.position.set((k - n / 2) * 120 + R.zufall(i + k * 7) * 60, R.zufall(i * 5 + k) * 120 - 60, R.zufall(k + i) * 40);
+        g.add(b);
+      }
+      // Ring um die Werft, damit die Kamera nicht durch Wolken schaut
+      var w = R.zufall(i * 17) * Math.PI * 2, ab = 2800 + R.zufall(i * 23) * 5500;
+      wolken.push({ g: g, x: 440 + Math.cos(w) * ab, y: 90 + Math.sin(w) * ab, z: 500 + R.zufall(i * 29) * 300 });
+      gruppe.add(g);
+    }
+    // Wolken über der Werft selbst: unsichtbar, werfen aber Schatten, die über Gelände und Dächer ziehen
+    var nurSchatten = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    for (var j = 0; j < 8; j++) {
+      var sg = new T.Group(), m = 6 + Math.floor(R.zufall(j * 13 + 5) * 4);
+      for (var q = 0; q < m; q++) {   // viele kleine Ballen, damit der Schatten zerfasert aussieht
+        var kb = new T.Mesh(R.KUGEL, nurSchatten), rr = 30 + R.zufall(j * 7 + q) * 45, wq = R.zufall(j * 11 + q * 3) * Math.PI * 2;
+        var weit = R.zufall(j * 5 + q * 9) * 110;
+        kb.scale.set(rr * 1.4, rr, rr * 0.4);
+        kb.position.set(Math.cos(wq) * weit * 1.4, Math.sin(wq) * weit * 0.8, R.zufall(q + j * 17) * 30);
+        kb.castShadow = true;
+        sg.add(kb);
+      }
+      schattenWolken.push({ g: sg, x: SCHATTEN.x0 + R.zufall(j * 31) * (SCHATTEN.x1 - SCHATTEN.x0), y: SCHATTEN.y0 + R.zufall(j * 37) * (SCHATTEN.y1 - SCHATTEN.y0) });
+      gruppe.add(sg);
+    }
+  }
+  var schattenWolken = [], SCHATTEN = { x0: -900, x1: 1700, y0: -1100, y1: 1200 };
+  function wolkenZeigen(s, wetter, dt) {
+    var anzahl = Math.round(5 + wetter.wolken * 17), wind = s.wetter === 'sturm' ? 40 : 8;
+    wolkenMat.color.set(I.mischenHex('#ffffff', '#8d969e', wetter.wolken * 0.8));
+    wolken.forEach(function (w, i) {
+      w.g.visible = i < anzahl;
+      w.x += wind * dt; w.y += wind * 0.3 * dt;
+      if (w.x > 8400) w.x -= 15000;   // weiterziehen und von der anderen Seite wiederkommen
+      if (w.y > 7000) w.y -= 13000;
+      w.g.position.set(w.x, -w.y, w.z);
+    });
+    // Schattenwolken: bei klarem Himmel und Dauergrau keine, sonst je nach Bewölkung
+    var schatten = wetter.wolken < 0.9 ? Math.round(1 + wetter.wolken * 7) : 0;
+    schattenWolken.forEach(function (w, i) {
+      w.g.visible = i < schatten;
+      w.x += wind * 1.5 * dt; w.y += wind * 0.5 * dt;
+      if (w.x > SCHATTEN.x1) w.x -= SCHATTEN.x1 - SCHATTEN.x0;
+      if (w.y > SCHATTEN.y1) w.y -= SCHATTEN.y1 - SCHATTEN.y0;
+      w.g.position.set(w.x, -w.y, 420);
+    });
+  }
+
+  /* ---------- Geparkte Autos: so viele, wie Leute auf der Werft arbeiten ---- */
+  var parkplaetze = [];
+  // Wie in der Schrägansicht: Reihen mit abwechselnd vorwärts/rückwärts eingeparkten Autos. Ein InstancedMesh je
+  // Parkplatz, die Autos sind nach Zufallsrang sortiert, so dass „count“ die freien Plätze gleichmäßig verteilt.
+  function parkplatzBauen(x0, y0, spalten, reihen, abstand, seed, teiler, min, max) {
+    var plaetze = [];
+    for (var r = 0; r < reihen; r++) {
+      for (var c = 0; c < spalten; c++) plaetze.push({ x: x0 + c * 15 + 7.5, y: y0 + r * abstand + 9, h: r % 2 ? -Math.PI / 2 : Math.PI / 2, rang: R.zufall(r * spalten + c + seed * 100) });
+    }
+    plaetze.sort(function (a, b) { return a.rang - b.rang; });
+    var teile = M.pkwTeile('#ffffff', true);
+    var mesh = new T.InstancedMesh(R.EINHEIT, new T.MeshStandardMaterial({ roughness: 0.45, metalness: 0.2 }), plaetze.length * teile.length);
+    var o = new T.Object3D(), farbe = new T.Color(), n = 0;
+    plaetze.forEach(function (p, i) {
+      var lack = M.AUTO[Math.floor(R.zufall(i * 7 + seed) * M.AUTO.length)], c = Math.cos(p.h), sn = Math.sin(p.h);
+      teile.forEach(function (t) {
+        var u = (t[0] + t[3]) / 2, v = (t[1] + t[4]) / 2;
+        o.position.set(p.x + c * u - sn * v, -(p.y + sn * u + c * v), (t[2] + t[5]) / 2);
+        o.rotation.z = -p.h;
+        o.scale.set(t[3] - t[0], t[4] - t[1], t[5] - t[2]);
+        o.updateMatrix();
+        mesh.setMatrixAt(n, o.matrix);
+        mesh.setColorAt(n++, farbe.set(t[6] === '#ffffff' ? lack : t[6]));
+      });
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    gruppe.add(mesh);
+    parkplaetze.push({ mesh: mesh, teile: teile.length, teiler: teiler, min: min, max: max });
+  }
+  function parkenZeigen() {
+    parkplaetze.forEach(function (p) { p.mesh.count = Math.round(I.klemm(leute / p.teiler, p.min, p.max)) * p.teile; });
+  }
+
+  /* ---------- Pförtner, Zaun, Laternen, Details am Sozialgebäude ------------ */
+  function geraeteBauen() {
+    var Tx = M.TOR_X, G = M.GELAENDE;
+    // Pförtnerhaus mit Schranke
+    R.gebaeude([Tx + 6, 318, Tx + 32, 340], 0, 12, '#e4e6e3', '#5d6873', 3, 2, 1, gruppe);
+    R.kasten(Tx + 4, 316, 12, Tx + 34, 342, 13.5, mat('#5d6873'), gruppe);
+    R.kasten(Tx + 0.5, 341, 0, Tx + 3.5, 344, 6, mat('#d23b2a'), gruppe);
+    schranke = new T.Group();
+    schranke.position.set(Tx + 2, -344, 5);
+    for (var k = 0; k < 4; k++) R.kasten(-0.5, k * 6.5, -0.5, 0.5, (k + 1) * 6.5, 0.5, mat(k % 2 ? '#f4f4f4' : '#d23b2a'), schranke);
+    gruppe.add(schranke);
+    // Zaun: Pfosten als ein gemeinsames Modell (spart Rechenzeit), zwei Drähte
+    var stuecke = [[Tx, G.ecke, Tx, 343], [Tx, G.ecke, G.knick, G.ecke], [G.knick, G.y0, G.knick, G.ecke],
+      [Tx, 377, Tx, G.y1], [Tx, G.y1, M.KAI, G.y1]];
+    var pfosten = [];
+    stuecke.forEach(function (st) {
+      var n = Math.max(1, Math.round((Math.abs(st[2] - st[0]) + Math.abs(st[3] - st[1])) / 22));
+      for (var i = 0; i <= n; i++) pfosten.push([st[0] + (st[2] - st[0]) * i / n, st[1] + (st[3] - st[1]) * i / n]);
+      [4, 9.5].forEach(function (z) {
+        R.kasten(Math.min(st[0], st[2]) - 0.15, Math.min(st[1], st[3]) - 0.15, z - 0.15, Math.max(st[0], st[2]) + 0.15, Math.max(st[1], st[3]) + 0.15, z + 0.15, mat('#7a8187'), gruppe).castShadow = false;
+      });
+    });
+    var zaun = new T.InstancedMesh(R.EINHEIT, mat('#6d747b'), pfosten.length), m4 = new T.Matrix4();
+    pfosten.forEach(function (p, i) { m4.makeScale(0.8, 0.8, 10).setPosition(p[0], -p[1], 5); zaun.setMatrixAt(i, m4); });
+    zaun.castShadow = true;
+    gruppe.add(zaun);
+    // Laternen am Werftweg
+    var lampe = R.lampenMat();
+    M.LATERNEN.forEach(function (l) {
+      R.walze(l[0], l[1], 0, 30, 0.6, mat('#4a5058'), gruppe);
+      R.kasten(l[0], l[1] - 0.4, 29.4, l[0] + 4.5, l[1] + 0.4, 30.2, mat('#4a5058'), gruppe);
+      R.kasten(l[0] + 3, l[1] - 1.2, 28.4, l[0] + 6, l[1] + 1.2, 29.6, lampe, gruppe);
+      R.lampen().push([l[0] + 4.5, l[1], 29]);
+    });
+    // Sozialgebäude: Streifen in den Helmfarben, Vordach, Bank, Solarmodule
+    var S = M.SOZIAL, ym = (S.y0 + S.y1) / 2;
+    ['stahl', 'maschine', 'elektro', 'technik'].forEach(function (g, k) {
+      var x = S.x0 + 13 + k * 30;
+      R.kasten(x, S.y1, 11, x + 3.5, S.y1 + 0.4, S.h - 1, mat(I.HELM[g]), gruppe);
+    });
+    R.kasten(S.x1, ym - 10, 8.5, S.x1 + 9, ym + 10, 9.5, mat('#cfd3d6'), gruppe);
+    R.kasten(S.x1 + 3, S.y1 - 14, 0, S.x1 + 6, S.y1 - 2, 2.5, mat('#7a5a3a'), gruppe);
+    for (var r = 0; r < 3; r++) {
+      var y = S.y0 + 10 + r * 24;
+      R.kasten(S.x0 + 10, y, S.h, S.x1 - 10, y + 14, S.h + 1.2, R.mat('#22354d', { roughness: 0.3, metalness: 0.4 }), gruppe);
+    }
+  }
+
+  /* ---------- Ausbauten: Umkleide-Anbau und Baustelle der Dockhalle 2 -------- */
+  var ausbauGruppe = null, ausbauStand = '', turmkran = null, ausbauZonen = [];
+  function ausbauten(s) {
+    var u = s.ausbau && s.ausbau.umkleide, d = s.ausbau && s.ausbau.dockhalle2;
+    var A2 = WT.DATA.ausbau.dockhalle2, f = d && !d.done ? I.klemm(1 - (d.fertig - s.woche) / A2.wochen, 0, 1) : 0;
+    var stand = [u ? (u.done ? 2 : 1) : 0, s.docks.length < 2 && d ? Math.round(f * 10) : -1].join('|');
+    if (stand === ausbauStand) return;
+    ausbauStand = stand;
+    if (ausbauGruppe) wegwerfen(ausbauGruppe);
+    ausbauGruppe = new T.Group();
+    turmkran = null;
+    ausbauZonen = [];
+    var S = M.SOZIAL;
+    if (u) {
+      var A = { x0: S.x0, x1: S.x0 + 75, y0: S.y1 + 6, y1: S.y1 + 44 };
+      if (u.done) R.gebaeude([A.x0, A.y0, A.x1, A.y1], 0, 22, '#d9d4c7', '#8b9094', 5, 3, 2, ausbauGruppe);
+      else {   // Rohbau mit Gerüst
+        R.kasten(A.x0, A.y0, 0, A.x1, A.y1, 10, mat('#a7a097'), ausbauGruppe);
+        for (var x = A.x0; x <= A.x1; x += 15) R.walze(x, A.y1 + 2, 0, 20, 0.5, mat('#a7a9ab'), ausbauGruppe);
+        [10, 20].forEach(function (z) { R.kasten(A.x0, A.y1 + 0.5, z - 0.6, A.x1, A.y1 + 3.5, z, mat('#9a8260'), ausbauGruppe); });
+      }
+      R.zone(ausbauZonen, 'sozial', A.x0, A.y0, 0, A.x1, A.y1, 22);
+    }
+    if (s.docks.length < 2 && d) {   // Baustelle: Stützen wachsen, Turmkran dreht sich
+      var h = M.HALLEN[1], hoch = h.h * I.klemm(f * 1.4 - 0.2, 0, 1), grau = mat('#5b6670');
+      if (hoch > 2) {
+        for (var xs = h.x0; xs <= M.KAI - 5; xs += 67) {
+          R.kasten(xs, h.y0 - 5, 0, xs + 5, h.y0, hoch, grau, ausbauGruppe);
+          R.kasten(xs, h.y1, 0, xs + 5, h.y1 + 5, hoch, grau, ausbauGruppe);
+        }
+      }
+      if (f > 0.75) for (var xt = h.x0; xt <= M.KAI - 5; xt += 67) R.kasten(xt, h.y0, hoch - 4, xt + 5, h.y1, hoch, grau, ausbauGruppe);
+      var kx = h.x0 + 230, ky = h.y1 + 22, gelb = mat('#e0b020');
+      R.kasten(kx - 4, ky - 4, 0, kx + 4, ky + 4, 170, gelb, ausbauGruppe);
+      turmkran = new T.Group();
+      turmkran.position.set(kx, -ky, 170);
+      R.kasten(-40, -2.5, 0, 150, 2.5, 6, gelb, turmkran);
+      R.kasten(-45, -6, -6, -25, 6, 4, mat('#6b6f73'), turmkran);
+      R.kasten(-4, -4, 6, 6, 4, 16, mat('#e9e5da'), turmkran);
+      R.kasten(119.7, -0.3, -90, 120.3, 0.3, 0, mat('#222222'), turmkran);
+      R.kasten(112, -6, -100, 128, 6, -90, mat('#7d858c'), turmkran);
+      ausbauGruppe.add(turmkran);
+    }
+    gruppe.add(ausbauGruppe);
+  }
+  // Gruppe aus der Szene nehmen und ihre eigenen Formen freigeben
+  function wegwerfen(g) {
+    if (g.parent) g.parent.remove(g);
+    g.traverse(function (o) { if (o.geometry && o.geometry !== R.EINHEIT && !o.geometry.userData.geteilt) o.geometry.dispose(); });
+  }
+
+  /* ---------- Aufbau und Bild für Bild ------------------------------------- */
+  function bauen() {
+    R = WT.Render3D.intern; I = WT.Render.intern; M = WT.RenderIso.welt();
+    gruppe = new T.Group();
+    R.welt3().add(gruppe);
+    rundumMat = new T.MeshStandardMaterial({ color: '#ff9a2a', emissive: '#ff9a2a', emissiveIntensity: 2 });
+    kielBauen();
+    figuren = sammlung(figurBauen);
+    hunde = sammlung(hundBauen);
+    raeder = sammlung(radBauen);
+    geraeteBauen();
+    bojenBauen();
+    kanalBauen();
+    wolkenBauen();
+    parkplatzBauen(165, -120, 28, 2, 42, 7, 5, 4, 56);                                // hinter der Halle
+    parkplatzBauen(M.PARKPLATZ.x0 + 4, M.PARKPLATZ.y0 + 4, 13, 4, 37, 3, 3, 6, 52);   // am Werkstor
+  }
+
+  function schritt(s, dt, z, wetter, aus) {
+    if (!gruppe) bauen();
+    zt = I.zeit(); hell = z.hell;
+    dA = letzteAnimT === null ? 0 : I.klemm(zt.animT - letzteAnimT, 0, 0.5);
+    letzteAnimT = zt.animT;
+    leute = Object.keys(s.personal).reduce(function (a, g) { return a + s.personal[g].stamm + s.personal[g].leih; }, 0);
+    ausbauten(s);
+    if (turmkran) turmkran.rotation.z = -zt.animT * 0.15;
+    fahrzeuge(s);
+    torWinkel += ((torOffen ? 1 : 0) - torWinkel) * Math.min(1, dt * 3);
+    schranke.rotation.x = -torWinkel * 1.35;
+    fussgaenger();
+    fertigungLeute(s);
+    dockLeute(s, aus);
+    pierLeute(s);
+    stadtVerkehr();
+    figuren.fertig(); hunde.fertig(); raeder.fertig();
+    schafeZeigen();
+    moewenZeigen(s, dt);
+    emsVerkehr(s);
+    kanalVerkehr(dt);
+    wolkenZeigen(s, wetter, dt);
+    parkenZeigen();
+    return ausbauZonen;
+  }
+
+  WT.Leben3D = { schritt: schritt };
+})(typeof window !== 'undefined' ? window : globalThis);

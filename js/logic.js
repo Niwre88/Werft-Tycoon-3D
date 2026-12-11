@@ -1,0 +1,1404 @@
+/* ==========================================================================
+   Werft-Tycoon – Spiellogik. Kein DOM, kein Canvas: nur Spielstand rein,
+   Spielstand raus. Läuft im Browser und in Node (für Simulationen).
+   ========================================================================== */
+(function (root) {
+  'use strict';
+  var WT = root.WT = root.WT || {};
+  var D = WT.DATA;
+
+  var GEWERKE = Object.keys(D.gewerke);
+  var AUSRUESTUNG = ['maschine', 'elektro', 'technik', 'innenausbau'];
+  // Arbeitspaket -> Gewerk, das es erledigt, und Material, das vorher da sein muss
+  var GEWERK_VON = {}, MATERIAL_VON = {};
+  Object.keys(D.pakete).forEach(function (k) { GEWERK_VON[k] = D.pakete[k].gewerk; MATERIAL_VON[k] = D.pakete[k].material; });
+  // Gewerk -> Arbeitspaket für Nachbesserungen
+  var NACHBESSER_PAKET = { stahl: 'dock', maschine: 'maschine', elektro: 'elektro', technik: 'technik', innenausbau: 'innenausbau' };
+
+  function ablaufIndex(phase) {
+    for (var i = 0; i < D.ablauf.length; i++) if (D.ablauf[i].id === phase) return i;
+    return -1;
+  }
+
+  /* ---------- Hilfen ---------------------------------------------------- */
+
+  // Eigener Zufallsgenerator mit Startwert: gleiche Saat = gleiches Spiel.
+  function zufall(s) {
+    var t = s.rng = (s.rng + 0x6D2B79F5) | 0;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function zwischen(s, a, b) { return a + (b - a) * zufall(s); }
+  function ganz(s, a, b) { return Math.floor(zwischen(s, a, b + 1)); }
+  function waehle(s, liste) { return liste[Math.floor(zufall(s) * liste.length)]; }
+  function begrenzen(x, min, max) { return Math.max(min, Math.min(max, x)); }
+  function kopie(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function gewichtet(s, eintraege) {   // [{wert, gewicht}]
+    var summe = 0;
+    eintraege.forEach(function (e) { summe += e.gewicht; });
+    var r = zufall(s) * summe;
+    for (var i = 0; i < eintraege.length; i++) {
+      r -= eintraege[i].gewicht;
+      if (r <= 0) return eintraege[i].wert;
+    }
+    return eintraege[eintraege.length - 1].wert;
+  }
+
+  function euro(betrag) {
+    var abs = Math.abs(betrag), vz = betrag < 0 ? '−' : '';
+    if (abs >= 1000000) return vz + (abs / 1000000).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' Mio. €';
+    return vz + Math.round(abs).toLocaleString('de-DE') + ' €';
+  }
+
+  function log(s, text, art) {
+    s.log.unshift({ woche: s.woche, text: text, art: art || 'info' });
+    if (s.log.length > 80) s.log.length = 80;
+  }
+
+  function projekt(s, id) {
+    for (var i = 0; i < s.projekte.length; i++) if (s.projekte[i].id === id) return s.projekte[i];
+    return null;
+  }
+  function typVon(p) { return D.schiffe[p.typ]; }
+  function fertig(p, paket) { return p.arbeit[paket].ist >= p.arbeit[paket].soll - 1e-6; }
+
+  function kalender(woche) {
+    return { kw: (woche % 52) + 1, jahr: D.zeit.startJahr + Math.floor(woche / 52) };
+  }
+
+  // Wie weit das Konto kurzfristig ins Minus darf. Darunter: Pleite.
+  function dispoRahmen(s) {
+    return D.finanzen.dispoBasis + s.ruf * D.finanzen.dispoProRuf;
+  }
+
+  // Noch offene Zahlungen der Kunden (Sicherheit für die Bank)
+  function offeneRestzahlungen(s) {
+    var summe = 0;
+    s.projekte.forEach(function (p) { summe += p.preis * (1 + p.preisAenderung) - p.anzahlung; });
+    Object.keys(s.standorte || {}).forEach(function (ort) {   // Aufträge in Rostock und Turku zählen mit
+      var x = s.standorte[ort];
+      if (x) summe += standortAuftrag(ort, x.id).preis * (1 - D.finanzen.anzahlung);
+    });
+    return summe;
+  }
+
+  // Wie viel Baukredit die Bank insgesamt gibt
+  function kreditLinie(s) {
+    var F = D.finanzen;
+    var bonus = (s.krise && s.krise.linieBonus) || 0;   // Bürgschaften nach Sanierung oder Staatseinstieg
+    return Math.round((F.kreditLinieBasis + bonus + s.ruf * F.kreditLinieProRuf + offeneRestzahlungen(s) * F.kreditLinieAnteil) / 100000) * 100000;
+  }
+
+  function koepfe(s, g) { return s.personal[g].stamm + s.personal[g].leih; }
+  function koepfeGesamt(s) {
+    var n = 0;
+    GEWERKE.forEach(function (g) { n += koepfe(s, g); });
+    return n;
+  }
+
+  function qualitaet(p, g) {
+    var q = p.qual[g];
+    var schnitt = q.menge > 0 ? q.sum / q.menge : D.qualitaet.basis;
+    return begrenzen(schnitt + q.bonus, 0, 100);
+  }
+
+  function lieferant(id) {
+    for (var i = 0; i < D.lieferanten.length; i++) if (D.lieferanten[i].id === id) return D.lieferanten[i];
+    return D.lieferanten[1];
+  }
+
+  /* ---------- Neues Spiel ----------------------------------------------- */
+
+  // Schwierigkeitsstufe des Spielstands (alte Spielstände: normal)
+  function stufe(s) { return D.schwierigkeit[s.stufe] || D.schwierigkeit.normal; }
+
+  function neuesSpiel(saat, stufeId) {
+    if (saat == null) saat = Math.floor(Math.random() * 2147483647);
+    var st = D.start;
+    stufeId = D.schwierigkeit[stufeId] ? stufeId : 'normal';
+    var s = {
+      version: D.version,
+      rng: saat,
+      stufe: stufeId,
+      muede: 0,
+      woche: 0,
+      geld: Math.round(st.geld * D.schwierigkeit[stufeId].startGeld),
+      kredit: 0,
+      preisIndex: D.materialpreis.start,
+      ruf: st.ruf,
+      lohnFaktor: 1,
+      personal: kopie(st.personal),
+      docks: [],
+      kais: [],
+      projekte: [],
+      angebote: [],
+      naechstesAngebot: 0,
+      wetter: 'sonnig',
+      entscheidung: null,
+      warteschlange: [],
+      gewaehrleistungen: [],
+      log: [],
+      status: 'laeuft',
+      ereignisPause: 3,
+      naechsteId: 1,
+      bilanz: { lohn: 0, fix: 0, zinsen: 0, material: 0, einnahmen: 0, sonstiges: 0 },
+      stats: { abgeliefert: 0, umsatz: 0, verspaetungWochen: 0, gewinnSumme: 0 },
+      gesehen: {}
+    };
+    for (var i = 0; i < st.docks; i++) s.docks.push({ projekt: null });
+    for (var k = 0; k < st.kais; k++) s.kais.push({ projekt: null });
+    angeboteAuffuellen(s, true);
+    log(s, 'Erster Arbeitstag in Papenburg. Die Dockhalle ist größer als auf den Fotos.', 'gut');
+    ereignisAusloesen(s, 'willkommen', {});
+    return s;
+  }
+
+  /* ---------- Angebote --------------------------------------------------- */
+
+  function verfuegbareTypen(s) {
+    var gross = s.docks.some(function (d) { return d.gross; });
+    return Object.keys(D.schiffe).filter(function (t) { return s.ruf >= D.schiffe[t].ruf && (gross || !D.schiffe[t].grossesDock); });
+  }
+
+  function neuesAngebot(s) {
+    var A = D.angebote;
+    var typId = waehle(s, verfuegbareTypen(s));
+    if (typId === 'kreuzfahrtschiff' && s.krise && s.krise.turkuVerkauft && zufall(s) < D.krise.turku.rivaleChance) {
+      log(s, 'Eine Reederei hat ihr Kreuzfahrtschiff in Turku bestellt. Die Konkurrenz schläft nicht.');
+      typId = waehle(s, verfuegbareTypen(s).filter(function (x) { return x !== 'kreuzfahrtschiff'; }));
+    }
+    var T = D.schiffe[typId];
+    var kunde = waehle(s, D.kunden);
+    var fristF = zwischen(s, A.fristStreuung[0], A.fristStreuung[1]);
+    var preisF = zwischen(s, A.preisStreuung[0], A.preisStreuung[1]) *
+      (1 + (1.1 - fristF) * A.fristPreisKopplung) *
+      (1 + (s.ruf - 30) * D.ruf.preisBonusProRuf) * stufe(s).preis;
+    var preis = Math.round(T.preis * preisF / 10000) * 10000;
+    var vergeben = s.angebote.concat(s.projekte).map(function (x) { return x.name; });
+    var freieNamen = T.namen.filter(function (n) { return vergeben.indexOf(n) < 0; });
+    return {
+      id: s.naechsteId++,
+      typ: typId,
+      name: waehle(s, freieNamen.length ? freieNamen : T.namen),
+      kunde: kunde.name,
+      wankelmut: kunde.wankelmut,
+      preis: preis,
+      fristWochen: Math.round(T.fristWochen * fristF * stufe(s).frist),
+      strafe: Math.round(preis * T.strafeAnteil / 1000) * 1000,
+      minQualitaet: ganz(s, T.minQualitaet[0], T.minQualitaet[1]),
+      gueltigBis: s.woche + ganz(s, A.gueltigWochen[0], A.gueltigWochen[1])
+    };
+  }
+
+  function angeboteAuffuellen(s, sofort) {
+    s.angebote = s.angebote.filter(function (a) {
+      if (a.gueltigBis <= s.woche) { log(s, a.kunde + ' hat den Auftrag „' + a.name + '" anderweitig vergeben.'); return false; }
+      return true;
+    });
+    if (sofort) {
+      while (s.angebote.length < D.angebote.anzahl) s.angebote.push(neuesAngebot(s));
+      s.naechstesAngebot = s.woche + ganz(s, D.angebote.abstandWochen[0], D.angebote.abstandWochen[1]);
+      return;
+    }
+    if (kriseLaeuft(s)) return;
+    if (s.woche >= s.naechstesAngebot && s.angebote.length < D.angebote.anzahl) {
+      var a = neuesAngebot(s);
+      s.angebote.push(a);
+      log(s, 'Neue Anfrage: ' + D.schiffe[a.typ].name + ' für ' + a.kunde + '.', 'neu');
+      s.naechstesAngebot = s.woche + ganz(s, D.angebote.abstandWochen[0], D.angebote.abstandWochen[1]);
+    }
+  }
+
+  /* ---------- Spieleraktionen -------------------------------------------- */
+
+  function kannHandeln(s) { return s.status === 'laeuft'; }
+
+  // Platz für einen neuen Auftrag? Vorgebaut wird in der Fertigungshalle, ins Dock geht es erst nach den Blöcken.
+  // Gleichzeitig vor dem Ausdocken: so viele Schiffe wie Docks plus eins (das nächste wird schon vorgefertigt).
+  function vorAusdocken(p) { return p.phase === 'planung' || ablaufIndex(p.phase) >= 0; }
+  function kannAnnehmen(s, typId) {
+    var T = D.schiffe[typId];
+    var imBau = s.projekte.filter(vorAusdocken);
+    if (imBau.length >= s.docks.length + 1) return false;
+    if (!T.grossesDock) return true;
+    var grosseDocks = s.docks.filter(function (d) { return d.gross; }).length;
+    var grosseImBau = imBau.filter(function (p) { return typVon(p).grossesDock; }).length;
+    return grosseImBau < grosseDocks;
+  }
+
+  function freiesDock(s, typId) {
+    var gross = typId && D.schiffe[typId].grossesDock, fallback = -1;
+    for (var i = 0; i < s.docks.length; i++) {
+      var d = s.docks[i];
+      if (d.projekt !== null || (gross && !d.gross)) continue;
+      if (!d.gross || gross) return i;
+      fallback = i;
+    }
+    return fallback;
+  }
+  function freierKai(s) {
+    for (var i = 0; i < s.kais.length; i++) if (s.kais[i].projekt === null) return i;
+    return -1;
+  }
+
+  function ausbauen(s, id) {
+    var A = D.ausbau[id];
+    s.ausbau = s.ausbau || {};
+    if (!kannHandeln(s) || !A || s.ausbau[id]) return { ok: false, grund: 'Läuft schon oder ist fertig.' };
+    if (s.ruf < A.ruf) return { ok: false, grund: 'Die Bank will erst Ruf ' + A.ruf + ' sehen.' };
+    s.ausbau[id] = { fertig: s.woche + A.wochen, done: false };
+    s.geld -= A.kosten; s.bilanz.sonstiges -= A.kosten;
+    log(s, 'Ausbau beauftragt: ' + A.name + ' für ' + euro(A.kosten) + '. Fertig in ' + A.wochen + ' Wochen.', 'gut');
+    return { ok: true };
+  }
+
+  function ausbauWoche(s, signale) {
+    Object.keys(s.ausbau || {}).forEach(function (id) {
+      var a = s.ausbau[id];
+      if (a.done || s.woche < a.fertig) return;
+      a.done = true;
+      if (id === 'dockhalle2') { s.docks.push({ projekt: null, gross: true }); s.kais.push({ projekt: null }); }
+      signale.push({ typ: 'ausbau', id: id });
+      log(s, D.ausbau[id].name + ' ist fertig! Richtfest mit Fischbrötchen.', 'gut');
+    });
+  }
+
+  /* ---------- Emsüberführung --------------------------------------------- */
+  function emsJahr(s) {
+    var j = kalender(s.woche).jahr;
+    if (s.emsJahr !== j) { s.emsJahr = j; s.emsStunden = 0; }
+  }
+  function stauErlaubt(stufe, woche) {
+    if (!stufe.wochen) return true;
+    var kw = kalender(woche).kw;
+    return kw >= stufe.wochen[0] || kw <= stufe.wochen[1];
+  }
+  // Was braucht die Überführung? { stufe (null = ohne Stau), moeglich, grund }
+  function emsBedarf(s, p, woche) {
+    var E = D.ems, tg = typVon(p).tiefgang;
+    if (tg <= E.ohneStau) return { stufe: null, moeglich: true };
+    var stufe = E.stau.filter(function (x) { return tg <= x.bis; })[0];
+    if (!stufe) return { stufe: null, moeglich: false, grund: 'Zu tief für die Ems.' };
+    if (!stauErlaubt(stufe, woche)) return { stufe: stufe, moeglich: false, grund: 'Der Aufstau „' + stufe.name + '“ ist nur von KW ' + stufe.wochen[0] + ' bis KW ' + stufe.wochen[1] + ' erlaubt.' };
+    if ((s.emsStunden || 0) + E.stauStunden > E.stundenProJahr) return { stufe: stufe, moeglich: false, grund: 'Die erlaubten ' + E.stundenProJahr + ' Stau-Stunden für dieses Jahr sind verbraucht.' };
+    return { stufe: stufe, moeglich: true };
+  }
+  function emsRisiko(s, p) {
+    var R = D.ems.risiko, b = emsBedarf(s, p, s.woche);
+    return Math.min(0.9, R.grund + (R.wetter[s.wetter] || 0) + (b.moeglich ? 0 : R.ohneWasser));
+  }
+  function emsKosten(s, p) {
+    var b = emsBedarf(s, p, s.woche);
+    return D.ems.schlepper + (b.stufe && b.moeglich ? b.stufe.kosten : 0);
+  }
+  function naechstesFenster(s, p) {
+    for (var w = s.woche + 1; w < s.woche + 60; w++) if (emsBedarf(s, p, w).moeglich) return w;
+    return s.woche + 1;
+  }
+  function emsSpezial(s, p, art) {
+    var E = D.ems;
+    if (art === 'emsWarten' || art === 'emsFenster') {
+      var bis = art === 'emsWarten' ? s.woche + 1 : naechstesFenster(s, p);
+      var kosten = E.warten * (bis - s.woche);
+      s.geld -= kosten; s.bilanz.sonstiges -= kosten;
+      projektKosten(p, 'sonstiges', kosten);
+      p.emsAb = bis;
+      return 'Die „' + p.name + '" wartet bis KW ' + kalender(bis).kw + ' am Pier. Bereitschaft kostet ' + euro(kosten) + '.';
+    }
+    var b = emsBedarf(s, p, s.woche), risiko = emsRisiko(s, p), k = emsKosten(s, p);
+    s.geld -= k; s.bilanz.sonstiges -= k;
+    projektKosten(p, 'sonstiges', k);
+    if (b.stufe && b.moeglich) s.emsStunden = (s.emsStunden || 0) + E.stauStunden;
+    p.emsAb = null;
+    if (art === 'emsSteuern') {   // Der Spieler fährt selbst: Ergebnis kommt aus dem Minispiel (emsGefahren)
+      p.emsFahrt = emsFahrtWerte(s, p, b);
+      return 'Leinen los! Du stehst selbst auf der Brücke der „' + p.name + '".';
+    }
+    return emsAusgang(s, p, b, zufall(s) < risiko ? 1 : 0, false);
+  }
+  // Was das Minispiel wissen muss (alles aus Spielstand und data.js, damit es nachvollziehbar bleibt)
+  function emsFahrtWerte(s, p, b) {
+    var F = D.ems.fahrt, m = F.schiffe[p.typ] || [25, 150];
+    return { typ: p.typ, name: p.name, wetter: s.wetter, wind: F.wind[s.wetter] || 0, dauer: F.dauer,
+      rinne: Math.round(F.rinne * (b.moeglich ? 1 : F.ohneWasser)), engstellen: F.engstellen,
+      breite: m[0], laenge: m[1], saat: s.woche * 31 + p.id };
+  }
+  // Ausgang der Überführung: anzahl Grundberührungen (Lotsenfahrt: 0 oder 1), selbst = Spieler stand am Steuer
+  function emsAusgang(s, p, b, anzahl, selbst) {
+    var E = D.ems;
+    p.phase = 'probefahrt';
+    p.probefahrtRest = typVon(p).probefahrtWochen;
+    if (anzahl > 0) {
+      var n = Math.min(anzahl, E.fahrt.maxSchaeden), schaden = Math.round(p.preis * E.schadenAnteil) * n, wochen = E.schadenWochen + n - 1;
+      s.geld -= schaden; s.bilanz.sonstiges -= schaden;
+      projektKosten(p, 'sonstiges', schaden);
+      p.maengel.stahl += n;
+      s.ruf = begrenzen(s.ruf - 2, 0, 100);
+      p.probefahrtRest += wochen;
+      return (anzahl > 1 ? anzahl + ' Grundberührungen!' : 'Grundberührung!') + ' Die „' + p.name + '" kam frei, aber der Rumpf muss geprüft werden: ' +
+        euro(schaden) + ' Reparatur, ' + wochen + ' Wochen Verzug, Ruf −2.';
+    }
+    if (selbst) {
+      s.ruf = begrenzen(s.ruf + E.fahrt.sauberRuf, 0, 100);
+      s.stats.sauberGefahren = (s.stats.sauberGefahren || 0) + 1;
+    }
+    return 'Die „' + p.name + '" ist sicher die Ems hinab' + (b && b.stufe ? ' (mit Aufstau: ' + b.stufe.name + ')' : '') + ' und auf Probefahrt. ' +
+      (selbst ? 'Saubere Fahrt, ohne eine einzige Berührung! Die Lotsen nicken anerkennend (Ruf +' + E.fahrt.sauberRuf + ').' : 'Am Ufer winken Tausende.');
+  }
+  // Ergebnis des Minispiels übernehmen: { beruehrungen } oder { lotse: true } (Abbruch, normales Risiko)
+  function emsGefahren(s, id, ergebnis) {
+    var p = projekt(s, id);
+    if (!p || !p.emsFahrt) return [];
+    p.emsFahrt = null;
+    var anzahl = ergebnis && ergebnis.lotse ? (zufall(s) < emsRisiko(s, p) ? 1 : 0) : Math.max(0, Math.round((ergebnis && ergebnis.beruehrungen) || 0));
+    var text = (ergebnis && ergebnis.lotse ? 'Die Lotsen übernehmen das Steuer. ' : '') + emsAusgang(s, p, null, anzahl, !(ergebnis && ergebnis.lotse));
+    log(s, text, anzahl ? 'schlecht' : 'gut');
+    var signale = [{ typ: 'probefahrtStart', projekt: p.id }, { typ: 'emsText', text: text }];
+    zielePruefen(s, signale);
+    pleitePruefen(s);
+    return signale;
+  }
+
+  // Partnerwerft beauftragen: weniger Arbeit in Papenburg, dafür Kosten und Lieferzeit
+  function partnerBestellen(s, projektId, id) {
+    var p = projekt(s, projektId), P = D.partner[id];
+    if (!kannHandeln(s) || !p || !P) return { ok: false, grund: 'Geht gerade nicht.' };
+    p.partner = p.partner || {};
+    if (p.partner[id]) return { ok: false, grund: 'Schon bestellt.' };
+    if (p.phase === 'ausruestung' || p.phase === 'ueberfuehrung' || p.phase === 'probefahrt' || p.phase === 'nachbesserung')
+      return { ok: false, grund: 'Zu spät: Die Ausrüstung läuft schon.' };
+    var kosten = Math.round(p.preis * P.kostenAnteil / 1000) * 1000;
+    var a = p.arbeit[P.paket];
+    a.soll = Math.max(a.ist, Math.round(a.soll * (1 - P.anteil)));
+    p.partner[id] = { ankunft: s.woche + P.wochen };
+    s.geld -= kosten; s.bilanz.sonstiges -= kosten;
+    projektKosten(p, 'sonstiges', kosten);
+    log(s, P.name + ' baut ' + P.modul + ' für die „' + p.name + '" (' + euro(kosten) + '). Ankunft ' + 'KW ' + kalender(s.woche + P.wochen).kw + '.', 'gut');
+    return { ok: true };
+  }
+  function partnerKosten(p, id) { return Math.round(p.preis * D.partner[id].kostenAnteil / 1000) * 1000; }
+
+  /* ---------- Aufträge der Standorte Rostock und Turku ------------------ */
+  function standortAuftrag(ort, id) {
+    return D.standorte[ort].auftraege.filter(function (a) { return a.id === id; })[0];
+  }
+  function standortStarten(s, ort, id) {
+    var A = standortAuftrag(ort, id);
+    s.standorte = s.standorte || {};
+    if (!kannHandeln(s) || !A) return { ok: false, grund: 'Geht gerade nicht.' };
+    if (s.standorte[ort]) return { ok: false, grund: D.standorte[ort].name + ' ist schon ausgelastet.' };
+    if (s.ruf < A.ruf) return { ok: false, grund: 'Dafür braucht es Ruf ' + A.ruf + '.' };
+    var anzahlung = Math.round(A.preis * D.finanzen.anzahlung);
+    s.standorte[ort] = { id: id, rest: A.wochen, verzug: 0 };
+    s.geld += anzahlung; s.bilanz.einnahmen += anzahlung;
+    log(s, D.standorte[ort].name + ' baut jetzt: ' + A.name + '. Anzahlung ' + euro(anzahlung) + '.', 'gut');
+    return { ok: true };
+  }
+  function standorteWoche(s, signale) {
+    Object.keys(s.standorte || {}).forEach(function (ort) {
+      var x = s.standorte[ort];
+      if (!x) return;
+      var O = D.standorte[ort], A = standortAuftrag(ort, x.id);
+      s.geld -= A.kostenProWoche; s.bilanz.lohn -= A.kostenProWoche;
+      if (O.wetterAnfaellig) {
+        var winter = kalender(s.woche).kw >= D.wetter.winterWochen[0] || kalender(s.woche).kw <= D.wetter.winterWochen[1];
+        if (zufall(s) < (winter ? O.sturmChanceWinter : O.sturmChance)) {
+          x.verzug += 1;
+          log(s, 'Sturm in ' + O.name + ': Die Montage im offenen Trockendock ruht eine Woche.', 'schlecht');
+          return;
+        }
+      }
+      x.rest -= 1;
+      if (x.rest > 0) return;
+      var restzahlung = A.preis - Math.round(A.preis * D.finanzen.anzahlung);
+      s.geld += restzahlung; s.bilanz.einnahmen += restzahlung;
+      s.ruf = begrenzen(s.ruf + 2, 0, 100);
+      s.standorte[ort] = null;
+      signale.push({ typ: 'standortFertig', ort: ort });
+      log(s, O.name + ' hat abgeliefert: ' + A.name + (x.verzug ? ' (' + x.verzug + ' Wochen Sturmverzug)' : '') + '. Restzahlung ' + euro(restzahlung) + ', Ruf +2.', 'gut');
+    });
+  }
+
+  /* ---------- Kapitel Krise --------------------------------------------- */
+  function kriseLaeuft(s) { return !!(s.krise && !s.krise.vorbei); }
+  function kriseWoche(s) {
+    var K = D.krise;
+    if (!s.krise) {
+      var reif = s.woche >= K.abWoche && (s.ruf >= K.abRuf || s.docks.length > 1);
+      if (reif || s.woche >= K.spaetestens) {
+        s.krise = { ende: s.woche + K.dauer, linieBonus: 0 };
+        ereignisAusloesen(s, 'krise_beginn', {});
+      }
+      return;
+    }
+    if (s.krise.vorbei) return;
+    if (s.woche >= s.krise.ende) {
+      s.krise.vorbei = true;
+      s.naechstesAngebot = s.woche;
+      ereignisAusloesen(s, 'krise_ende', {});
+      return;
+    }
+    // Stornos: nur Aufträge, an denen noch kaum gebaut wurde
+    s.projekte.forEach(function (p) {
+      if (['planung', 'paneele', 'sektionen'].indexOf(p.phase) < 0 || p.gehalten) return;
+      if (zufall(s) < K.stornoChance) ereignisAusloesen(s, 'storno', { projekt: p.id });
+    });
+    // Rettungsfrage, wenn es eng wird (nur einmal)
+    if (!s.krise.rettung && s.geld < 0 && s.kredit >= kreditLinie(s) * K.rettungUnterLinie) {
+      s.krise.rettung = true;
+      ereignisAusloesen(s, 'rettung', {});
+    }
+  }
+
+  function stammKuerzen(s, anteil) {
+    GEWERKE.forEach(function (g) { s.personal[g].stamm = Math.floor(s.personal[g].stamm * (1 - anteil)); });
+  }
+
+  function kriseSpezial(s, p, art) {
+    var K = D.krise;
+    if (art === 'storno') {
+      s.ruf = begrenzen(s.ruf - 1, 0, 100);
+      if (p.dock != null) s.docks[p.dock].projekt = null;
+      if (p.kai != null) s.kais[p.kai].projekt = null;
+      s.projekte = s.projekte.filter(function (x) { return x.id !== p.id; });
+      return 'Auftrag „' + p.name + '" storniert. Die Anzahlung bleibt hier, das Dock ist wieder frei.';
+    }
+    if (art === 'halten') {
+      p.preisAenderung -= K.halteNachlass;
+      p.gehalten = true;
+      return p.kunde + ' bleibt, aber zum günstigeren Preis.';
+    }
+    if (art === 'sanierung') {
+      stammKuerzen(s, K.sanierung.stammAnteil);
+      s.ruf = begrenzen(s.ruf + K.sanierung.ruf, 0, 100);
+      s.krise.linieBonus += K.sanierung.linieBonus;
+      return 'Sanierung aus eigener Kraft. Ein harter Tag in der Kantine. Die Bank erhöht die Kreditlinie.';
+    }
+    if (art === 'staat') {
+      s.geld += K.staat.geld; s.bilanz.einnahmen += K.staat.geld;
+      stammKuerzen(s, K.staat.stammAnteil);
+      s.lohnFaktor += K.staat.lohnFaktor;
+      s.krise.staat = true;
+      s.krise.linieBonus += K.staat.linieBonus;
+      s.projekte.forEach(function (x) { if (x.tempo === 'druck') x.tempo = 'normal'; });
+      return 'Bund und Land steigen ein. Der Aufsichtsrat tagt jetzt mit Betriebsrat, und auf dem Konto ist wieder Luft.';
+    }
+    if (art === 'turku') {
+      s.geld += K.turku.geld; s.bilanz.einnahmen += K.turku.geld;
+      s.krise.turkuVerkauft = true;
+      if (s.standorte) s.standorte.turku = null;
+      return 'Turku ist verkauft. Ab jetzt ist die Werft dort ein Rivale.';
+    }
+    return '';
+  }
+
+  function staatsanteilZurueckkaufen(s) {
+    var K = D.krise;
+    if (!kannHandeln(s) || !s.krise || !s.krise.staat || s.krise.zurueckgekauft) return { ok: false, grund: 'Gibt es nichts zurückzukaufen.' };
+    if (s.geld < K.staat.rueckkauf) return { ok: false, grund: 'Dafür fehlt das Geld auf dem Konto.' };
+    s.geld -= K.staat.rueckkauf; s.bilanz.sonstiges -= K.staat.rueckkauf;
+    s.krise.zurueckgekauft = true;
+    s.lohnFaktor -= K.staat.lohnFaktor;
+    log(s, 'Die Anteile sind zurückgekauft. Die Fehnwerft gehört wieder dir.', 'gut');
+    if (s.zielErreicht) {
+      s.status = 'gewonnen';
+      log(s, 'Kreuzfahrtschiff abgeliefert und die Werft wieder in eigener Hand: Das ist der Sieg!', 'gut');
+    }
+    return { ok: true };
+  }
+
+  function annehmen(s, angebotId) {
+    if (!kannHandeln(s) || s.entscheidung) return { ok: false, grund: 'Erst die offene Entscheidung treffen.' };
+    var idx = -1;
+    s.angebote.forEach(function (a, i) { if (a.id === angebotId) idx = i; });
+    if (idx < 0) return { ok: false, grund: 'Angebot gibt es nicht mehr.' };
+    var typ = s.angebote[idx].typ;
+    if (!kannAnnehmen(s, typ)) return { ok: false, grund: D.schiffe[typ].grossesDock ? 'Dockhalle 2 ist schon verplant.' : 'Fertigungshalle und Docks sind voll verplant.' };
+
+    var a = s.angebote.splice(idx, 1)[0];
+    var T = D.schiffe[a.typ];
+    var p = {
+      id: a.id, typ: a.typ, name: a.name, kunde: a.kunde, wankelmut: a.wankelmut,
+      preis: a.preis, strafe: a.strafe, minQualitaet: a.minQualitaet,
+      start: s.woche, frist: s.woche + a.fristWochen,
+      anzahlung: Math.round(a.preis * D.finanzen.anzahlung),
+      phase: 'planung', tempo: 'normal', stopp: 0,
+      dock: null, kai: null,   // das Dock wird erst nach dem Blockbau belegt
+      preisAenderung: 0, nachlass: 0,
+      arbeit: {}, qual: {}, maengel: {}, material: {},
+      abnahmeOk: false, abnahmeVersuche: 0,
+      probefahrtRest: 0, probefahrten: 0, nachbessern: [], ergebnis: null
+    };
+    Object.keys(T.arbeit).forEach(function (k) { p.arbeit[k] = { soll: T.arbeit[k], ist: 0 }; });
+    GEWERKE.forEach(function (g) { p.qual[g] = { sum: 0, menge: 0, bonus: 0 }; p.maengel[g] = 0; });
+
+    s.projekte.push(p);
+    s.geld += p.anzahlung;
+    s.bilanz.einnahmen += p.anzahlung;
+    log(s, 'Vertrag unterschrieben: ' + T.name + ' „' + p.name + '" für ' + p.kunde + '. Anzahlung ' + euro(p.anzahlung) + '.', 'gut');
+    s.entscheidung = { typ: 'lieferanten', projekt: p.id };
+    return { ok: true };
+  }
+
+  // wahl: { stahl: 'billig', maschine: 'solide', ... }
+  function lieferantenWaehlen(s, wahl) {
+    var e = s.entscheidung;
+    if (!e || e.typ !== 'lieferanten') return { ok: false };
+    var p = projekt(s, e.projekt), T = typVon(p);
+    Object.keys(T.material).forEach(function (m) {
+      var L = lieferant(wahl[m]);
+      var verzug = zufall(s) < L.verzugChance ? ganz(s, L.verzug[0], L.verzug[1]) : 0;
+      p.material[m] = {
+        lieferant: L.id,
+        kosten: Math.round(T.material[m].kosten * L.preis),   // Grundpreis, wird bei Lieferung mit dem Preisindex verrechnet
+        festIndex: L.festpreis ? s.preisIndex : null,          // Festpreis: Index vom Bestelltag gilt
+        ankunft: s.woche + T.material[m].lieferzeit,
+        verzug: verzug, gemeldet: false, da: false
+      };
+    });
+    p.phase = D.ablauf[0].id;
+    log(s, 'Material für die „' + p.name + '" bestellt. Jetzt heißt es warten auf den Stahl.');
+    s.entscheidung = null;
+    naechsteEntscheidung(s);
+    return { ok: true };
+  }
+
+  // Wie viele Leute passen pro Gewerk auf die Werft? Mehr mit dem Sozialgebäude.
+  function maxProGewerk(s) {
+    var u = s.ausbau && s.ausbau.umkleide;
+    return D.personal.maxProGewerk + (u && u.done ? D.ausbau.umkleide.plusProGewerk : 0);
+  }
+
+  // Wie viele Leiharbeiter gibt der Markt noch her?
+  function leihFrei(s) {
+    var summe = 0;
+    GEWERKE.forEach(function (g) { summe += s.personal[g].leih; });
+    return stufe(s).leihMarkt - summe;
+  }
+
+  // Wie viele Leute fehlen wegen Erschöpfung (krank)?
+  function krankFaktor(s) { return (s.muede || 0) >= D.erschoepfung.krankAb ? 1 - D.erschoepfung.krankAnteil : 1; }
+
+  // Kosten je Auftrag mitschreiben (für den Ablieferungsbericht)
+  function projektKosten(p, art, betrag) {
+    if (!p) return;
+    p.kosten = p.kosten || { lohn: 0, material: 0, sonstiges: 0 };
+    p.kosten[art] += betrag;
+  }
+
+  function personalAendern(s, g, art, delta) {
+    if (!kannHandeln(s)) return { ok: false };
+    var P = D.personal[art], pers = s.personal[g];
+    if (delta > 0) {
+      if (art === 'leih' && leihFrei(s) <= 0) return { ok: false, grund: 'Der Leiharbeitsmarkt ist leergefegt. Mehr Leiharbeiter gibt es gerade nicht, nur Stammkräfte.' };
+      if (koepfe(s, g) >= maxProGewerk(s)) return { ok: false, grund: 'Mehr Leute passen nicht in die Umkleide. Abhilfe: Sozialgebäude unter „Anfragen“ bauen.' };
+      pers[art] += 1;
+      s.geld -= P.einstellen;
+      s.bilanz.sonstiges -= P.einstellen;
+    } else {
+      if (pers[art] <= 0) return { ok: false };
+      pers[art] -= 1;
+      s.geld -= P.entlassen;
+      s.bilanz.sonstiges -= P.entlassen;
+    }
+    return { ok: true };
+  }
+
+  function kreditAufnehmen(s) {
+    if (!kannHandeln(s)) return { ok: false };
+    var frei = kreditLinie(s) - s.kredit;
+    var betrag = Math.min(D.finanzen.kreditSchritt, frei);
+    if (betrag <= 0) return { ok: false, grund: 'Die Bank sagt: Kreditlinie ausgeschöpft. Erst Aufträge, dann Geld.' };
+    s.kredit += betrag;
+    s.geld += betrag;
+    log(s, 'Baukredit aufgenommen: ' + euro(betrag) + '. Stand ' + euro(s.kredit) + '.');
+    return { ok: true };
+  }
+
+  function kreditTilgen(s) {
+    if (!kannHandeln(s)) return { ok: false };
+    var betrag = Math.min(D.finanzen.kreditSchritt, s.kredit, Math.max(0, s.geld));
+    if (betrag <= 0) return { ok: false, grund: s.kredit ? 'Für eine Tilgung fehlt das Geld auf dem Konto.' : 'Es gibt keinen Kredit zu tilgen.' };
+    s.kredit -= betrag;
+    s.geld -= betrag;
+    log(s, 'Baukredit getilgt: ' + euro(betrag) + '. Stand ' + euro(s.kredit) + '.');
+    return { ok: true };
+  }
+
+  function tempoSetzen(s, projektId, tempo) {
+    var p = projekt(s, projektId);
+    if (!p || !D.tempo[tempo]) return { ok: false };
+    if (tempo === 'druck' && s.krise && s.krise.staat && !s.krise.zurueckgekauft) return { ok: false, grund: 'Auflage des Staates: kein Arbeiten unter Druck.' };
+    p.tempo = tempo;
+    return { ok: true };
+  }
+
+  /* ---------- Ereignisse und Entscheidungen ------------------------------- */
+
+  function ereignisDef(id) {
+    for (var i = 0; i < D.ereignisListe.length; i++) if (D.ereignisListe[i].id === id) return D.ereignisListe[i];
+    return null;
+  }
+
+  function ereignisAusloesen(s, id, ctx) {
+    var e = { typ: 'ereignis', id: id, ctx: ctx || {} };
+    var def = ereignisDef(id);
+    if (def && def.beimAusloesen) wende(s, def.beimAusloesen, e.ctx);
+    if (s.entscheidung) s.warteschlange.push(e);
+    else s.entscheidung = e;
+  }
+
+  function naechsteEntscheidung(s) {
+    while (!s.entscheidung && s.warteschlange.length) {
+      var e = s.warteschlange.shift();
+      // Ereignisse für bereits abgelieferte Schiffe verfallen
+      if (e.ctx.projekt != null && !projekt(s, e.ctx.projekt) && e.id !== 'gewaehrleistung') continue;
+      s.entscheidung = e;
+    }
+  }
+
+  function platzhalter(s, ctx) {
+    var w = {};
+    var p = ctx.projekt != null ? projekt(s, ctx.projekt) : null;
+    if (p) {
+      w.schiff = p.name;
+      w.kunde = p.kunde;
+      w.minQ = p.minQualitaet;
+      w.restWochen = Math.max(0, p.frist - s.woche);
+      w.aufpreis = euro(p.preis * 0.05);
+      if (ctx.material) {
+        var mat = p.material[ctx.material];
+        w.material = D.material[ctx.material].name;
+        w.lieferant = lieferant(mat.lieferant).name;
+        w.express = euro(mat.kosten * D.expressAnteil);
+        w.improvisieren = euro(mat.kosten * D.improvisierenAnteil);
+      }
+      if (ctx.anzahl != null) {
+        w.anzahl = ctx.anzahl;
+        w.nachlass = euro(p.preis * 0.04 * ctx.anzahl);
+        w.rufNachlass = 2 * ctx.anzahl;
+      }
+    }
+    if (p && p.phase === 'ueberfuehrung') {
+      var b = emsBedarf(s, p, s.woche), E = D.ems;
+      w.tiefgang = String(typVon(p).tiefgang).replace('.', ',');
+      w.emsLage = (b.stufe ? 'Dafür braucht es einen Aufstau am Sperrwerk: ' + b.stufe.name + '. ' : 'Das geht ohne Aufstau. ') +
+        (b.moeglich ? '' : b.grund + ' ') +
+        'Wetter: ' + D.wetter.arten[s.wetter].name + '. Stau-Stunden dieses Jahr: ' + (s.emsStunden || 0) + ' von ' + E.stundenProJahr + '.';
+      w.emsRisiko = Math.round(emsRisiko(s, p) * 100) + ' %';
+      w.emsKosten = euro(emsKosten(s, p));
+      w.emsWarten = euro(E.warten);
+      var f = naechstesFenster(s, p);
+      w.emsFenster = b.moeglich ? 'Ein Stau-Fenster gibt es schon jetzt, also nur eine Woche warten (' + euro(E.warten) + ').'
+        : 'Nächstes Fenster: KW ' + kalender(f).kw + ' (' + (f - s.woche) + ' Wochen, ' + euro(E.warten * (f - s.woche)) + ' Bereitschaft). Die Frist läuft weiter.';
+    }
+    var K = D.krise;
+    w.kriseWochen = K.dauer;
+    w.halteNachlass = Math.round(K.halteNachlass * 100) + ' %';
+    if (p) w.anzahlung = euro(p.anzahlung);
+    w.sanierungStamm = Math.round(K.sanierung.stammAnteil * 100);
+    w.sanierungRuf = '−' + Math.abs(K.sanierung.ruf);
+    w.sanierungLinie = euro(K.sanierung.linieBonus);
+    w.staatAnteil = K.staat.anteil;
+    w.staatGeld = euro(K.staat.geld);
+    w.staatRueckkauf = euro(K.staat.rueckkauf);
+    w.turkuGeld = euro(K.turku.geld);
+    if (ctx.schiff) w.schiff = ctx.schiff;
+    if (ctx.kunde) w.kunde = ctx.kunde;
+    if (ctx.kosten != null) w.kosten = euro(ctx.kosten);
+    if (ctx.wochen != null) w.wochen = ctx.wochen;
+    if (ctx.gewerk) w.gewerkName = D.gewerke[ctx.gewerk].name;
+    w.bonusKosten = euro(koepfeGesamt(s) * 1500);
+    return w;
+  }
+
+  function fuelle(text, werte) {
+    return String(text).replace(/\{(\w+)\}/g, function (m, k) { return werte[k] != null ? werte[k] : m; });
+  }
+
+  // Für die Anzeige: fertige Texte der offenen Entscheidung
+  function entscheidungAnzeige(s) {
+    var e = s.entscheidung;
+    if (!e || e.typ !== 'ereignis') return null;
+    var def = ereignisDef(e.id), w = platzhalter(s, e.ctx);
+    return {
+      id: e.id,
+      titel: fuelle(def.titel, w),
+      text: fuelle(def.text, w),
+      projekt: e.ctx.projekt != null ? projekt(s, e.ctx.projekt) : null,
+      optionen: def.optionen.map(function (o) { return { label: fuelle(o.label, w), desc: fuelle(o.desc, w) }; })
+    };
+  }
+
+  function aktivePakete(p) {
+    var i = ablaufIndex(p.phase);
+    if (i >= 0) return D.ablauf[i].pakete.filter(function (k) { return !fertig(p, k); });
+    switch (p.phase) {
+      case 'ausruestung': return AUSRUESTUNG.filter(function (k) { return !fertig(p, k); });
+      case 'nachbesserung': return p.nachbessern.filter(function (k) { return !fertig(p, k); });
+      default: return [];
+    }
+  }
+
+  function gewerkeAus(p, ziel) {   // 'aktiv' | 'alle' | Gewerkname
+    if (ziel === 'alle') return GEWERKE.slice();
+    if (ziel === 'aktiv') {
+      var g = aktivePakete(p).map(function (k) { return GEWERK_VON[k]; });
+      return g.length ? g.filter(function (x, i) { return g.indexOf(x) === i; }) : ['stahl'];
+    }
+    return [ziel];
+  }
+
+  // Effekte anwenden. Gibt den Text für das Logbuch zurück.
+  function wende(s, eff, ctx) {
+    var p = ctx.projekt != null ? projekt(s, ctx.projekt) : null;
+    var texte = [], geldVorher = s.geld;
+    if (eff.geld) { s.geld += eff.geld; s.bilanz.sonstiges += eff.geld; }
+    if (eff.geldProKopf) { var b = eff.geldProKopf * koepfeGesamt(s); s.geld += b; s.bilanz.sonstiges += b; }
+    if (eff.kontextGeld && ctx.kosten) { var k = eff.kontextGeld * ctx.kosten; s.geld += k; s.bilanz.sonstiges += k; }
+    if (eff.ruf) s.ruf = begrenzen(s.ruf + eff.ruf, 0, 100);
+    if (eff.muede) s.muede = begrenzen((s.muede || 0) + eff.muede, 0, 100);
+    if (eff.preisIndex) s.preisIndex = begrenzen(s.preisIndex + eff.preisIndex, D.materialpreis.min, D.materialpreis.max);
+    if (eff.lohnFaktor) s.lohnFaktor += eff.lohnFaktor;
+    if (eff.stoppAlle) s.projekte.forEach(function (x) { x.stopp = Math.max(x.stopp, eff.stoppAlle); });
+    if (eff.personal && ctx.gewerk) {
+      var pers = s.personal[ctx.gewerk];
+      pers.stamm = Math.max(0, pers.stamm + eff.personal);
+    }
+    if (p) {
+      var T = typVon(p);
+      if (eff.stopp) p.stopp = Math.max(p.stopp, eff.stopp);
+      if (eff.preisAnteil) p.preisAenderung += eff.preisAnteil;
+      if (eff.frist) p.frist += eff.frist;
+      if (eff.abnahmeOk) p.abnahmeOk = true;
+      if (eff.maengelWeg) p.maengel[eff.maengelWeg] = 0;
+      if (eff.mehrarbeit) Object.keys(eff.mehrarbeit).forEach(function (key) {
+        var pakete = key === 'aktiv' ? aktivePakete(p) : [key];
+        pakete.forEach(function (pk) {
+          var a = p.arbeit[pk];
+          a.soll = Math.max(a.ist, a.soll + T.arbeit[pk] * eff.mehrarbeit[key]);
+        });
+      });
+      if (eff.qualitaet) Object.keys(eff.qualitaet).forEach(function (z) {
+        gewerkeAus(p, z).forEach(function (g) { p.qual[g].bonus += eff.qualitaet[z]; });
+      });
+      if (eff.maengel) Object.keys(eff.maengel).forEach(function (z) {
+        gewerkeAus(p, z).forEach(function (g) { p.maengel[g] += eff.maengel[z]; });
+      });
+      if (eff.materialAufschlag) Object.keys(eff.materialAufschlag).forEach(function (m) {
+        if (p.material[m] && !p.material[m].da) p.material[m].kosten = Math.round(p.material[m].kosten * (1 + eff.materialAufschlag[m]));
+      });
+      if (eff.expressLieferung && ctx.material) {
+        var mat = p.material[ctx.material];
+        var extra = Math.round(mat.kosten * D.expressAnteil);
+        s.geld -= extra; s.bilanz.sonstiges -= extra;
+        mat.ankunft = s.woche + 1;
+      }
+      if (eff.improvisieren && ctx.material) {
+        var mi = p.material[ctx.material];
+        mi.kosten = Math.round(mi.kosten * D.improvisierenAnteil);
+        mi.ankunft = s.woche;
+        mi.verzug = 0;
+        materialAnnehmen(s, p, ctx.material);
+        p.qual[ctx.material].bonus -= 8;
+        p.maengel[ctx.material] += 2;
+      }
+      if (eff.wennMaengel) {
+        var summe = 0;
+        GEWERKE.forEach(function (g) { summe += p.maengel[g]; });
+        texte.push(wende(s, summe > 0 ? eff.wennMaengel.ja : eff.wennMaengel.nein, ctx));
+      }
+    }
+    if (eff.chance) {
+      var c = eff.chance;
+      var pr = c.p + (c.rufBonus ? (s.ruf - 30) * D.ruf.rufBonusChance : 0);
+      texte.push(wende(s, zufall(s) < pr ? c.ja : c.nein, ctx));
+    }
+    if (eff.spezial && !p && ['sanierung', 'staat', 'turku'].indexOf(eff.spezial) >= 0) texte.push(kriseSpezial(s, null, eff.spezial));
+    if (eff.spezial && p) {
+      texte.push(spezial(s, p, eff.spezial, ctx));
+      if (eff.spezial === 'emsJetzt' && ctx.signale) ctx.signale.push({ typ: 'probefahrtStart', projekt: p.id });
+      if (eff.spezial === 'emsSteuern' && ctx.signale) ctx.signale.push({ typ: 'emsFahrt', projekt: p.id });
+    }
+    if (eff.text) texte.unshift(eff.text);
+    if (p && projekt(s, p.id)) projektKosten(p, 'sonstiges', geldVorher - s.geld);
+    return texte.filter(Boolean).join(' ');
+  }
+
+  function entscheiden(s, index) {
+    var e = s.entscheidung;
+    if (!e || e.typ !== 'ereignis') return [];
+    var def = ereignisDef(e.id);
+    var opt = def.optionen[index];
+    if (!opt) return [];
+    var signale = [];
+    var ctx = Object.assign({ signale: signale }, e.ctx);
+    s.entscheidung = null;
+    var text = wende(s, opt.effekt || {}, ctx);
+    if (text) log(s, text, 'entscheidung');
+    zielePruefen(s, signale);
+    pleitePruefen(s);
+    naechsteEntscheidung(s);
+    return signale;
+  }
+
+  /* ---------- Probefahrt und Ablieferung --------------------------------- */
+
+  function probefahrtAuswerten(s, p, signale) {
+    var Q = D.qualitaet;
+    p.probefahrten += 1;
+    p.ergebnis = GEWERKE.map(function (g) {
+      var q = qualitaet(p, g);
+      var wert = q - p.maengel[g] * Q.mangelGewicht + zwischen(s, -Q.probefahrtStreuung, Q.probefahrtStreuung);
+      var ok = wert >= p.minQualitaet;
+      var texte = D.probefahrtTexte[g];
+      return { gewerk: g, qualitaet: Math.round(q), wert: Math.round(wert), ok: ok, text: waehle(s, ok ? texte.gut : texte.schlecht) };
+    });
+    var fehler = p.ergebnis.filter(function (b) { return !b.ok; }).length;
+    signale.push({ typ: 'probefahrtEnde', projekt: p.id, fehler: fehler });
+    if (fehler === 0) {
+      log(s, 'Probefahrt der „' + p.name + '" bestanden.', 'gut');
+      ereignisAusloesen(s, 'probefahrt_ok', { projekt: p.id });
+    } else {
+      log(s, 'Probefahrt der „' + p.name + '": ' + fehler + ' System(e) durchgefallen.', 'schlecht');
+      ereignisAusloesen(s, 'probefahrt_mangel', { projekt: p.id, anzahl: fehler });
+    }
+  }
+
+  function spezial(s, p, art, ctx) {
+    if (art.indexOf('ems') === 0) return emsSpezial(s, p, art);
+    if (['storno', 'halten'].indexOf(art) >= 0) return kriseSpezial(s, p, art);
+    var Q = D.qualitaet;
+    var durchgefallen = (p.ergebnis || []).filter(function (b) { return !b.ok; });
+    if (art === 'nachbessern') {
+      var T = typVon(p);
+      p.nachbessern = [];
+      durchgefallen.forEach(function (b) {
+        var paket = NACHBESSER_PAKET[b.gewerk];
+        p.arbeit[paket].soll += T.arbeit[paket] * Q.nachbesserungAnteil;
+        p.nachbessern.push(paket);
+        p.maengel[b.gewerk] = 0;
+        p.qual[b.gewerk].sum *= 0.5;     // neue, gezielte Arbeit zählt stärker
+        p.qual[b.gewerk].menge *= 0.5;
+        p.qual[b.gewerk].bonus += Q.nachbesserungBonus;
+      });
+      p.phase = 'nachbesserung';
+      ctx.signale.push({ typ: 'nachbesserung', projekt: p.id });
+      return 'Die „' + p.name + '" geht zurück an den Kai. Nachbessern ist auch eine Art Fortschritt.';
+    }
+    if (art === 'nachlass') {
+      p.nachlass = 0.04 * durchgefallen.length;
+      s.ruf = begrenzen(s.ruf - 2 * durchgefallen.length, 0, 100);
+      return abliefern(s, p, ctx.signale);
+    }
+    if (art === 'schweigen') {
+      s.ruf = begrenzen(s.ruf - durchgefallen.length, 0, 100);
+      durchgefallen.forEach(function () {
+        if (zufall(s) < Q.schweigenChance) {
+          s.gewaehrleistungen.push({ woche: s.woche + ganz(s, 4, 12), schiff: p.name, kunde: p.kunde,
+            kosten: Math.round(p.preis * Q.schweigenAnteil), ruf: -4 });
+        }
+      });
+      return abliefern(s, p, ctx.signale);
+    }
+    if (art === 'abliefern') return abliefern(s, p, ctx.signale);
+    return '';
+  }
+
+  function abliefern(s, p, signale) {
+    var T = typVon(p), R = D.ruf, Q = D.qualitaet;
+    var verspaetung = Math.max(0, s.woche - p.frist);
+    var strafe = Math.min(verspaetung * p.strafe, p.preis * T.maxStrafeAnteil);
+    var endpreis = p.preis * (1 + p.preisAenderung) * (1 - p.nachlass);
+    var zahlung = Math.round(endpreis - p.anzahlung - strafe);
+    s.geld += zahlung;
+    s.bilanz.einnahmen += zahlung;
+
+    var ruf = R.abgeliefert + (verspaetung === 0 ? R.puenktlich : Math.max(R.maxVerspaetung, verspaetung * R.proWocheVerspaetet));
+    var schnitt = 0;
+    GEWERKE.forEach(function (g) { schnitt += qualitaet(p, g) / GEWERKE.length; });
+    if (schnitt >= R.qualitaetGutAb) ruf += R.qualitaetGut;
+    s.ruf = begrenzen(s.ruf + ruf, 0, 100);
+
+    // Verdeckte Mängel, die keiner gefunden hat, kommen manchmal wieder
+    GEWERKE.forEach(function (g) {
+      for (var i = 0; i < p.maengel[g]; i++) {
+        if (zufall(s) < Q.gewaehrleistungChance) {
+          s.gewaehrleistungen.push({ woche: s.woche + ganz(s, 6, 20), schiff: p.name, kunde: p.kunde,
+            kosten: Math.round(p.preis * Q.gewaehrleistungAnteil), ruf: -2 });
+        }
+      }
+    });
+
+    s.stats.abgeliefert += 1;
+    if (verspaetung === 0) s.stats.puenktlich = (s.stats.puenktlich || 0) + 1;
+    s.stats.besteQualitaet = Math.max(s.stats.besteQualitaet || 0, schnitt);
+    s.stats.typen = s.stats.typen || {};
+    s.stats.typen[p.typ] = (s.stats.typen[p.typ] || 0) + 1;
+    s.stats.umsatz += endpreis - strafe;
+    s.stats.verspaetungWochen += verspaetung;
+    if (p.kai != null) s.kais[p.kai].projekt = null;
+    if (p.dock != null) s.docks[p.dock].projekt = null;
+    s.projekte = s.projekte.filter(function (x) { return x.id !== p.id; });
+    var k = p.kosten || { lohn: 0, material: 0, sonstiges: 0 };
+    var qualitaeten = {};
+    GEWERKE.forEach(function (g) { qualitaeten[g] = p.qual[g].menge ? Math.round(qualitaet(p, g)) : null; });
+    s.bericht = {
+      name: p.name, typ: p.typ, kunde: p.kunde, preis: p.preis, endpreis: Math.round(endpreis), strafe: Math.round(strafe),
+      einnahmen: Math.round(endpreis - strafe), kosten: { lohn: Math.round(k.lohn), material: Math.round(k.material), sonstiges: Math.round(k.sonstiges) },
+      bauzeit: s.woche - p.start, fristWochen: p.frist - p.start, verspaetung: verspaetung, ruf: ruf,
+      qualitaet: qualitaeten, minQualitaet: p.minQualitaet
+    };
+    if (signale) signale.push({ typ: 'ablieferung', projekt: p.id, typSchiff: p.typ, name: p.name, zahlung: zahlung });
+
+    if (p.typ === D.zielSchiff && s.krise && s.krise.staat && !s.krise.zurueckgekauft) {
+      s.zielErreicht = true;
+      log(s, 'Das Kreuzfahrtschiff ist abgeliefert! Aber noch gehören dem Staat ' + D.krise.staat.anteil + ' %. Kauf die Anteile zurück, dann ist der Sieg deiner.', 'gut');
+    } else if (p.typ === D.zielSchiff) {
+      s.status = 'gewonnen';
+      log(s, 'Das Kreuzfahrtschiff ist abgeliefert. Die Werft ist eine Legende. Zumindest im Hafenbüro.', 'gut');
+    }
+    var text = '„' + p.name + '" abgeliefert. Schlusszahlung ' + euro(zahlung);
+    if (verspaetung > 0) text += ' (nach ' + verspaetung + ' Wochen Verspätung, Strafe ' + euro(strafe) + ')';
+    text += '. Ruf ' + (ruf >= 0 ? '+' : '') + ruf + '.';
+    return text;
+  }
+
+  /* ---------- Der Wochentakt -------------------------------------------- */
+
+  function wetterWuerfeln(s) {
+    var W = D.wetter;
+    if (zufall(s) < W.bleibChance) return;
+    var kw = kalender(s.woche).kw;
+    var winter = kw >= W.winterWochen[0] || kw <= W.winterWochen[1];
+    var tabelle = winter ? W.winter : W.sommer;
+    s.wetter = gewichtet(s, Object.keys(tabelle).map(function (k) { return { wert: k, gewicht: tabelle[k] }; }));
+  }
+
+  function materialAnnehmen(s, p, m) {
+    var mat = p.material[m];
+    mat.da = true;
+    var index = mat.festIndex != null ? mat.festIndex : s.preisIndex;
+    mat.bezahlt = Math.round(mat.kosten * index);
+    s.geld -= mat.bezahlt;
+    s.bilanz.material -= mat.bezahlt;
+    projektKosten(p, 'material', mat.bezahlt);
+    if (zufall(s) < lieferant(mat.lieferant).mangelChance) p.maengel[m] += 1;   // merkt keiner. Noch nicht.
+    log(s, D.material[m].name + ' für die „' + p.name + '" geliefert (' + euro(mat.bezahlt) +
+      (mat.festIndex != null ? ', Festpreis' : ', Tagespreis') + ').');
+  }
+
+  function lieferungen(s) {
+    s.projekte.forEach(function (p) {
+      Object.keys(p.material).forEach(function (m) {
+        var mat = p.material[m];
+        if (mat.da || s.woche < mat.ankunft) return;
+        if (mat.verzug > 0 && !mat.gemeldet) {
+          mat.gemeldet = true;
+          mat.ankunft += mat.verzug;
+          ereignisAusloesen(s, 'lieferverzug', { projekt: p.id, material: m, wochen: mat.verzug });
+          return;
+        }
+        materialAnnehmen(s, p, m);
+      });
+    });
+  }
+
+  function kannArbeiten(p, paket) {
+    if (fertig(p, paket)) return false;
+    var m = MATERIAL_VON[paket];
+    if (!p.material[m] || !p.material[m].da) return false;
+    if (paket === 'technik' && p.phase === 'ausruestung' && p.arbeit.elektro.ist < p.arbeit.elektro.soll * 0.5) return false;
+    if (p.modulFehlt && p.modulFehlt[paket]) return false;   // Modul der Partnerwerft noch unterwegs
+    return true;
+  }
+
+  // Verteilt die Leute auf die Projekte (ältestes zuerst) und lässt sie arbeiten.
+  function arbeitsWoche(s) {
+    var Q = D.qualitaet, P = D.personal;
+    var frei = {}, druck = {};
+    s.einsatz = {};
+    var E = D.erschoepfung, muede = s.muede || 0, kf = krankFaktor(s);
+    GEWERKE.forEach(function (g) { frei[g] = Math.floor(koepfe(s, g) * kf); druck[g] = 0; s.einsatz[g] = 0; });
+    var sorgfalt = 0;
+
+    s.projekte.forEach(function (p) {
+      p.wartetAuf = [];
+      p.einsatz = {};
+      if (p.stopp > 0) { p.stopp -= 1; p.gestoppt = true; return; }
+      p.gestoppt = false;
+      var T = typVon(p), tempo = D.tempo[p.tempo];
+      if (p.tempo === 'sorgfaeltig' && aktivePakete(p).length) sorgfalt += 1;
+      aktivePakete(p).forEach(function (paket) {
+        if (!kannArbeiten(p, paket)) {
+          if (!fertig(p, paket)) p.wartetAuf.push(paket);
+          return;
+        }
+        var g = GEWERK_VON[paket];
+        var n = Math.min(T.maxPersonal[paket], frei[g]);
+        if (n <= 0) { p.wartetAuf.push(paket); return; }
+        frei[g] -= n;
+        s.einsatz[g] += n;
+        p.einsatz[g] = (p.einsatz[g] || 0) + n;
+        if (p.tempo === 'druck') druck[g] += n;
+
+        var pers = s.personal[g];
+        var leihAnteil = pers.leih / (pers.stamm + pers.leih);
+        var proKopf = (1 - leihAnteil) * P.stamm.leistung + leihAnteil * P.leih.leistung;
+        // Papenburg baut in überdachten Hallen: Das Wetter bremst hier nicht.
+        var leistung = n * proKopf * tempo.leistung * (1 - muede * E.leistung);
+        var a = p.arbeit[paket];
+        a.ist = Math.min(a.soll, a.ist + leistung);
+
+        var mat = p.material[MATERIAL_VON[paket]];
+        var probe = Q.basis + leihAnteil * P.leih.qualitaet + tempo.qualitaet +
+          lieferant(mat.lieferant).qualitaet - muede * E.qualitaet + zwischen(s, -Q.streuung, Q.streuung);
+        probe = begrenzen(probe, 0, 100);
+        p.qual[g].sum += probe * leistung;
+        p.qual[g].menge += leistung;
+        if (zufall(s) < Q.mangelBasis + Math.max(0, 70 - probe) * Q.mangelSteigung) p.maengel[g] += 1;
+      });
+    });
+    // Erschöpfung: steigt mit dem Anteil der Leute unter Druck, sinkt sonst langsam
+    var eingesetzt = 0, unterDruck = 0;
+    GEWERKE.forEach(function (g) { eingesetzt += s.einsatz[g]; unterDruck += druck[g]; });
+    var vorher = muede;
+    if (unterDruck > 0) muede += E.plusDruck * stufe(s).erschoepfung * unterDruck / eingesetzt;
+    else muede -= E.erholung + E.erholungSorgfalt * sorgfalt;
+    s.muede = begrenzen(muede, 0, 100);
+    if (vorher < E.krankAb && s.muede >= E.krankAb) log(s, 'Die Leute sind erschöpft. Erste Krankmeldungen: ein Viertel der Belegschaft fehlt, bis wieder normal gearbeitet wird.', 'schlecht');
+    if (vorher >= E.krankAb && s.muede < E.krankAb) log(s, 'Die Belegschaft hat sich erholt. Alle wieder an Bord.', 'gut');
+    return druck;
+  }
+
+  function kostenWoche(s, druck) {
+    var P = D.personal, lohn = 0;
+    GEWERKE.forEach(function (g) {
+      var pers = s.personal[g];
+      var summe = pers.stamm * P.stamm.lohn + pers.leih * P.leih.lohn;
+      var n = pers.stamm + pers.leih;
+      var zuschlag = n > 0 ? druck[g] * (summe / n) * (D.tempo.druck.lohn - 1) : 0;   // Überstundenzuschlag
+      lohn += summe + zuschlag;
+      s.projekte.forEach(function (p) {
+        var e = p.einsatz && p.einsatz[g];
+        if (e && n > 0) projektKosten(p, 'lohn', Math.round((summe * e / n + (p.tempo === 'druck' ? zuschlag * e / Math.max(1, druck[g]) : 0)) * s.lohnFaktor * stufe(s).lohn));
+      });
+    });
+    lohn = Math.round(lohn * s.lohnFaktor * stufe(s).lohn);
+    var fix = D.finanzen.fixkostenProWoche;
+    var zinsen = Math.round(s.kredit * D.finanzen.kreditZinsProWoche) +
+      (s.geld < 0 ? Math.round(-s.geld * D.finanzen.dispoZinsProWoche) : 0);
+    s.geld -= lohn + fix + zinsen;
+    s.bilanz.lohn -= lohn;
+    s.bilanz.fix -= fix;
+    s.bilanz.zinsen -= zinsen;
+  }
+
+  function phasenPruefen(s, signale) {
+    s.projekte.slice().forEach(function (p) {
+      var T = typVon(p);
+      var i = ablaufIndex(p.phase);
+      var phase = D.ablauf[i];
+      // Vorfertigung: Phase ist fertig, wenn ihr Hauptpaket (das erste) fertig ist
+      if (phase && phase.id !== 'dock' && fertig(p, phase.pakete[0])) {
+        phase.pakete.slice(1).forEach(function (k) {
+          if (fertig(p, k)) return;
+          var rest = p.arbeit[k].soll - p.arbeit[k].ist;
+          p.arbeit[k].soll = p.arbeit[k].ist;
+          if (k === 'leitungen') {
+            var nachholen = Math.round(rest * D.leitungenNachholFaktor);
+            p.arbeit.elektro.soll += nachholen;
+            log(s, 'Leitungen der „' + p.name + '" nicht fertig: ' + nachholen + ' MW Elektro müssen später im geschlossenen Rumpf nachgeholt werden.', 'schlecht');
+          }
+        });
+        var naechste = D.ablauf[i + 1];
+        if (naechste.id === 'dock' && p.dock == null) {
+          var d = freiesDock(s, p.typ);
+          if (d < 0) {
+            if (!p.wartetAufDock) log(s, 'Die Blöcke der „' + p.name + '" sind fertig, aber das Dock ist noch belegt. Sie warten im Blocklager.');
+            p.wartetAufDock = true;
+            return;
+          }
+          p.wartetAufDock = false;
+          p.dock = d;
+          s.docks[d].projekt = p.id;
+        }
+        p.phase = naechste.id;
+        signale.push({ typ: 'phaseFertig', projekt: p.id, phase: phase.id });
+        log(s, phase.name + ' der „' + p.name + '" fertig. Weiter mit: ' + D.phasen[naechste.id] + '.');
+      } else if (p.phase === 'dock' && fertig(p, 'dock')) {
+        if (!p.abnahmeOk) {
+          var A = D.abnahme;
+          p.abnahmeVersuche += 1;
+          var chance = p.maengel.stahl * A.chanceProMangel + (qualitaet(p, 'stahl') < p.minQualitaet ? A.chanceUnterMinimum : 0);
+          chance = Math.min(A.maxChance, chance) / p.abnahmeVersuche;
+          if (zufall(s) < chance) {
+            if (!(s.entscheidung && s.entscheidung.id === 'abnahme')) ereignisAusloesen(s, 'abnahme', { projekt: p.id });
+            return;
+          }
+          p.abnahmeOk = true;
+          log(s, 'Klassenabnahme der „' + p.name + '" bestanden. Der Gutachter hat sogar genickt.', 'gut');
+        }
+        var kai = freierKai(s);
+        if (kai < 0) { p.wartetAufKai = true; return; }
+        p.wartetAufKai = false;
+        var ausDock = p.dock;
+        s.docks[p.dock].projekt = null;
+        p.dock = null;
+        p.kai = kai;
+        s.kais[kai].projekt = p.id;
+        p.phase = 'ausruestung';
+        signale.push({ typ: 'stapellauf', projekt: p.id, dock: ausDock });
+        log(s, 'Ausdocken der „' + p.name + '"! Das Dock wird geflutet, das Schiff schwimmt auf und verlässt die Halle Richtung Ausrüstungspier.', 'gut');
+      } else if (p.phase === 'ausruestung' && AUSRUESTUNG.every(function (k) { return fertig(p, k); })) {
+        p.phase = 'ueberfuehrung';
+        p.emsAb = s.woche;
+        log(s, 'Die „' + p.name + '" ist fertig ausgerüstet. Jetzt die Emsüberführung planen.');
+      } else if (p.phase === 'ueberfuehrung' && p.emsAb != null && s.woche >= p.emsAb) {
+        p.emsAb = null;
+        ereignisAusloesen(s, 'ems', { projekt: p.id });
+      } else if (p.phase === 'nachbesserung' && p.nachbessern.every(function (k) { return fertig(p, k); })) {
+        p.phase = 'probefahrt';
+        p.probefahrtRest = 1;
+        signale.push({ typ: 'probefahrtStart', projekt: p.id });
+        log(s, 'Nachbesserung der „' + p.name + '" erledigt. Zweiter Versuch auf See.');
+      } else if (p.phase === 'probefahrt') {
+        p.probefahrtRest -= 1;
+        if (p.probefahrtRest <= 0) probefahrtAuswerten(s, p, signale);
+      }
+    });
+  }
+
+  function bedingungErfuellt(s, wann) {
+    // Gibt {projekt, gewerk} zurück, wenn das Ereignis passt, sonst null.
+    wann = wann || {};
+    if (wann.minWoche && s.woche < wann.minWoche) return null;
+    if (wann.wetter && wann.wetter.indexOf(s.wetter) < 0) return null;
+    var ergebnis = {};
+    if (wann.minStamm) {
+      var best = null;
+      GEWERKE.forEach(function (g) { if (s.personal[g].stamm >= wann.minStamm && (!best || s.personal[g].stamm > s.personal[best].stamm)) best = g; });
+      if (!best) return null;
+      ergebnis.gewerk = best;
+    }
+    if (wann.phase || wann.materialOffen) {
+      var passend = s.projekte.filter(function (p) {
+        if (p.stopp > 0) return false;
+        if (wann.phase && wann.phase.indexOf(p.phase) < 0) return false;
+        if (wann.materialOffen && !(p.material[wann.materialOffen] && !p.material[wann.materialOffen].da)) return false;
+        if (wann.minFortschritt) {
+          var soll = 0, ist = 0;
+          AUSRUESTUNG.forEach(function (k) { soll += p.arbeit[k].soll; ist += p.arbeit[k].ist; });
+          if (ist / soll < wann.minFortschritt) return false;
+        }
+        if (wann.wankelmut && zufall(s) > p.wankelmut) return false;
+        return true;
+      });
+      if (!passend.length) return null;
+      ergebnis.projekt = waehle(s, passend).id;
+    }
+    return ergebnis;
+  }
+
+  function zufallsEreignis(s) {
+    if (s.ereignisPause > 0) { s.ereignisPause -= 1; return; }
+    if (zufall(s) > D.ereignisse.chanceProWoche * stufe(s).ereignis) return;
+    var kandidaten = [];
+    D.ereignisListe.forEach(function (def) {
+      if (!def.zufall) return;
+      var ctx = bedingungErfuellt(s, def.wann);
+      if (ctx) kandidaten.push({ wert: { def: def, ctx: ctx }, gewicht: def.gewicht || 1 });
+    });
+    if (!kandidaten.length) return;
+    var wahl = gewichtet(s, kandidaten);
+    ereignisAusloesen(s, wahl.def.id, wahl.ctx);
+    s.ereignisPause = D.ereignisse.pause;
+  }
+
+  function gewaehrleistungenPruefen(s) {
+    s.gewaehrleistungen = s.gewaehrleistungen.filter(function (g) {
+      if (s.woche < g.woche) return true;
+      ereignisAusloesen(s, 'gewaehrleistung', { schiff: g.schiff, kunde: g.kunde, kosten: g.kosten });
+      s.ruf = begrenzen(s.ruf + g.ruf, 0, 100);
+      return false;
+    });
+  }
+
+  function pleitePruefen(s) {
+    if (s.status !== 'laeuft' || s.geld >= -dispoRahmen(s)) return;
+    // Notkredit: Die Bank gleicht das Konto aus, solange die Kreditlinie reicht. Kostet Ruf.
+    var noetig = Math.ceil(-s.geld / D.finanzen.kreditSchritt) * D.finanzen.kreditSchritt;
+    var frei = kreditLinie(s) - s.kredit;
+    if (frei > 0) {
+      var betrag = Math.min(noetig, frei);
+      s.kredit += betrag;
+      s.geld += betrag;
+      s.ruf = begrenzen(s.ruf - 1, 0, 100);
+      log(s, 'Notkredit: Die Bank hat ' + euro(betrag) + ' nachgeschossen, weil das Konto überzogen war. Begeistert war sie nicht (Ruf −1).', 'schlecht');
+    }
+    if (s.geld < -dispoRahmen(s)) {
+      s.status = 'pleite';
+      log(s, 'Die Bank hat angerufen. Sie wollte nicht plaudern. Die Werft ist zahlungsunfähig.', 'schlecht');
+    }
+  }
+
+  // Materialpreise schwanken; die Bank kürzt den Kredit, wenn die Sicherheiten fehlen.
+  function marktWoche(s) {
+    var M = D.materialpreis;
+    s.preisIndex += zwischen(s, -M.schwankung, M.schwankung) + (1 - s.preisIndex) * M.rueckzug;
+    s.preisIndex = begrenzen(s.preisIndex, M.min, M.max);
+    var zuviel = s.kredit - kreditLinie(s);
+    if (zuviel > 0) {
+      var tilgung = Math.min(zuviel, Math.max(0, s.geld));
+      if (tilgung > 0) {
+        s.kredit -= tilgung;
+        s.geld -= tilgung;
+        log(s, 'Die Bank verlangt eine Tilgung von ' + euro(tilgung) + ', weil die Sicherheiten gesunken sind.', 'schlecht');
+      }
+    }
+  }
+
+  // Eine Woche Spielzeit. Gibt Signale für die Anzeige zurück (z. B. Stapellauf).
+  function tick(s) {
+    if (s.status !== 'laeuft' || s.entscheidung) return [];
+    var signale = [];
+    s.woche += 1;
+    s.bilanz = { lohn: 0, fix: 0, zinsen: 0, material: 0, einnahmen: 0, sonstiges: 0 };
+    wetterWuerfeln(s);
+    marktWoche(s);
+    lieferungen(s);
+    s.projekte.forEach(function (p) {   // Module der Partnerwerften
+      p.modulFehlt = {};
+      Object.keys(p.partner || {}).forEach(function (id) {
+        var P = D.partner[id], x = p.partner[id];
+        if (s.woche < x.ankunft) p.modulFehlt[P.paket] = true;
+        else if (!x.da) { x.da = true; log(s, 'Lieferung aus ' + P.name + ' ist in Papenburg: ' + P.modul + ' für die „' + p.name + '“.', 'gut'); }
+      });
+    });
+    var druck = arbeitsWoche(s);
+    kostenWoche(s, druck);
+    emsJahr(s);
+    kriseWoche(s);
+    ausbauWoche(s, signale);
+    standorteWoche(s, signale);
+    phasenPruefen(s, signale);
+    angeboteAuffuellen(s, false);
+    gewaehrleistungenPruefen(s);
+    if (!s.entscheidung) zufallsEreignis(s);
+    if (zufall(s) < D.ereignisse.flavorChance) log(s, waehle(s, D.logTexte.flavor), 'flavor');
+    if (!s.entscheidung) stoerfallWoche(s, signale);
+    zielePruefen(s, signale);
+    pleitePruefen(s);
+    return signale;
+  }
+
+  /* ---------- Störfälle zum Anklicken ------------------------------------ */
+  function stoerfallDef(id) { return D.stoerfall.liste.filter(function (d) { return d.id === id; })[0]; }
+  function stoerfallWoche(s, signale) {
+    if (s.stoerfall || s.stoerfaelleAus) return;
+    if (zufall(s) > D.stoerfall.chance * stufe(s).ereignis) return;
+    var kandidaten = [];
+    D.stoerfall.liste.forEach(function (d) {
+      var passend = s.projekte.filter(function (p) { return !d.phasen || d.phasen.indexOf(p.phase) >= 0; });
+      if (!passend.length) return;
+      var p = waehle(s, passend);
+      if (d.ort === 'dock' && p.dock == null) return;
+      kandidaten.push({ id: d.id, projekt: d.phasen ? p.id : null, ort: d.ort === 'dock' ? 'halle:' + p.dock : d.ort });
+    });
+    if (!kandidaten.length) return;
+    s.stoerfall = waehle(s, kandidaten);
+    signale.push({ typ: 'stoerfallNeu' });
+  }
+  // behoben = rechtzeitig angeklickt
+  function stoerfallLoesen(s, behoben) {
+    var sf = s.stoerfall, d = sf && stoerfallDef(sf.id);
+    s.stoerfall = null;
+    if (!d) return [];
+    var text;
+    if (behoben) {
+      s.stats.stoerfaelleBehoben = (s.stats.stoerfaelleBehoben || 0) + 1;
+      text = d.behoben;
+    } else {
+      text = wende(s, d.verpasst, { projekt: sf.projekt != null && projekt(s, sf.projekt) ? sf.projekt : null });
+    }
+    log(s, text, behoben ? 'gut' : 'schlecht');
+    var signale = [{ typ: 'stoerfall', behoben: behoben, text: text }];
+    zielePruefen(s, signale);
+    pleitePruefen(s);
+    return signale;
+  }
+  // Für die Anzeige: { titel, ort } des offenen Störfalls
+  function stoerfallAnzeige(s) {
+    var d = s.stoerfall && stoerfallDef(s.stoerfall.id);
+    return d ? { titel: d.titel, ort: s.stoerfall.ort } : null;
+  }
+
+  /* ---------- Werftziele ------------------------------------------------- */
+  function zielIst(s, b) {
+    var st = s.stats;
+    if (b.art === 'ruf') return s.ruf;
+    if (b.art === 'gleichzeitig') return s.projekte.length;
+    if (b.art === 'ausbau') return s.ausbau && s.ausbau[b.id] && s.ausbau[b.id].done ? 1 : 0;
+    if (b.art === 'typ') return (st.typen || {})[b.id] || 0;
+    return st[b.art] || 0;
+  }
+  function belohnungText(b) {
+    return [b.geld ? '+' + euro(b.geld) : '', b.ruf ? 'Ruf +' + b.ruf : ''].filter(Boolean).join(', ');
+  }
+  function zielePruefen(s, signale) {
+    s.zieleFertig = s.zieleFertig || [];
+    D.ziele.forEach(function (z) {
+      if (s.zieleFertig.indexOf(z.id) >= 0 || zielIst(s, z.bedingung) < (z.bedingung.soll || 1)) return;
+      s.zieleFertig.push(z.id);
+      var b = z.belohnung;
+      if (b.geld) { s.geld += b.geld; s.bilanz.sonstiges += b.geld; }
+      if (b.ruf) s.ruf = begrenzen(s.ruf + b.ruf, 0, 100);
+      log(s, 'Werftziel erreicht: ' + z.text + ' (' + belohnungText(b) + ').', 'gut');
+      if (signale) signale.push({ typ: 'ziel', text: z.text, belohnung: belohnungText(b) });
+    });
+  }
+  // Für die Anzeige: die nächsten offenen Ziele mit Stand
+  function zieleAnzeige(s) {
+    var fertig = s.zieleFertig || [];
+    return D.ziele.filter(function (z) { return fertig.indexOf(z.id) < 0; }).slice(0, D.zieleSichtbar).map(function (z) {
+      var soll = z.bedingung.soll || 1;
+      return { text: z.text, ist: Math.min(soll, Math.round(zielIst(s, z.bedingung))), soll: soll, belohnung: belohnungText(z.belohnung) };
+    });
+  }
+
+  /* ---------- Auskünfte für die Anzeige ---------------------------------- */
+
+  // Wie viele Leute je Gewerk könnten gerade sinnvoll arbeiten?
+  function bedarf(s) {
+    var b = {};
+    GEWERKE.forEach(function (g) { b[g] = 0; });
+    s.projekte.forEach(function (p) {
+      var T = typVon(p);
+      aktivePakete(p).forEach(function (paket) {
+        if (kannArbeiten(p, paket)) b[GEWERK_VON[paket]] += T.maxPersonal[paket];
+      });
+    });
+    return b;
+  }
+
+  function lohnProWoche(s) {
+    var P = D.personal, summe = 0;
+    GEWERKE.forEach(function (g) { summe += s.personal[g].stamm * P.stamm.lohn + s.personal[g].leih * P.leih.lohn; });
+    return Math.round(summe * s.lohnFaktor * stufe(s).lohn);
+  }
+
+  WT.Logic = {
+    GEWERKE: GEWERKE, AUSRUESTUNG: AUSRUESTUNG, GEWERK_VON: GEWERK_VON,
+    neuesSpiel: neuesSpiel, tick: tick,
+    annehmen: annehmen, lieferantenWaehlen: lieferantenWaehlen,
+    personalAendern: personalAendern, tempoSetzen: tempoSetzen, entscheiden: entscheiden,
+    entscheidungAnzeige: entscheidungAnzeige, qualitaet: qualitaet, kalender: kalender,
+    dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
+    ausbauen: ausbauen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
+    freiesDock: freiesDock, stufe: stufe, leihFrei: leihFrei, krankFaktor: krankFaktor, maxProGewerk: maxProGewerk, kannAnnehmen: kannAnnehmen, aktivePakete: aktivePakete, ablaufIndex: ablaufIndex,
+    kannArbeiten: kannArbeiten, bedarf: bedarf, lohnProWoche: lohnProWoche,
+    lieferant: lieferant, projekt: projekt, euro: euro, fertig: fertig
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

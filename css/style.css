@@ -1,0 +1,377 @@
+/* Werft-Tycoon – Aussehen. Industrie-Look: Stahlblau, Warngelb, Rost. */
+:root {
+  --grund: #121a22;
+  --flaeche: #1a2530;
+  --flaeche2: #223140;
+  --linie: #2f4153;
+  --text: #e6ebef;
+  --leise: #93a4b3;
+  --gelb: #f2b927;
+  --rost: #c4572e;
+  --gut: #5fcf7a;
+  --schlecht: #ff6b5b;
+  --info: #6cb6ff;
+  --zahl: "Cascadia Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--grund);
+  color: var(--text);
+  font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+}
+button {
+  font: inherit; color: var(--text); background: var(--flaeche2);
+  border: 1px solid var(--linie); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--gelb); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.aktiv { background: var(--gelb); color: #1a1a1a; border-color: var(--gelb); font-weight: 700; }
+button.leise { background: transparent; }
+
+/* Kopfzeile */
+#kopf {
+  display: flex; align-items: center; gap: 18px; padding: 8px 14px;
+  background: linear-gradient(#1d2a36, #16202a); border-bottom: 3px solid var(--gelb);
+  background-image: repeating-linear-gradient(135deg, transparent 0 14px, rgba(242,185,39,0.04) 14px 28px);
+}
+.logo { font-weight: 800; font-size: 18px; white-space: nowrap; }
+.logo small { display: block; font-weight: 500; font-size: 11px; color: var(--leise); }
+.werte { display: flex; gap: 10px; flex: 1; flex-wrap: wrap; }
+.wert { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 8px; padding: 3px 10px; min-width: 130px; }
+.wert .label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--leise); }
+.wert b { font-family: var(--zahl); font-size: 15px; }
+.wert small { color: var(--leise); margin-left: 6px; font-family: var(--zahl); }
+.minus { color: var(--schlecht); }
+.plus { color: var(--gut); }
+.rufbalken { height: 4px; background: var(--linie); border-radius: 2px; margin-top: 2px; }
+.rufbalken i { display: block; height: 100%; background: var(--gelb); border-radius: 2px; }
+.steuerung { display: flex; gap: 4px; }
+.steuerung button { min-width: 38px; }
+
+/* Bühne mit der Werft */
+main { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+#buehne { position: relative; background: #0a0f14; }
+/* Volle Breite; die Szene wird auf breiten Bildschirmen seitlich erweitert statt schwarzer Ränder */
+#werft { display: block; width: 100%; height: min(46vh, calc(100vw * 520 / 1280)); position: relative; z-index: 1; }
+#werft3d { position: absolute; display: block; }   /* 3D-Bild liegt unter der 2D-Fläche mit Funken und Texten */
+#pause-hinweis {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); max-width: 92%;
+  background: rgba(10,15,20,0.85); color: var(--gelb); border-radius: 8px; padding: 4px 12px;
+  display: none; align-items: center; gap: 10px;
+}
+#pause-hinweis.an { display: flex; }
+#pause-hinweis b { font-weight: 800; letter-spacing: .2em; }
+#pause-hinweis { flex-wrap: wrap; justify-content: center; row-gap: 2px; }
+#pause-hinweis span { order: 3; flex-basis: 100%; text-align: center; color: var(--text); font-size: 13px; }
+@media (max-width: 700px) { #pause-hinweis { top: 4px; padding: 2px 8px; } #pause-hinweis span { font-size: 11px; } }
+#pause-hinweis span:empty, #pause-hinweis.entscheidung button { display: none; }
+#pause-hinweis button { padding: 2px 10px; }
+
+/* Leiste, wenn ein Entscheidungsfenster eingeklappt ist */
+#leiste {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 9; max-width: 94vw;
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px;
+  background: var(--flaeche2); border: 2px solid var(--gelb); box-shadow: 0 6px 24px rgba(0,0,0,0.5);
+}
+#leiste.versteckt { display: none; }
+#leiste span { font-size: 13px; }
+.einklappen { margin-top: 12px; width: 100%; background: transparent; color: var(--leise); }
+
+/* Einstellungen */
+.einst { display: grid; gap: 6px; margin: 8px 0 14px; }
+.einst label { display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: var(--flaeche2); border-radius: 6px; cursor: pointer; }
+.einst input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--gelb); }
+.einst input[type=range] { flex: 1; accent-color: var(--gelb); }
+#modal h3 { margin: 14px 0 4px; font-size: 13px; color: var(--gelb); text-transform: uppercase; letter-spacing: .06em; }
+
+/* Personal: Lage in Worten */
+.lage { font-size: 12px; }
+.lage.leerlauf { color: var(--gelb); }
+.lage.mangel { color: var(--schlecht); }
+.lage.passt { color: var(--gut); }
+.lage small { display: block; color: var(--leise); font-size: 11px; }
+
+/* Panels */
+#panels { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 10px; padding: 10px; min-height: 0; }
+/* Breitbild: Aufträge bekommen den meisten Platz, das Logbuch wird schmaler */
+@media (min-width: 1600px) { #panels { grid-template-columns: 1.7fr 1.25fr 0.8fr; } }
+.panel { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; padding: 8px 12px; overflow-y: auto; min-height: 0; }
+.panel h2 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--gelb); }
+.panel h3 { margin: 12px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--leise); }
+.leer { color: var(--leise); font-style: italic; }
+
+/* Projektkarte */
+.projekt { border: 1px solid var(--linie); border-radius: 8px; padding: 8px; margin-bottom: 8px; background: var(--flaeche2); }
+.projekt .titel { display: flex; justify-content: space-between; gap: 8px; }
+.projekt .titel b { font-size: 15px; }
+.klein { font-size: 12px; color: var(--leise); }
+.pipeline { display: flex; gap: 3px; margin: 6px 0; }
+.pipeline span { flex: 1; text-align: center; font-size: 11px; padding: 2px 0; border-radius: 4px; background: #182330; color: var(--leise); }
+.pipeline span.fertig { background: #24452f; color: #bfe8c9; }
+.pipeline span.jetzt { background: var(--gelb); color: #1a1a1a; font-weight: 700; }
+.spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.spalten h3 { margin: 4px 0; }
+.zeilen { display: grid; grid-template-columns: 78px minmax(40px, 1fr) auto; gap: 3px 6px; align-items: center; font-size: 12px; }
+.balken { height: 9px; background: #121b24; border-radius: 5px; position: relative; overflow: hidden; }
+.balken i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--info); border-radius: 5px; }
+.balken.q i { background: var(--gut); }
+.balken.q.schwach i { background: var(--schlecht); }
+.balken .marke { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fff; opacity: .8; }
+.status { font-size: 11px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status.warn { color: var(--gelb); }
+.status.ok { color: var(--gut); }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.chip { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: #182330; border: 1px solid var(--linie); }
+.chip.da { border-color: #2f6a43; color: #bfe8c9; }
+.chip.spaet { border-color: var(--rost); color: #ffb79c; }
+.tempo { display: flex; gap: 4px; margin-top: 8px; align-items: center; }
+.tempo .klein { margin-right: 4px; }
+.frist-spaet { color: var(--schlecht); font-weight: 700; }
+
+/* Angebote */
+.angebot { border: 1px dashed var(--linie); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+.angebot .daten { font-size: 12px; color: var(--leise); }
+.angebot .daten b { color: var(--text); font-family: var(--zahl); }
+
+/* Personal */
+table.personal { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.personal th { text-align: left; font-size: 11px; color: var(--leise); font-weight: 600; padding: 2px 4px; }
+table.personal td { padding: 4px; border-top: 1px solid var(--linie); }
+.zaehler { display: inline-flex; align-items: center; gap: 4px; }
+.zaehler button { padding: 0 7px; line-height: 20px; }
+.zaehler b { font-family: var(--zahl); min-width: 20px; text-align: center; }
+.einsatz { font-family: var(--zahl); font-size: 12px; }
+.einsatz.leerlauf { color: var(--gelb); }
+.einsatz.mangel { color: var(--schlecht); }
+.kosten { margin-top: 8px; font-size: 12px; color: var(--leise); display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; }
+.kosten b { font-family: var(--zahl); color: var(--text); text-align: right; }
+.hinweis { margin-top: 8px; font-size: 11.5px; color: var(--leise); border-left: 3px solid var(--linie); padding-left: 8px; }
+
+/* Logbuch */
+#log { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+#log li { padding: 3px 0; border-bottom: 1px solid rgba(47,65,83,0.5); }
+#log li .kw { color: var(--leise); font-family: var(--zahl); font-size: 11px; margin-right: 6px; }
+#log li.gut { color: #bfe8c9; }
+#log li.schlecht { color: #ffb0a6; }
+#log li.neu { color: #bcdcff; }
+#log li.entscheidung { color: #ffe3a0; }
+#log li.flavor { color: var(--leise); font-style: italic; }
+
+/* Störfall-Hinweis unten im Werftbild */
+#stoerfall { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); max-width: 94%; z-index: 3;
+  display: flex; align-items: center; gap: 10px; padding: 6px 10px 10px; border-radius: 8px;
+  background: rgba(60,14,8,0.9); border: 1px solid #ff6a4a; color: #ffd9cf; animation: stoerBlink 1s ease-in-out infinite alternate; }
+#stoerfall.versteckt { display: none; }
+#stoerfall b { font-size: 13px; }
+#stoerfall button { white-space: nowrap; }
+#stoerfall .uhr { position: absolute; left: 8px; right: 8px; bottom: 4px; height: 3px; background: rgba(255,255,255,0.15); border-radius: 2px; }
+#stoerfall .uhr i { display: block; height: 100%; background: #ffcf3a; border-radius: 2px; }
+@keyframes stoerBlink { to { box-shadow: 0 0 18px rgba(255,90,60,0.7); } }
+@media (prefers-reduced-motion: reduce) { #stoerfall { animation: none; } }
+
+/* Werftziele oben in der Auftragsspalte */
+#ziele ul { list-style: none; margin: 0 0 10px; padding: 6px 10px; border: 1px solid var(--linie); border-left: 4px solid var(--gelb); border-radius: 6px; background: rgba(242,185,39,0.06); }
+#ziele li { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; font-size: 12.5px; }
+#ziele li::before { content: '○'; color: var(--gelb); }
+#ziele .ziel-text { flex: 1; }
+#ziele .ziel-stand { font-family: var(--zahl); color: var(--leise); }
+#ziele .ziel-lohn { font-family: var(--zahl); color: #9fe3b0; white-space: nowrap; }
+[data-tempo].eilt::after { content: ' »'; color: var(--gelb); }
+
+/* Minispiel Emsfahrt: ganzer Bildschirm über allem */
+#emsfahrt { position: fixed; inset: 0; z-index: 30; background: #2f6f96; touch-action: none; user-select: none; }
+#emsfahrt canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#emsfahrt .ems-knoepfe { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 14px; pointer-events: none; }
+#emsfahrt .ems-knoepfe button { pointer-events: auto; }
+#emsfahrt [data-ems=links], #emsfahrt [data-ems=rechts] { width: 84px; height: 84px; font-size: 30px; border-radius: 50%; background: rgba(10,15,20,0.55); border: 2px solid rgba(255,255,255,0.35); color: #fff; }
+#emsfahrt .ems-ende { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(520px, 90vw); background: var(--flaeche); border: 1px solid var(--linie); border-top: 6px solid var(--gelb); border-radius: 10px; padding: 18px 22px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.6); }
+#emsfahrt .ems-ende h2 { margin: 0 0 8px; font-size: 20px; }
+#emsfahrt .ems-ende p { margin: 0 0 14px; }
+#emsfahrt .versteckt { display: none; }
+
+/* Entscheidungsfenster */
+#modal { position: fixed; inset: 0; background: rgba(5,9,13,0.72); display: flex; align-items: center; justify-content: center; z-index: 10; }
+#modal.versteckt { display: none; }
+#modal .box {
+  width: min(680px, 94vw); max-height: 90vh; overflow-y: auto;
+  background: var(--flaeche); border: 1px solid var(--linie); border-top: 6px solid var(--gelb);
+  border-radius: 10px; padding: 18px 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+  animation: rein .18s ease-out;
+}
+@keyframes rein { from { transform: translateY(12px) scale(.98); opacity: 0; } }
+#modal h2 { margin: 0 0 8px; font-size: 21px; }
+#modal p { white-space: pre-line; margin: 0 0 12px; }
+.optionen { display: grid; gap: 8px; margin-top: 12px; }
+.option { text-align: left; padding: 10px 12px; border-radius: 8px; }
+.option b { display: block; font-size: 15px; color: var(--gelb); }
+.option span { font-size: 12.5px; color: var(--leise); }
+.befunde { list-style: none; padding: 0; margin: 0 0 10px; font-size: 13px; }
+.befunde li { padding: 4px 0; border-bottom: 1px solid var(--linie); }
+.befunde .ok { color: var(--gut); font-weight: 700; }
+.befunde .nok { color: var(--schlecht); font-weight: 700; }
+.lieferwahl { display: grid; grid-template-columns: 130px repeat(3, 1fr); gap: 6px; align-items: stretch; font-size: 12px; }
+.lieferwahl .kopf { color: var(--leise); font-weight: 600; font-size: 11px; }
+.lieferwahl button { text-align: left; padding: 5px 7px; font-size: 12px; }
+.lieferwahl button small { display: block; color: var(--leise); }
+.lieferwahl button.aktiv small { color: #3a3a3a; }
+.summe { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; }
+.ende-werte { display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; margin: 10px 0 16px; font-family: var(--zahl); }
+
+@media (max-width: 1100px) {
+  body { overflow: auto; }
+  #panels { grid-template-columns: 1fr; }
+}
+
+/* Baukredit in der Kopfzeile */
+.wert .mini { margin-left: 4px; padding: 0 6px; font-size: 12px; line-height: 16px; }
+.wert .index { font-family: var(--zahl); font-size: 11px; color: var(--leise); }
+.wert .index.teuer { color: #ff9a7a; }
+.wert .index.billig { color: #9dff8a; }
+
+/* Handy und schmale Fenster */
+@media (max-width: 700px) {
+  #kopf { flex-wrap: wrap; gap: 8px; padding: 6px 8px; }
+  .logo { font-size: 15px; }
+  .werte { order: 3; flex-basis: 100%; gap: 6px; }
+  .wert { min-width: 0; flex: 1 1 45%; }
+  .steuerung { margin-left: auto; flex-wrap: wrap; }
+  .steuerung button { min-width: 34px; min-height: 34px; }
+  #werft { width: 100%; }
+  #panels { padding: 6px; }
+  .spalten { grid-template-columns: 1fr; }
+  /* Seite scrollt als Ganzes, die Werft bleibt oben sichtbar */
+  body, main { display: block; height: auto; }
+  #buehne { position: sticky; top: 0; z-index: 5; }
+  .panel { overflow: visible; }
+  #log { max-height: 320px; overflow-y: auto; }
+}
+
+/* Partnerwerften */
+.tempo.partner { flex-wrap: wrap; }
+.tempo.partner button { font-size: 12px; }
+.standort .knoepfe { display: grid; gap: 4px; margin-top: 4px; }
+.standort .knoepfe button, .tempo.partner button { text-align: left; font-size: 12px; white-space: normal; }
+.angebot.krise { border-color: var(--schlecht); }
+
+/* Kurze Einblendung ohne Pause */
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+  background: #1d2a38; color: #e8eef4; border: 1px solid var(--linie); border-left: 4px solid #f0b429; border-radius: 6px;
+  padding: 9px 16px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.4); transition: opacity .25s, transform .25s; z-index: 50; max-width: 90vw; }
+#toast.sichtbar { opacity: 1; transform: translate(-50%, 0); }
+
+.optionen.stufen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.option.gewaehlt { border-color: #f0b429; box-shadow: inset 0 0 0 1px #f0b429; }
+@media (max-width: 700px) { .optionen.stufen { grid-template-columns: 1fr; } }
+.kosten b.minus { color: var(--schlecht); }
+.kosten b.warn { color: var(--gelb); }
+
+/* Vertragsdaten in der Auftragskarte */
+.vertrag { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 4px; margin: 6px 0 8px; }
+.vertrag span { background: rgba(255,255,255,0.04); border: 1px solid var(--linie); border-radius: 6px; padding: 3px 8px; }
+.vertrag span > small { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--leise); }
+.vertrag b { font-family: var(--zahl); font-size: 13px; }
+.vertrag b small { display: block; font-family: inherit; font-weight: 400; font-size: 10.5px; color: var(--leise); text-transform: none; letter-spacing: 0; }
+.vertrag b small.frist-spaet { color: var(--schlecht); }
+.vertrag b small.frist-knapp { color: var(--gelb); }
+
+/* Zeitsteuerung als Leiste mittig unter dem Werftbild */
+#zeitleiste { display: flex; justify-content: center; gap: 6px; padding: 6px; background: #0d141b; border-top: 1px solid var(--linie); border-bottom: 1px solid var(--linie); }
+#zeitleiste button { min-width: 92px; min-height: 34px; font-size: 14px; font-weight: 700; }
+@media (max-width: 700px) { #zeitleiste { gap: 4px; padding: 4px; } #zeitleiste button { min-width: 0; flex: 1; font-size: 13px; } }
+
+/* Umschalter Halle 1 | Halle 2 oben links im Werftbild */
+#hallenwahl { position: absolute; top: 8px; left: 8px; display: flex; gap: 4px; z-index: 2; }
+#hallenwahl button { display: flex; flex-direction: column; align-items: flex-start; padding: 3px 10px; font-weight: 700; background: rgba(10,15,20,0.8); }
+#hallenwahl button small { font-weight: 400; font-size: 10.5px; color: var(--leise); }
+#hallenwahl button.aktiv small { color: #3a3a3a; }
+@media (max-width: 700px) { #hallenwahl { top: 4px; left: 4px; } #hallenwahl button { padding: 1px 6px; font-size: 11px; } }
+#hallenwahl button.aktiv { background: var(--gelb); color: #1a1a1a; }
+/* Zoom-Knöpfe unten rechts im Werftbild */
+#werft { touch-action: pan-y; }
+#kamera { position: absolute; right: 8px; bottom: 52px; display: flex; flex-direction: column; gap: 4px; z-index: 2; }
+#kamera button { width: 30px; height: 30px; padding: 0; font-size: 18px; font-weight: 700; line-height: 1; background: rgba(10,15,20,0.8); }
+#kamera .dreh { display: none; }
+#kamera.mit-drehen .dreh { display: block; }
+@media (max-width: 700px) { #kamera { right: 4px; bottom: 44px; } #kamera button { width: 26px; height: 26px; font-size: 15px; } }
+
+/* Werftbild: Hinweis beim Überfahren, Einstellungen beim Klick */
+#werft-tipp { position: absolute; z-index: 4; max-width: 340px; padding: 8px 12px; background: rgba(12,17,23,0.94);
+  border: 1px solid rgba(242,185,39,0.7); border-radius: 6px; font-size: 13px; line-height: 1.45; pointer-events: none;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.5); }
+#werft-tipp.versteckt { display: none; }
+#werft-tipp.fest { pointer-events: auto; padding-right: 30px; }
+#werft-tipp .titel { display: block; color: var(--gelb); margin-bottom: 2px; }
+#werft-tipp .hinweis { color: var(--leise); font-size: 11.5px; margin-top: 4px; }
+#werft-tipp .knoepfe { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+#werft-tipp .zeile { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+#werft-tipp .zeile button { white-space: nowrap; }
+#werft-tipp .zeile button { padding: 2px 8px; }
+#werft-tipp .personal-tabelle { display: grid; grid-template-columns: auto auto auto; align-items: center; justify-content: start; column-gap: 12px; row-gap: 4px; }
+#werft-tipp .personal-tabelle > .klein { text-align: center; }
+#werft-tipp .personal-tabelle .zaehler { white-space: nowrap; }
+#werft-tipp .personal-tabelle button { padding: 2px 8px; }
+#werft-tipp .angebot { margin: 0; grid-template-columns: 1fr; }
+#werft-tipp .angebot > button { justify-self: start; }
+#werft-tipp .zu { position: absolute; top: 4px; right: 4px; padding: 0 6px; }
+
+/* ---------- Paket C: Symbole und ruhigere Oberfläche ---------- */
+.sym { width: 1.15em; height: 1.15em; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.logo .sym { color: var(--gelb); width: 1.1em; height: 1.1em; }
+#w-wetter .sym, .personal .sym, .personal-tabelle .sym { color: var(--gelb); }
+.status .sym { width: 1em; height: 1em; vertical-align: -0.15em; }
+#modal h2 .sym { color: var(--gelb); }
+#b-einst .sym { width: 1.25em; height: 1.25em; }
+
+/* Kopfzeile ohne Streifenmuster, Werte als ruhige Kacheln */
+#kopf { background: linear-gradient(#1c2834, #151e27); border-bottom: 2px solid var(--gelb); }
+.wert { background: rgba(255,255,255,0.03); border-color: rgba(47,65,83,0.8); }
+
+/* Panels: weichere Ränder, Überschrift mit kleiner Markierung statt Großbuchstaben-Wand */
+.panel { background: linear-gradient(180deg, #1c2833, #18222c); border-color: rgba(47,65,83,0.7);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.03); }
+.panel h2 { display: flex; align-items: center; gap: 8px; font-size: 12.5px; letter-spacing: .1em; padding-bottom: 6px;
+  margin-bottom: 8px; border-bottom: 1px solid rgba(47,65,83,0.6); }
+.panel h2::before { content: ''; width: 4px; height: 13px; border-radius: 2px; background: var(--gelb); }
+.projekt { background: rgba(34,49,64,0.6); border-color: rgba(47,65,83,0.7); }
+.angebot { border-color: rgba(47,65,83,0.9); background: rgba(255,255,255,0.015); }
+
+/* Logbuch: Farbe als Strich am Rand, Text bleibt gut lesbar */
+#log li { padding: 4px 0 4px 8px; border-left: 2px solid transparent; border-bottom-color: rgba(47,65,83,0.35); }
+#log li.gut { border-left-color: var(--gut); }
+#log li.schlecht { border-left-color: var(--schlecht); }
+#log li.neu { border-left-color: var(--info); }
+#log li.entscheidung { border-left-color: var(--gelb); }
+
+/* Knöpfe: sanfte Übergänge, sichtbarer Fokus für die Tastatur */
+button { transition: background-color .15s, border-color .15s, color .15s; }
+button:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }
+
+/* Schmale, dunkle Bildlaufleisten */
+* { scrollbar-width: thin; scrollbar-color: #34495d transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #34495d; border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Zahlen-Sprünge in der Kopfzeile */
+.wert.blitz-plus { animation: blitzPlus .9s ease-out; }
+.wert.blitz-minus { animation: blitzMinus .9s ease-out; }
+@keyframes blitzPlus { from { background: rgba(95,207,122,0.3); border-color: var(--gut); } }
+@keyframes blitzMinus { from { background: rgba(255,107,91,0.3); border-color: var(--schlecht); } }
+.sprung { position: fixed; z-index: 60; transform: translateX(-50%); pointer-events: none; font: 700 13px var(--zahl);
+  padding: 1px 6px; border-radius: 4px; background: rgba(12,17,23,0.9); animation: sprung 1.7s ease-out forwards; }
+.sprung.plus { color: var(--gut); }
+.sprung.minus { color: var(--schlecht); }
+@keyframes sprung { from { opacity: 0; margin-top: 6px; } 15% { opacity: 1; margin-top: 0; } 70% { opacity: 1; } to { opacity: 0; margin-top: -14px; } }
+@media (prefers-reduced-motion: reduce) { .sprung, .wert.blitz-plus, .wert.blitz-minus, #modal .box { animation: none; } }
+
+/* Handy: Pause-Hinweis rechts oben statt über dem Ansichts-Knopf, Kopfkacheln ohne Umbruch-Salat */
+@media (max-width: 700px) {
+  #pause-hinweis { left: auto; right: 4px; transform: none; max-width: 52%; }
+  .wert .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9px; }
+  .wert small { display: block; margin-left: 0; }
+}

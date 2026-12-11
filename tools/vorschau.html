@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Werft-Vorschau (Testwerkzeug)</title>
+<style>html, body { margin: 0; background: #000; } canvas { width: 1280px; height: 520px; display: block; }
+  #buehne { position: relative; } #werft { position: relative; z-index: 1; } #werft3d { position: absolute; }</style>
+</head>
+<body>
+<!-- Testwerkzeug: zeigt die Werft zu einer bestimmten Spielwoche.
+     Parameter: ?woche=30&saat=7&bilder=0&wetter=regen&bisSignal=stapellauf&sek=3&ruf=60&typ=faehre&halle2=1&seite=1
+     3D: &d3=1 (dazu &dreh=0.8 dreht die Kamera, &live=1 lässt das Bild weiterlaufen) -->
+<div id="buehne"><canvas id="werft"></canvas></div>
+<script src="../js/data.js"></script>
+<script src="../js/logic.js"></script>
+<script src="../js/render.js"></script>
+<script src="../js/render-iso.js"></script>
+<script src="../lib/three.js"></script>
+<script src="../js/render-3d.js"></script>
+<script src="../js/render-3d-leben.js"></script>
+<script src="bot.js"></script>
+<script>
+  var q = new URLSearchParams(location.search);
+  if (q.get('breite')) document.getElementById('werft').style.width = q.get('breite') + 'px';   // Breitbild testen
+  if (q.get('halle')) WT.Render.halleZeigen(Number(q.get('halle')));                          // 1 = Dockhalle 2 zeigen
+  if (q.get('seite')) WT.Render.modus('seite');                                                 // Seitenansicht statt Schrägansicht
+  if (q.get('d3')) WT.Render.modus('3d');                                                       // 3D-Ansicht
+  var s =WT.Logic.neuesSpiel(Number(q.get('saat') || 7));
+  if (q.get('ruf')) s.ruf = Number(q.get('ruf'));
+  if (q.get('halle2')) { s.ausbau = { dockhalle2: { fertig: 0, done: true } }; s.docks.push({ projekt: null, gross: true }); s.kais.push({ projekt: null }); s.angebote = []; s.naechstesAngebot = 0; }
+  var R = WT.Render;
+  R.init(document.getElementById('werft'));
+  var bisWoche = Number(q.get('woche') || 0), bisSignal = q.get('bisSignal');
+  var gefunden = false;
+  for (var i = 0; i < 400 && s.status === 'laeuft'; i++) {
+    if (!bisSignal && s.woche >= bisWoche) break;
+    var sig = WT.Bot.woche(s, { typ: q.get('typ') });
+    if (bisSignal && sig.some(function (x) { return x.typ === bisSignal; })) { R.signale(sig, s); gefunden = true; break; }
+  }
+  if (q.get('wetter')) s.wetter = q.get('wetter');
+  // ?ausbau=bau|fertig -> Umkleide-Anbau (und Dockhalle 2, falls noch nicht da) im Bau bzw. Anbau fertig
+  if (q.get('ausbau')) {
+    s.ausbau = Object.assign({}, s.ausbau, { umkleide: { fertig: s.woche + 2, done: q.get('ausbau') === 'fertig' } });
+    if (s.docks.length < 2) s.ausbau.dockhalle2 = { fertig: s.woche + Math.round(WT.DATA.ausbau.dockhalle2.wochen * 0.3), done: false };
+  }
+  // ?zoom=2.5&zx=900&zy=300 -> Kamera vergrößert auf den Bildpunkt zx/zy (Schrägansicht)
+  var ansicht = R.modus() === '3d' ? WT.Render3D : WT.RenderIso;
+  if (q.get('dreh')) { R.zeichne(s, 16, 1); WT.Render3D.kamera.drehen(Number(q.get('dreh')), 0); for (var kd = 0; kd < 60; kd++) R.zeichne(s, 33, 0); }
+  if (q.get('zoom')) {
+    R.zeichne(s, 16, 1);
+    ansicht.kamera.zoomen(Number(q.get('zoom')), q.get('zx') ? Number(q.get('zx')) : null, q.get('zy') ? Number(q.get('zy')) : null);
+    for (var kz = 0; kz < 60; kz++) R.zeichne(s, 33, 0);
+  }
+  // Tageszeit vorspulen (jedes Bild = 0,1 s, Tempo 2)
+  var bilder = Number(q.get('bilder') || 0);
+  for (var b = 0; b < bilder; b++) R.zeichne(s, 100, 2);
+  // Danach Echtzeit-Sekunden (z. B. in den Stapellauf hinein)
+  var sek = Number(q.get('sek') || 0);
+  for (var k = 0; k < sek * 30; k++) R.zeichne(s, 33, 1);
+  R.zeichne(s, 16, 1);
+  document.title = 'Woche ' + s.woche + ' ' + (gefunden ? bisSignal : '');
+  // Bild als PNG-Daten: in 3D erst das WebGL-Bild, darüber die 2D-Fläche (direkt nach dem Zeichnen lesen)
+  function fotoDaten() {
+    var c2 = document.getElementById('werft'), c3 = document.getElementById('werft3d');
+    if (!c3 || c3.style.display === 'none') return c2.toDataURL('image/png');
+    var c = document.createElement('canvas');
+    c.width = c2.width; c.height = c2.height;
+    c.getContext('2d').drawImage(c3, 0, 0, c.width, c.height);
+    c.getContext('2d').drawImage(c2, 0, 0);
+    return c.toDataURL('image/png');
+  }
+  // ?foto=name -> Bild über den Testserver nach tools/fotos/name.png speichern
+  if (q.get('foto')) {
+    fetch('/foto?name=' + encodeURIComponent(q.get('foto')), { method: 'POST', body: fotoDaten() })
+      .then(function () { document.title += ' gespeichert'; });
+  }
+  // ?live=1 -> Bild läuft weiter (Spielzeit steht, Animationen laufen)
+  if (q.get('live')) {
+    var zuletzt = performance.now();
+    (function weiter(jetzt) { R.zeichne(s, jetzt - zuletzt, 1); zuletzt = jetzt; requestAnimationFrame(weiter); })(zuletzt);
+  }
+</script>
+</body>
+</html>
