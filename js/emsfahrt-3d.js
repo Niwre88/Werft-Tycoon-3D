@@ -298,7 +298,7 @@
 
   /* ---------- Schiff, Schlepper, Kielwasser, Rauch, Schlamm ---------------- */
   function schiffBauen(w) {
-    var v = w.werte, M = WT.RenderIso.welt(), mm = M.masse(v.typ, 0, 0, 0);
+    var v = w.werte, M = WT.Werftplan.welt(), mm = M.masse(v.typ, 0, 0, 0);
     mm.name = v.name;
     var modell = R3.schiffBauen(mm, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true, flagge: true });
     var s = v.laenge / mm.L, tauch = mm.tw * mm.top * s;
@@ -487,7 +487,7 @@
   function starten(canvas, w) {
     R3 = WT.Render3D && WT.Render3D.intern;
     E = WT.Emsfahrt;
-    if (!R3 || !R3.schiffBauen || !WT.RenderIso) return false;
+    if (!R3 || !R3.schiffBauen || !WT.Werftplan) return false;
     try {
       renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true });
     } catch (e) {

@@ -236,7 +236,6 @@
     stoerfallSchalter();
     WT.UI.init();
     WT.Render.init(document.getElementById('werft'));
-    WT.Render.modus(einst.ansicht);
     stand.projekte.forEach(function (p) { if (p.emsFahrt) emsfahrtStarten(p); });   // Seite mitten in der Fahrt neu geladen
 
     document.querySelectorAll('[data-tempo]').forEach(function (b) {
@@ -251,7 +250,6 @@
       if (e.key === '1') tempoSetzen(1);
       if (e.key === '2') tempoSetzen(2);
       if (e.key === '4') tempoSetzen(4);
-      if (e.key === 'v' || e.key === 'V') { var b = document.querySelector('[data-aktion=ansicht]'); if (b) b.click(); }
       var zoom = { '+': 'rein', '-': 'raus', '0': 'ganz', q: 'links', Q: 'links', e: 'rechts', E: 'rechts' }[e.key];
       if (zoom) { var z = document.querySelector('[data-aktion=zoom][data-wert=' + zoom + ']'); if (z) z.click(); }
     });

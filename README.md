@@ -6,7 +6,7 @@ Termin, Budget und Qualität ziehen dabei ständig in verschiedene Richtungen.
 
 **▶ Direkt spielen:** https://niwre88.github.io/Werft-Tycoon-3D/
 
-Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon) (dort die 2D-Fassung).
+Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 2D-Fassung dort wird nicht mehr weiterentwickelt.
 
 ## Worum es geht
 - Schiffe entstehen im Blockbau: Platten schneiden, Sektionen, Blöcke, Montage in der überdachten Dockhalle.
@@ -15,12 +15,11 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon) (dort
 - Ereignisse mit Entscheidungen, Störfälle, Werftziele, Erschöpfung bei zu viel Druck, eine Krise, die man überstehen muss.
 - Drei Schwierigkeitsstufen, Tag und Nacht, Wetter, Jahreszeiten.
 
-## Drei Ansichten (Taste V)
-- **3D-Werft** (Standard): frei drehbare Werft mit Hallen, Kränen, Fahrzeugen, Leuten, Verkehr auf Ems und Fehnkanal,
-  Schatten und Spiegelungen. Die Emsfahrt „Selbst ans Steuer“ fährst du hier ebenfalls in 3D.
-  Bedienung: links ziehen = schieben, rechts ziehen = drehen, Mausrad = zoomen, auf dem Handy mit zwei Fingern.
-- **Schrägansicht**: die Werft von oben gezeichnet.
-- **Seitenansicht**: die Dockhalle im Querschnitt.
+## Die 3D-Werft
+Frei drehbare Werft mit Hallen, Kränen, Fahrzeugen, Leuten, Verkehr auf Ems und Fehnkanal, Schatten und Spiegelungen.
+Die Emsfahrt „Selbst ans Steuer“ fährst du ebenfalls in 3D.
+Bedienung: links ziehen = schieben, rechts ziehen = drehen, Mausrad = zoomen, auf dem Handy mit zwei Fingern.
+Beim ersten Spiel erklärt ein Tutorial die Werft Schritt für Schritt.
 
 ## Spielen ohne Internet
 Projekt herunterladen und `index.html` doppelt anklicken. Es braucht keinen Server und keine Installation.
@@ -28,7 +27,7 @@ Der Spielstand wird automatisch im Browser gespeichert (Edge, Chrome).
 
 ## Technik
 HTML, CSS und JavaScript ohne Framework. Grafik und Töne werden im Browser erzeugt, es gibt keine Bild- oder Tondateien.
-Die 3D-Ansicht nutzt [Three.js](https://threejs.org) r187 (MIT-Lizenz), umgewandelt in ein normales Skript (`lib/three.js`),
+Die 3D-Werft nutzt [Three.js](https://threejs.org) r187 (MIT-Lizenz), umgewandelt in ein normales Skript (`lib/three.js`),
 damit das Spiel auch per Doppelklick ohne Server startet.
 
 | Datei | Aufgabe |
@@ -36,8 +35,9 @@ damit das Spiel auch per Doppelklick ohne Server startet.
 | `js/data.js` | alle Spielwerte, Ereignisse, Texte |
 | `js/logic.js` | Spiellogik (läuft auch in Node) |
 | `js/render-3d.js`, `js/render-3d-leben.js` | 3D-Werft und das Leben darauf |
-| `js/render.js`, `js/render-iso.js` | Seitenansicht und Schrägansicht |
-| `js/emsfahrt.js`, `js/emsfahrt-3d.js` | Minispiel Emsfahrt (von oben bzw. in 3D) |
+| `js/werftplan.js` | Lage und Maße der Werft, Wege, Schiffsformen |
+| `js/render.js` | Funken, Texte, Regen und Licht über dem 3D-Bild |
+| `js/emsfahrt.js`, `js/emsfahrt-3d.js` | Minispiel Emsfahrt (Steuerung und 3D-Bild) |
 | `js/ui.js`, `js/main.js`, `js/sound.js`, `js/musik.js` | Bedienung, Zeittakt, Töne, Musik |
 | `tools/` | Test- und Simulationsprogramme, z. B. `node tools/konsistenz.js` |
 

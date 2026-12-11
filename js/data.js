@@ -21,7 +21,6 @@
     // Entscheidungen pausieren immer; die automatischen Pausen hier lassen sich abschalten.
     einstellungen: {
       stufe: 'normal',        // Schwierigkeit, gilt ab dem nächsten Neustart
-      ansicht: '3d',          // '3d' = 3D-Werft, 'iso' = Schrägansicht von oben, 'seite' = Seitenansicht
       ton: true,
       geraeusche: true,       // leise Werftgeräusche: Schweißen, Möwen
       lautstaerke: 0.6,
@@ -65,13 +64,15 @@
 
     // Schwierigkeitsstufen. Faktoren wirken auf Angebotspreise, Fristen, Löhne, Ereignishäufigkeit.
     // leihMarkt: so viele Leiharbeiter gibt der Markt insgesamt her (alle Gewerke zusammen).
+    // Fristen (frist) bestimmen fast allein, ob man Ruf aufbaut: verspätet = Ruf −2 je Woche.
+    // Abgestimmt am 11.12. mit tools/tuning.js (20 Spiele, 450 Wochen), siehe CLAUDE.md „Stand der Balance“.
     schwierigkeit: {
       leicht: { name: 'Leicht', text: 'Großzügige Kunden, viele Leiharbeiter, wenig Ärger. Zum Kennenlernen.',
         startGeld: 1.3, preis: 1.06, frist: 1.15, lohn: 0.92, ereignis: 0.7, leihMarkt: 40, erschoepfung: 0.6 },
       normal: { name: 'Normal', text: 'Knappe Margen, enge Fristen. Wer nicht plant, zahlt drauf.',
-        startGeld: 1.0, preis: 0.95, frist: 0.92, lohn: 1.0, ereignis: 1.3, leihMarkt: 18, erschoepfung: 1.0 },
+        startGeld: 1.0, preis: 0.95, frist: 0.96, lohn: 1.0, ereignis: 1.3, leihMarkt: 18, erschoepfung: 1.0 },
       schwer: { name: 'Schwer', text: 'Die Bank misstraut dir, die Kunden feilschen, der Markt ist leergefegt.',
-        startGeld: 0.85, preis: 0.92, frist: 0.87, lohn: 1.04, ereignis: 1.9, leihMarkt: 12, erschoepfung: 1.25 }
+        startGeld: 0.85, preis: 0.92, frist: 0.95, lohn: 1.04, ereignis: 1.6, leihMarkt: 12, erschoepfung: 1.25 }
     },
 
     // Erschöpfung (0-100): steigt bei „Unter Druck“, sinkt bei normalem Tempo.

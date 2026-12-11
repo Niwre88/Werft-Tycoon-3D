@@ -101,8 +101,7 @@
   var box = null, cv = null, ctx = null, W = 0, H = 0, dpr = 1;
   var w = null, z = null, bild = null, zuletzt = 0, steuer = 0, tasten = {}, finger = 0;
   var phase = 'start', startUhr = 0, pausiert = false, fertigMeldung = null, ergebnisText = '';
-  var wackeln = 0, spur = [], schriften = [], zuschauer = [], felder = [];
-  var drei = false, schilder = [], gegruesst = false;   // drei: Fahrt wird in 3D gezeichnet (emsfahrt-3d.js)
+  var wackeln = 0, schriften = [], gegruesst = false;
 
   function offen() { return !!box; }
   function klang(n) { if (WT.Sound) WT.Sound.spiele(n); }
@@ -111,15 +110,7 @@
     if (box) return;
     w = welt(werte); z = neuerZustand(w);
     fertigMeldung = fertig; phase = 'start'; startUhr = 3.2; pausiert = false; ergebnisText = '';
-    spur = []; schriften = []; tasten = {}; finger = 0; steuer = 0; wackeln = 0; schilder = []; gegruesst = false;
-    var r = zufallVon(werte.saat + 7);
-    zuschauer = [];
-    [[60, 380], [w.bruecke - 160, w.bruecke + 160], [w.ende - 260, w.ende - 40]].forEach(function (b) {
-      for (var i = 0; i < 70; i++) zuschauer.push({ y: b[0] + r() * (b[1] - b[0]), seite: r() < 0.5 ? -1 : 1, ab: r() * 14, f: ['#e04848', '#f2b927', '#4a90d9', '#f4f4f0', '#5fcf7a'][Math.floor(r() * 5)], p: r() * 6 });
-    });
-    felder = [];
-    for (var y = -400; y < w.ende + 800; y += 140 + r() * 80) [-1, 1].forEach(function (s) { felder.push({ y: y, seite: s, lang: 120 + r() * 100, f: ['#6f9a4a', '#86a957', '#5d8a43', '#a3b35c', '#7aa04d'][Math.floor(r() * 5)] }); });
-
+    schriften = []; tasten = {}; finger = 0; steuer = 0; wackeln = 0; gegruesst = false;
     box = document.createElement('div');
     box.id = 'emsfahrt';
     box.innerHTML = '<canvas class="ems-3d"></canvas><canvas></canvas>' +
@@ -129,10 +120,12 @@
       '<div class="ems-ende versteckt"><h2></h2><p></p><button class="aktiv" data-ems="weiter">Weiter</button></div>';
     document.body.appendChild(box);
     cv = box.querySelector('canvas:not(.ems-3d)'); ctx = cv.getContext('2d');
-    // In der 3D-Ansicht fährt man auch hier in 3D; sonst (oder ohne WebGL) bleibt es bei der Draufsicht
-    var cv3 = box.querySelector('.ems-3d');
-    drei = !!(WT.Emsfahrt3D && WT.Render && WT.Render.modus() === '3d' && WT.Emsfahrt3D.starten(cv3, w));
-    if (!drei) cv3.remove();
+    // Landschaft und Schiff zeichnet emsfahrt-3d.js. Ohne WebGL übernehmen gleich die Lotsen.
+    if (!(WT.Emsfahrt3D && WT.Emsfahrt3D.starten(box.querySelector('.ems-3d'), w))) {
+      box.remove(); box = null;
+      fertig({ lotse: true });
+      return;
+    }
     groesse();
     root.addEventListener('resize', groesse);
     root.addEventListener('keydown', tasteRunter, true);
@@ -150,8 +143,7 @@
     root.removeEventListener('keydown', tasteRunter, true);
     root.removeEventListener('keyup', tasteHoch, true);
     root.cancelAnimationFrame(bild);
-    if (drei) WT.Emsfahrt3D.schliessen();
-    drei = false;
+    WT.Emsfahrt3D.schliessen();
     if (box) box.remove();
     box = null;
   }
@@ -224,28 +216,7 @@
     bild = root.requestAnimationFrame(takt);
   }
 
-  /* ---------- Zeichnen --------------------------------------------------- */
-  var ppm = 1, kameraX = 0;
-  function sx(x) { return W / 2 + (x - kameraX) * ppm; }
-  function sy(y) { return H * 0.7 - (y - z.y) * ppm; }
-
-  function ufer(seite, abstand, y0, y1) {   // Punkte einer Kante: mitte ± (breite/2 + abstand)
-    var pts = [];
-    for (var y = y0; y <= y1; y += 8) pts.push([sx(w.mitte(y) + seite * (w.breite(y) / 2 + abstand)), sy(y)]);
-    return pts;
-  }
-  function band(innen, aussen, y0, y1, farbe) {   // Fläche zwischen zwei Abständen, auf beiden Seiten
-    [-1, 1].forEach(function (s) {
-      var a = ufer(s, innen, y0, y1), b = ufer(s, aussen, y0, y1).reverse();
-      ctx.beginPath(); a.concat(b).forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
-      ctx.closePath(); ctx.fillStyle = farbe; ctx.fill();
-    });
-  }
-  function flaecheZwischen(links, rechts, y0, y1, farbe) {
-    var a = ufer(-1, links, y0, y1), b = ufer(1, rechts, y0, y1).reverse();
-    ctx.beginPath(); a.concat(b).forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
-    ctx.closePath(); ctx.fillStyle = farbe; ctx.fill();
-  }
+  /* ---------- Zeichnen: Anzeigen über dem 3D-Bild ------------------------ */
   function text(t, x, y, groesse, farbe, ausrichtung) {
     ctx.font = '700 ' + groesse + 'px "Segoe UI", sans-serif';
     ctx.textAlign = ausrichtung || 'center';
@@ -256,162 +227,22 @@
   function zeichnen(dt) {
     var wind = windJetzt(w, z.t);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (drei) {   // Landschaft und Schiff kommen aus emsfahrt-3d.js, hier nur Anzeigen darüber
-      ctx.clearRect(0, 0, W, H);
-      schilder = WT.Emsfahrt3D.zeichnen(w, z, { phase: phase, start: startUhr, wackeln: wackeln, dt: dt, wind: wind });
-      schilder.forEach(function (s) { text(s.text, s.x, s.y, 14, '#fff'); });
-      if (z.kontakt > 0) {   // roter Rand bei Grundberührung
-        var g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.7);
-        g.addColorStop(0, 'rgba(255,60,40,0)'); g.addColorStop(1, 'rgba(255,60,40,' + (z.kontakt * 1.2).toFixed(2) + ')');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      }
-    } else landschaft(dt, wind);
+    ctx.clearRect(0, 0, W, H);
+    var schilder = WT.Emsfahrt3D.zeichnen(w, z, { phase: phase, start: startUhr, wackeln: wackeln, dt: dt, wind: wind });
+    schilder.forEach(function (s) { text(s.text, s.x, s.y, 14, '#fff'); });
+    if (z.kontakt > 0) {   // roter Rand bei Grundberührung
+      var g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.7);
+      g.addColorStop(0, 'rgba(255,60,40,0)'); g.addColorStop(1, 'rgba(255,60,40,' + (z.kontakt * 1.2).toFixed(2) + ')');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
     wetterUndHud(wind);
     schriften.forEach(function (s) { text(s.text, W / 2, H * 0.45 - (1.6 - s.t) * 30, 26, '#ff8a7a'); });
     if (phase === 'start') text(startUhr > 0.6 ? String(Math.ceil(startUhr - 0.2)) : 'Leinen los!', W / 2, H * 0.42, 56, '#ffd36b');
     if (pausiert) text('Pause – Leertaste zum Weiterfahren', W / 2, H * 0.42, 24, '#ffd36b');
   }
 
-  // Draufsicht (ohne 3D): Land, Fluss, Bauwerke, Schiff
-  function landschaft(dt, wind) {
-    var v = w.werte;
-    ppm = Math.min(W / 430, H / 420);
-    kameraX += ((z.x * 0.55 + w.mitte(z.y + 120) * 0.45) - kameraX) * Math.min(1, dt * 3 || 1);
-    if (wackeln > 0) ctx.translate((Math.random() - 0.5) * 8 * wackeln, (Math.random() - 0.5) * 8 * wackeln);
-    var y0 = z.y - (H * 0.3) / ppm - 40, y1 = z.y + (H * 0.7) / ppm + 40;
-
-    // Land, Felder, Deich
-    ctx.fillStyle = v.wetter === 'schnee' ? '#dfe6ea' : '#7da552'; ctx.fillRect(-20, -20, W + 40, H + 40);
-    felder.forEach(function (f) {
-      if (f.y + f.lang < y0 || f.y > y1) return;
-      var m = w.mitte(f.y), x0 = m + f.seite * (w.breite(f.y) / 2 + FLACH + 45);
-      ctx.fillStyle = v.wetter === 'schnee' ? '#eef2f4' : f.f;
-      var a = sx(x0), b = sx(x0 + f.seite * 260);
-      ctx.fillRect(Math.min(a, b), sy(f.y + f.lang), Math.abs(b - a), f.lang * ppm - 3);
-    });
-    band(FLACH + 6, FLACH + 30, y0, y1, v.wetter === 'schnee' ? '#c9d3d8' : '#93bf63');   // Deich
-    flaecheZwischen(FLACH + 6, FLACH + 6, y0, y1, '#6f9fb8');                          // flaches Wasser
-    band(0, 18, y0, y1, 'rgba(194,178,128,0.35)');                                       // Sandkante
-    flaecheZwischen(0, 0, y0, y1, '#2f6f96');                                            // Fahrrinne
-    // Wellen ziehen mit dem Wind
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1.2;
-    for (var i = 0; i < 40; i++) {
-      var wy = Math.floor(y0 / 40) * 40 + i * 40, wx = w.mitte(wy) + ((i * 53 + z.t * 12 * wind) % 160) - 80;
-      ctx.beginPath(); ctx.moveTo(sx(wx), sy(wy)); ctx.lineTo(sx(wx + 10 + Math.abs(wind) * 14), sy(wy)); ctx.stroke();
-    }
-
-    zeichneSchleuse(y0); zeichneBruecke(y0, y1); zeichneSperrwerk(y0, y1);
-    // Tonnen an der Rinne: auf dem Weg zur See grün links, rot rechts
-    for (var by = Math.ceil(y0 / 220) * 220; by < y1; by += 220) {
-      if (by < SCHLEUSE + 100 || by > w.ende - 100 || Math.abs(by - w.bruecke) < 80) continue;
-      [[-1, '#2e9b4f'], [1, '#d23a2f']].forEach(function (t) {
-        var x = sx(w.mitte(by) + t[0] * (w.breite(by) / 2 + 5)), y = sy(by);
-        ctx.fillStyle = t[1]; ctx.beginPath(); ctx.arc(x, y, Math.max(2.5, 3.5 * ppm), 0, 7); ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1; ctx.stroke();
-      });
-    }
-    // Zuschauer auf dem Deich winken
-    zuschauer.forEach(function (p) {
-      if (p.y < y0 || p.y > y1) return;
-      var x = sx(w.mitte(p.y) + p.seite * (w.breite(p.y) / 2 + FLACH + 12 + p.ab)), y = sy(p.y) + Math.sin(z.t * 6 + p.p) * 1.2;
-      ctx.fillStyle = p.f; ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
-    });
-
-    // Kielwasser
-    if (phase === 'fahrt' || phase === 'ende') spur.push({ x: z.x, y: z.y - v.laenge / 2, a: 1 });
-    spur.forEach(function (s) { s.a -= dt * 0.35; });
-    spur = spur.filter(function (s) { return s.a > 0; }).slice(-260);
-    ctx.fillStyle = '#ffffff';
-    spur.forEach(function (s, i) {
-      if (i % 3) return;
-      var breit = (1 - s.a) * 30 + v.breite / 2;
-      ctx.globalAlpha = s.a * 0.35;
-      ctx.fillRect(sx(s.x - breit), sy(s.y), 2, 2); ctx.fillRect(sx(s.x + breit), sy(s.y), 2, 2);
-    });
-    ctx.globalAlpha = 1;
-
-    zeichneSchiff();
-  }
-
-  function zeichneSchleuse(y0) {
-    if (y0 > SCHLEUSE + 40) return;
-    var b = w.werte.engstellen.schleuse / 2;
-    ctx.fillStyle = '#9aa3ab';
-    [-1, 1].forEach(function (s) {
-      var a = sx(s * (b + 2)), c = sx(s * (b + 22));
-      ctx.fillRect(Math.min(a, c), sy(SCHLEUSE), Math.abs(c - a), SCHLEUSE * ppm + 200);
-      // offene Tore als Striche an der Wand
-      ctx.strokeStyle = '#4b5560'; ctx.lineWidth = 3;
-      [20, SCHLEUSE - 10].forEach(function (ty) { ctx.beginPath(); ctx.moveTo(sx(s * b), sy(ty)); ctx.lineTo(sx(s * (b - 4)), sy(ty + 28)); ctx.stroke(); });
-    });
-    ctx.fillStyle = '#6d7680'; ctx.fillRect(sx(-b - 120), sy(-30), (2 * b + 240) * ppm, 140 * ppm);   // Werfthallen hinter der Schleuse
-    text('Dockschleuse Papenburg', sx(-b - 26), sy(SCHLEUSE * 0.5), 13, '#fff', 'right');
-  }
-  function zeichneBruecke(y0, y1) {
-    var yb = w.bruecke;
-    if (yb < y0 - 40 || yb > y1 + 40) return;
-    var m = w.mitte(yb), b = w.werte.engstellen.bruecke / 2, aussen = w.breite(yb) / 2 + FLACH + 60;
-    ctx.fillStyle = '#5f6973';
-    [-1, 1].forEach(function (s) {
-      var a = sx(m + s * (b + 3)), c = sx(m + s * aussen);
-      ctx.fillRect(Math.min(a, c), sy(yb + 6), Math.abs(c - a), 12 * ppm);
-      ctx.fillStyle = '#c23b2e'; ctx.fillRect(sx(m + s * (b + 3)) - (s > 0 ? 0 : 6), sy(yb + 9), 6, 18 * ppm);   // Pfeiler mit Warnfarbe
-      ctx.fillStyle = '#5f6973';
-    });
-    // Das bewegliche Brückenteil steht offen neben der Durchfahrt
-    ctx.fillStyle = 'rgba(95,105,115,0.85)'; ctx.fillRect(sx(m + b + 8), sy(yb + 40), 14 * ppm, 34 * ppm);
-    text('Friesenbrücke (Weener)', sx(m - b - 10), sy(yb + 30), 13, '#fff', 'right');
-  }
-  function zeichneSperrwerk(y0, y1) {
-    var ye = w.ende;
-    if (ye < y0 - 60 || ye > y1 + 60) return;
-    var m = w.mitte(ye), b = w.werte.engstellen.sperrwerk / 2, aussen = w.breite(ye) / 2 + FLACH + 80;
-    ctx.fillStyle = '#a9b0b6';
-    [-1, 1].forEach(function (s) {
-      var a = sx(m + s * (b + 2)), c = sx(m + s * aussen);
-      ctx.fillRect(Math.min(a, c), sy(ye + 14), Math.abs(c - a), 28 * ppm);
-      for (var k = 1; k < 4; k++) { ctx.fillStyle = '#7d868e'; ctx.fillRect(sx(m + s * (b + 2 + k * 18)) - 2, sy(ye + 16), 4, 32 * ppm); }
-      ctx.fillStyle = '#a9b0b6';
-    });
-    text('Emssperrwerk Gandersum', sx(m - b - 10), sy(ye + 50), 13, '#fff', 'right');
-  }
-
-  function zeichneSchiff() {
-    var v = w.werte, F = WT.Render && WT.Render.intern ? WT.Render.intern.form(v.typ).farben : { rumpf: '#2d5a3d', aufbau: '#f0ede4', schornstein: '#d9a42b' };
-    var gier = Math.atan2(z.vx, TEMPO), L = v.laenge * ppm, B = v.breite * ppm;
-    ctx.save();
-    ctx.translate(sx(z.x), sy(z.y)); ctx.rotate(gier);
-    // Schlepper vorn und hinten mit Leinen
-    [-(L / 2 + 34 * ppm), L / 2 + 30 * ppm].forEach(function (ty) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(0, ty < 0 ? -L / 2 : L / 2); ctx.lineTo(0, ty); ctx.stroke();
-      ctx.fillStyle = '#c8402e'; ctx.beginPath(); ctx.ellipse(0, ty, 5 * ppm + 2, 11 * ppm + 3, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = '#f4f4f0'; ctx.fillRect(-2.5 * ppm - 1, ty - 3 * ppm, 5 * ppm + 2, 5 * ppm);
-    });
-    if (z.kontakt > 0) { ctx.shadowColor = '#ff5a4a'; ctx.shadowBlur = 18; }
-    // Rumpf: spitzer Bug oben
-    ctx.fillStyle = F.rumpf;
-    ctx.beginPath();
-    ctx.moveTo(0, -L / 2); ctx.quadraticCurveTo(B / 2, -L / 2 + B * 0.9, B / 2, -L / 2 + B * 1.6);
-    ctx.lineTo(B / 2, L / 2 - B * 0.3); ctx.quadraticCurveTo(B / 2, L / 2, B * 0.3, L / 2);
-    ctx.lineTo(-B * 0.3, L / 2); ctx.quadraticCurveTo(-B / 2, L / 2, -B / 2, L / 2 - B * 0.3);
-    ctx.lineTo(-B / 2, -L / 2 + B * 1.6); ctx.quadraticCurveTo(-B / 2, -L / 2 + B * 0.9, 0, -L / 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    // Deck, Aufbau, Schornstein
-    ctx.fillStyle = '#8d8a80'; ctx.fillRect(-B * 0.38, -L * 0.3, B * 0.76, L * 0.7);
-    ctx.fillStyle = F.aufbau; ctx.fillRect(-B * 0.42, L * 0.02, B * 0.84, L * 0.36);
-    ctx.fillStyle = F.schornstein; ctx.fillRect(-B * 0.14, L * 0.18, B * 0.28, B * 0.4);
-    ctx.restore();
-  }
-
   function wetterUndHud(wind) {
     var v = w.werte;
-    if (v.wetter === 'nebel' && !drei) {   // Nebel verdeckt (in 3D macht das der Nebel der Szene), was weiter vorn kommt
-      var g = ctx.createLinearGradient(0, 0, 0, H * 0.75);
-      g.addColorStop(0, 'rgba(205,212,218,0.97)'); g.addColorStop(0.55, 'rgba(205,212,218,0.75)'); g.addColorStop(1, 'rgba(205,212,218,0)');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    }
     if (v.wetter === 'regen' || v.wetter === 'sturm' || v.wetter === 'schnee') {
       ctx.strokeStyle = v.wetter === 'schnee' ? 'rgba(255,255,255,0.8)' : 'rgba(200,215,230,0.45)'; ctx.lineWidth = v.wetter === 'schnee' ? 2 : 1;
       for (var i = 0; i < (v.wetter === 'sturm' ? 140 : 80); i++) {

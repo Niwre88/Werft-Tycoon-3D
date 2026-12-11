@@ -1,6 +1,6 @@
 /* Fehnwerft 3D – Leben auf der Werft: Fahrzeuge, Leute, Tiere, Verkehr auf Ems und Kanal, Wolken, Ausbauten.
-   Die Wege, Bauteillisten und Orte kommen aus render-iso.js (WT.RenderIso.welt()), damit beide Ansichten
-   dasselbe zeigen. Bausteine wie kasten() und mat() kommen aus render-3d.js (WT.Render3D.intern).
+   Die Wege, Bauteillisten und Orte kommen aus werftplan.js (WT.Werftplan.welt()).
+   Bausteine wie kasten() und mat() kommen aus render-3d.js (WT.Render3D.intern).
    Alles wird einmal gebaut und dann Bild für Bild nur verschoben, gedreht oder ein-/ausgeblendet. */
 (function (root) {
   'use strict';
@@ -16,7 +16,7 @@
   function stellen(o, x, y, z, h) { o.position.set(x, -y, z); o.rotation.z = -(h || 0); o.visible = true; }
   // Fahrtrichtung eines Wegpunkts (Achse und Vorzeichen) als Winkel
   function kurs(q) { return q.ach === 'x' ? (q.s > 0 ? 0 : Math.PI) : (q.s > 0 ? Math.PI / 2 : -Math.PI / 2); }
-  // Teile [u0, v0, z0, u1, v1, z1, farbe, dach] aus render-iso.js als Kästen; u zeigt nach vorn
+  // Teile [u0, v0, z0, u1, v1, z1, farbe, dach] aus werftplan.js als Kästen; u zeigt nach vorn
   function teileBauen(liste, ziel) {
     var g = ziel || new T.Group();
     liste.forEach(function (t) {
@@ -65,7 +65,7 @@
     if (!aktiv && f.t === 0) return M.wegPunkt(weg, 0);
     return M.pendel(weg, f.t, v, pausen);
   }
-  // Lastwagen kommen von weiter her als in der Schrägansicht (dort endet die Straße am Horizont)
+  // Lastwagen kommen von weit her (im Werftplan endet die Straße am Horizont)
   function vonWeiter(weg) { var w = weg.slice(); w[0] = [Math.min(w[0][0], -1300), w[0][1]]; return w; }
 
   var torOffen = false, schranke = null, torWinkel = 0;
@@ -247,7 +247,7 @@
 
   /* ---------- Wohngebiet: Autos, Spaziergänger mit Hund, Radfahrer ---------- */
   var stadtAutos = [];
-  // Wege aus der Schrägansicht, deren Enden am Horizont liegen, laufen hier bis zum Rand weiter
+  // Wege aus dem Werftplan, deren Enden am Horizont liegen, laufen hier bis zum Rand weiter
   function stadtWeg(weg) {
     return weg.map(function (pt, k) { return (k === 0 || k === weg.length - 1) && pt[0] < 0 ? [-2500, pt[1]] : pt; });
   }
@@ -514,7 +514,7 @@
 
   /* ---------- Geparkte Autos: so viele, wie Leute auf der Werft arbeiten ---- */
   var parkplaetze = [];
-  // Wie in der Schrägansicht: Reihen mit abwechselnd vorwärts/rückwärts eingeparkten Autos. Ein InstancedMesh je
+  // Reihen mit abwechselnd vorwärts/rückwärts eingeparkten Autos. Ein InstancedMesh je
   // Parkplatz, die Autos sind nach Zufallsrang sortiert, so dass „count“ die freien Plätze gleichmäßig verteilt.
   function parkplatzBauen(x0, y0, spalten, reihen, abstand, seed, teiler, min, max) {
     var plaetze = [];
@@ -646,7 +646,7 @@
 
   /* ---------- Aufbau und Bild für Bild ------------------------------------- */
   function bauen() {
-    R = WT.Render3D.intern; I = WT.Render.intern; M = WT.RenderIso.welt();
+    R = WT.Render3D.intern; I = WT.Render.intern; M = WT.Werftplan.welt();
     gruppe = new T.Group();
     R.welt3().add(gruppe);
     rundumMat = new T.MeshStandardMaterial({ color: '#ff9a2a', emissive: '#ff9a2a', emissiveIntensity: 2 });

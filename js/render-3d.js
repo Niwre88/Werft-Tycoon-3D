@@ -1,12 +1,12 @@
 /* ==========================================================================
    Werft-Tycoon – 3D-Ansicht mit Three.js (lib/three.js). Liest nur den
-   Spielstand. Die Maße der Werft kommen aus der Schrägansicht
-   (WT.RenderIso.welt), damit beide Ansichten dieselbe Werft zeigen.
+   Spielstand. Die Maße der Werft kommen aus werftplan.js
+   (WT.Werftplan.welt).
    Funken, Rauch, Texte, Lichtschein und Regen zeichnet render.js weiter auf
    der 2D-Fläche, die über dem 3D-Bild liegt. Dafür rechnet bild() einen
    3D-Punkt in Bildpunkte der 2D-Fläche um.
 
-   Koordinaten wie in der Schrägansicht: x von den Hallen zum Wasser, y quer
+   Koordinaten wie im Werftplan: x von den Hallen zum Wasser, y quer
    dazu, z nach oben. Three.js rechnet andersherum (rechtshändig), darum wird
    y beim Übergeben gespiegelt: Welt (x, y, z) = Three.js (x, -y, z).
    ========================================================================== */
@@ -16,7 +16,7 @@
   var T = root.THREE;
   if (!T) return;   // ohne lib/three.js gibt es keine 3D-Ansicht
 
-  var I, M;                                  // Hilfen aus render.js, Maße aus render-iso.js
+  var I, M;                                  // Hilfen aus render.js, Maße aus werftplan.js
   var renderer = null, welt3, kamera, cv3, cv2, fehler = false;
   var breite = 0, hoehe = 0, FOV = 38;
   var EINHEIT = new T.BoxGeometry(1, 1, 1), EBENE = new T.PlaneGeometry(1, 1);
@@ -1058,7 +1058,7 @@
     if (fehler) return false;
     try {
       I = WT.Render.intern;
-      M = WT.RenderIso.welt();
+      M = WT.Werftplan.welt();
       cv2 = document.getElementById('werft');
       cv3 = document.createElement('canvas');
       cv3.id = 'werft3d';
@@ -1155,9 +1155,8 @@
     delete schiffe[sig.projekt];
     if (p) delete schiffe[p.id];
   }
-  function zeigen(an) { if (cv3) cv3.style.display = an ? '' : 'none'; }
 
-  WT.Render3D = { szene: szene, ort: ort, signal: signal, treffer: treffer, stoerfallTreffer: stoerfallTreffer, zeigen: zeigen,
+  WT.Render3D = { szene: szene, ort: ort, signal: signal, treffer: treffer, stoerfallTreffer: stoerfallTreffer,
     moeglich: function () { return !fehler; },
     markieren: function (id) { markiert = id; },
     kamera: { zoomen: zoomen, schieben: schieben, drehen: drehen, fokus: fokus, ganz: ganz,

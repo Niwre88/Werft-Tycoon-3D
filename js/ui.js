@@ -135,24 +135,15 @@
         modalSchluessel = null;
         aktualisieren(M.stand());
         break;
-      case 'halle':
-        WT.Render.halleZeigen(Number(d.id));
-        hallenwahl(M.stand());
-        break;
       case 'werft-zu':
         tippZeigen(null);
         break;
       case 'zoom':
-        if (!iso()) break;
-        if (d.wert === 'ganz') kameraAnsicht().kamera.ganz();
-        else if (d.wert === 'links' || d.wert === 'rechts') { if (kameraAnsicht().kamera.drehen) kameraAnsicht().kamera.drehen(d.wert === 'links' ? 0.35 : -0.35, 0); }
-        else kameraAnsicht().kamera.zoomen(d.wert === 'rein' ? 1.5 : 1 / 1.5);
+        if (!bild3d()) break;
+        if (d.wert === 'ganz') kam().ganz();
+        else if (d.wert === 'links' || d.wert === 'rechts') kam().drehen(d.wert === 'links' ? 0.35 : -0.35, 0);
+        else kam().zoomen(d.wert === 'rein' ? 1.5 : 1 / 1.5);
         kameraGeaendert();
-        break;
-      case 'ansicht':
-        tippZeigen(null);
-        M.einstellungSetzen('ansicht', WT.Render.modus(naechsteAnsicht()));
-        hallenwahl(M.stand());
         break;
       case 'bericht-zu':
         M.aktion(function (s) { s.bericht = null; return { ok: true }; });
@@ -180,7 +171,7 @@
         M.weiter();
         break;
       case 'stoerfall':      // Eingreifen: Kamera fährt zur Stelle (damit man sieht, wo es war) und der Störfall ist behoben
-        if (iso() && M.stand().stoerfall) { kameraAnsicht().kamera.fokus(M.stand().stoerfall.ort); kameraGeaendert(); }
+        if (bild3d() && M.stand().stoerfall) { kam().fokus(M.stand().stoerfall.ort); kameraGeaendert(); }
         tippZeigen(null);
         M.stoerfallBeheben();
         break;
@@ -691,35 +682,6 @@
     el.modal.classList.remove('versteckt');
   }
 
-  // Ansichten der Reihe nach: 3D → Schrägansicht → Seitenansicht → 3D (ohne WebGL nur die beiden 2D-Ansichten)
-  var ANSICHTEN = {
-    '3d': { naechste: 'iso', name: '3D-Werft', info: 'drehen und zoomen', symbol: 'wuerfel' },
-    iso: { naechste: 'seite', name: 'Schrägansicht', info: 'Werft von oben', symbol: 'wuerfel' },
-    seite: { naechste: '3d', name: 'Seitenansicht', info: 'Halle im Querschnitt', symbol: 'seite' }
-  };
-  function naechsteAnsicht() {
-    var n = ANSICHTEN[WT.Render.modus()].naechste;
-    return n === '3d' && !(WT.Render3D && WT.Render3D.moeglich()) ? 'iso' : n;
-  }
-
-  // Umschalter der Ansicht, in der Seitenansicht dazu Halle 1 | Halle 2
-  function hallenwahl(s) {
-    var box = document.getElementById('hallenwahl');
-    if (!box || !WT.Render.ansicht) return;
-    var modus = WT.Render.modus(), ziel = ANSICHTEN[naechsteAnsicht()];   // der Knopf zeigt, wohin er wechselt
-    box.classList.remove('versteckt');
-    var kamera = document.getElementById('kamera');
-    if (kamera) { kamera.classList.toggle('versteckt', !iso()); kamera.classList.toggle('mit-drehen', modus === '3d'); }
-    var html = '<button data-aktion="ansicht" title="Ansicht wechseln (Taste V)"><span>' + sym(ziel.symbol) + ' ' + ziel.name + '</span>' +
-      '<small>' + ziel.info + '</small></button>';
-    if (modus === 'seite' && s.docks.length > 1) html += s.docks.map(function (d, i) {
-      var p = s.projekte.filter(function (x) { return x.phase === 'dock' && x.dock === i; })[0];
-      return '<button data-aktion="halle" data-id="' + i + '" class="' + (WT.Render.ansicht() === i ? 'aktiv' : '') + '">Halle ' + (i + 1) +
-        '<small>' + (p ? '„' + esc(p.name) + '"' : 'leer') + '</small></button>';
-    }).join('');
-    if (box.innerHTML !== html) box.innerHTML = html;
-  }
-
   /* ---------- Werftbild: Hinweis beim Überfahren, Einstellungen beim Klick -- */
   var tipp = null;   // { id, x, y, fest } solange das Fenster zu sehen ist
 
@@ -728,24 +690,23 @@
     box.id = 'werft-tipp'; box.className = 'versteckt';
     $('buehne').appendChild(box); el.tipp = box;
     function bereich(ev) {
-      if (!iso()) return null;
+      if (!bild3d()) return null;
       var p = WT.Render.punkt(ev);
-      return kameraAnsicht().treffer(p.x, p.y);
+      return WT.Render3D.treffer(p.x, p.y);
     }
     // Ziehen mit gedrückter Maustaste: { x, y, bewegt, dreh }. In 3D dreht die rechte Taste (oder Umschalt + links).
     var zug = null;
     cv.addEventListener('mousedown', function (ev) {
       if (ev.button === 0 || ev.button === 2) zug = { x: ev.clientX, y: ev.clientY, bewegt: false, dreh: ev.button === 2 || ev.shiftKey };
     });
-    cv.addEventListener('contextmenu', function (ev) { if (WT.Render.modus() === '3d') ev.preventDefault(); });
+    cv.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
     window.addEventListener('mouseup', function () { if (zug) setTimeout(function () { zug = null; }, 0); });
     cv.addEventListener('mousemove', function (ev) {
-      if (zug && (ev.buttons & 3) && iso()) {
+      if (zug && (ev.buttons & 3) && bild3d()) {
         if (zug.bewegt || Math.abs(ev.clientX - zug.x) + Math.abs(ev.clientY - zug.y) > 5) {
           if (!zug.bewegt) tippZeigen(null);
           zug.bewegt = true;
-          var drehen = zug.dreh && kameraAnsicht().kamera.drehen;
-          if (drehen) kameraAnsicht().kamera.drehen(-(ev.clientX - zug.x) * 0.008, (ev.clientY - zug.y) * 0.005);
+          if (zug.dreh) kam().drehen(-(ev.clientX - zug.x) * 0.008, (ev.clientY - zug.y) * 0.005);
           else verschieben(zug.x, zug.y, ev.clientX, ev.clientY);
           zug.x = ev.clientX; zug.y = ev.clientY;
           cv.style.cursor = 'grabbing';
@@ -753,32 +714,32 @@
         }
       }
       var id = bereich(ev);
-      cv.style.cursor = id ? 'pointer' : (iso() && (WT.Render.modus() === '3d' || kameraAnsicht().kamera.zoom() > 1.01) ? 'grab' : '');
+      cv.style.cursor = id ? 'pointer' : (bild3d() ? 'grab' : '');
       if (tipp && tipp.fest) return;
       tippZeigen(id ? { id: id, x: ev.clientX, y: ev.clientY, fest: false } : null);
     });
     cv.addEventListener('mouseleave', function () { if (!tipp || !tipp.fest) tippZeigen(null); });
     cv.addEventListener('click', function (ev) {
       if (zug && zug.bewegt) return;   // war Verschieben, kein Klick
-      if (iso() && WT.Main.stand().stoerfall) {
+      if (bild3d() && WT.Main.stand().stoerfall) {
         var q = WT.Render.punkt(ev);
-        if (kameraAnsicht().stoerfallTreffer(q.x, q.y)) { WT.Main.stoerfallBeheben(); return; }
+        if (WT.Render3D.stoerfallTreffer(q.x, q.y)) { WT.Main.stoerfallBeheben(); return; }
       }
       var id = bereich(ev);
       tippZeigen(id ? { id: id, x: ev.clientX, y: ev.clientY, fest: true } : null);
     });
     // Mausrad zoomt an der Mausposition, Doppelklick fährt zum Gebäude
     cv.addEventListener('wheel', function (ev) {
-      if (!iso()) return;
+      if (!bild3d()) return;
       ev.preventDefault();
       var p = WT.Render.punkt(ev);
-      kameraAnsicht().kamera.zoomen(ev.deltaY < 0 ? 1.25 : 0.8, p.x, p.y);
+      kam().zoomen(ev.deltaY < 0 ? 1.25 : 0.8, p.x, p.y);
       kameraGeaendert();
     }, { passive: false });
     cv.addEventListener('dblclick', function (ev) {
-      if (!iso()) return;
+      if (!bild3d()) return;
       var id = bereich(ev), p = WT.Render.punkt(ev);
-      if (id) kameraAnsicht().kamera.fokus(id); else kameraAnsicht().kamera.zoomen(2, p.x, p.y);
+      if (id) kam().fokus(id); else kam().zoomen(2, p.x, p.y);
       kameraGeaendert();
     });
     // Touch: ein Finger verschiebt (nur vergrößert), zwei Finger zoomen und verschieben
@@ -788,17 +749,17 @@
       return { n: t.length, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2, d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
         w: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) };
     }
-    cv.addEventListener('touchstart', function (ev) { if (iso()) finger = fingerStand(ev); }, { passive: true });
+    cv.addEventListener('touchstart', function (ev) { if (bild3d()) finger = fingerStand(ev); }, { passive: true });
     cv.addEventListener('touchmove', function (ev) {
-      if (!finger || !iso()) return;
+      if (!finger || !bild3d()) return;
       var neu = fingerStand(ev);
       if (neu.n !== finger.n) { finger = neu; return; }
-      if (neu.n === 1 && kameraAnsicht().kamera.zoom() <= 1.01) return;   // ungezoomt scrollt ein Finger die Seite
+      if (neu.n === 1 && kam().zoom() <= 1.01) return;   // ungezoomt scrollt ein Finger die Seite
       ev.preventDefault();
       if (neu.n === 2 && finger.d > 0) {
         var p = WT.Render.punkt({ clientX: neu.x, clientY: neu.y });
-        kameraAnsicht().kamera.zoomen(neu.d / finger.d, p.x, p.y);
-        if (kameraAnsicht().kamera.drehen) kameraAnsicht().kamera.drehen(-(neu.w - finger.w), 0);   // 3D: zwei Finger drehen
+        kam().zoomen(neu.d / finger.d, p.x, p.y);
+        kam().drehen(-(neu.w - finger.w), 0);   // zwei Finger drehen
       }
       verschieben(finger.x, finger.y, neu.x, neu.y);
       finger = neu;
@@ -813,6 +774,7 @@
     // Knöpfe + / − / Gesamtansicht unten rechts im Werftbild
     var knoepfe = document.createElement('div');
     knoepfe.id = 'kamera';
+    if (!bild3d()) knoepfe.className = 'versteckt';
     knoepfe.innerHTML = '<button data-aktion="zoom" data-wert="links" class="dreh" title="Nach links drehen (Taste Q, rechte Maustaste ziehen)">⟲</button>' +
       '<button data-aktion="zoom" data-wert="rechts" class="dreh" title="Nach rechts drehen (Taste E)">⟳</button>' +
       '<button data-aktion="zoom" data-wert="rein" title="Vergrößern (Taste +, Mausrad)">+</button>' +
@@ -820,26 +782,23 @@
       '<button data-aktion="zoom" data-wert="ganz" title="Ganze Werft (Taste 0)">⤢</button>';
     $('buehne').appendChild(knoepfe);
   }
-  // Ansicht mit Kamera (3D oder Schrägansicht), sonst null
-  function kameraAnsicht() {
-    var m = WT.Render.modus();
-    return m === '3d' ? WT.Render3D : (m === 'iso' ? WT.RenderIso : null) || null;
-  }
-  function iso() { return !!kameraAnsicht(); }
+  // 3D-Bild da? (ohne WebGL gibt es kein Werftbild, das Spiel läuft trotzdem über die Spalten)
+  function bild3d() { return !!(WT.Render3D && WT.Render3D.moeglich()); }
+  function kam() { return WT.Render3D.kamera; }
   // Bildschirmbewegung (CSS-Pixel) in Bildpunkte umrechnen und die Kamera mitnehmen
   function verschieben(x0, y0, x1, y1) {
     var a = WT.Render.punkt({ clientX: x0, clientY: y0 }), b = WT.Render.punkt({ clientX: x1, clientY: y1 });
-    kameraAnsicht().kamera.schieben(b.x - a.x, b.y - a.y);
+    kam().schieben(b.x - a.x, b.y - a.y);
   }
   // Ungezoomt darf ein Finger die Seite scrollen, gezoomt verschiebt er das Bild
   function kameraGeaendert() {
-    $('werft').style.touchAction = iso() && kameraAnsicht().kamera.zoom() > 1.01 ? 'none' : 'pan-y';
+    $('werft').style.touchAction = bild3d() && kam().zoom() > 1.01 ? 'none' : 'pan-y';
   }
 
   function tippZeigen(neu) {
     tipp = neu;
-    [WT.RenderIso, WT.Render3D].forEach(function (a) { if (a) a.markieren(neu && neu.id); });
-    var s = WT.Main.stand(), info = neu && iso() && werftInfo(s, neu.id);
+    if (WT.Render3D) WT.Render3D.markieren(neu && neu.id);
+    var s = WT.Main.stand(), info = neu && bild3d() && werftInfo(s, neu.id);
     if (!info) { el.tipp.className = 'versteckt'; tipp = null; return; }
     var html = (neu.fest ? '<button class="leise zu" data-aktion="werft-zu" title="Schließen (Esc)">✕</button>' : '') +
       '<b class="titel">' + info.titel + '</b>' + info.text +
@@ -945,7 +904,7 @@
   var tut = null;   // { art: 'tour' | Schlüssel aus TUT_WANN, nr } solange eine Karte offen ist
 
   function tutorialPruefen(s) {
-    if (tut || !s.tutorial || s.status !== 'laeuft') return;
+    if (tut || !s.tutorial || s.status !== 'laeuft' || WT.Emsfahrt.offen()) return;   // nicht über dem Minispiel
     var g = s.tutorial.gesehen;
     if (!g.tour) { if (!s.entscheidung) tutZeigen('tour', 0); return; }   // Tour erst nach dem Willkommensfenster
     for (var art in TUT_WANN) if (!g[art] && TUT_WANN[art](s)) { tutZeigen(art, 0); return; }
@@ -1028,7 +987,6 @@
   function tutorialOffen() { return !!tut; }
 
   function aktualisieren(s) {
-    hallenwahl(s);
     kopf(s);
     projekte(s);
     angebote(s);
@@ -1052,14 +1010,14 @@
   // Hinweisleiste zum Störfall, läuft jedes Bild: nur Breite der Uhr ändern, Text nur bei Wechsel
   var stoerVorher = '';
   function stoerfallAnzeigen(info, anteil) {
-    var box = el.stoerfall, schluessel = info ? info.titel + WT.Render.modus() : '';
+    var box = el.stoerfall, schluessel = info ? info.titel : '';
     if (schluessel !== stoerVorher) {
       stoerVorher = schluessel;
       box.classList.toggle('versteckt', !info);
       if (info) {
         box.querySelector('b').textContent = info.titel + '!';
         box.querySelector('button').textContent = 'Eingreifen';
-        box.title = iso() ? 'Behebt den Störfall. Geht auch per Klick aufs blinkende Warnzeichen im Werftbild.' : '';
+        box.title = 'Behebt den Störfall. Geht auch per Klick aufs blinkende Warnzeichen im Werftbild.';
       }
     }
     if (info) box.querySelector('.uhr i').style.width = Math.round(anteil * 100) + '%';
