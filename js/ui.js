@@ -899,6 +899,11 @@
         return { titel: sym('buero') + ' Verwaltung', text: '<div>Konto <b>' + L.euro(s.geld) + '</b> · Baukredit <b>' + L.euro(s.kredit) + '</b> von ' + L.euro(L.kreditLinie(s)) +
           '</div><div class="klein">Ruf ' + Math.round(s.ruf) + ' · Materialpreis ' + Math.round(s.preisIndex * 100) + ' %</div>',
           knoepfe: '<div class="zeile">' + kreditKnopf(s, 'auf', 'Kredit aufnehmen') + kreditKnopf(s, 'ab', 'Kredit tilgen') + '</div>' + ausbauEintrag(s, 'verwaltung') };
+      case 'ort':
+        var ortN = s.ort || 0, naechste = D.ort.stufen[ortN];
+        return { titel: sym('ort') + ' Papenburg', text: '<div>' + (ortN ? 'Zuletzt gebaut: <b>' + D.ort.stufen[ortN - 1].name + '</b>' : 'Ein ruhiger Ort an der Ems.') + '</div>' +
+          '<div class="klein">' + leute + ' Leute auf der Werft · ' + Math.max(0, L.leihFrei(s)) + ' Leiharbeiter frei auf dem Markt</div>' +
+          '<div class="klein">' + (naechste ? 'Ab ' + naechste.ab + ' Leuten auf der Werft: ' + naechste.name + ' (Leiharbeitsmarkt +' + D.ort.leihMarkt + ').' : 'Der Ort ist fertig gewachsen.') + '</div>' };
       case 'kantine':
         return { titel: sym('besteck') + ' Kantine', text: '<div>' + leute + ' Leute auf der Werft · Erschöpfung <b>' + Math.round(s.muede || 0) + ' %</b></div>' +
           '<div class="klein">' + ((s.muede || 0) >= 30 ? 'Die Kaffeemaschine läuft heiß. Weniger „Unter Druck“ hilft.' : 'Heute gibt es Labskaus. Die Stimmung ist gut.') + '</div>' };

@@ -67,11 +67,25 @@
   var TUER = ['#2d5a3c', '#7b2d26', '#24476b', '#e9e5da', '#c9a227'];
   var haeuser = null;
 
-  // Häuser einmal anlegen: Reihen entlang der Straßen, jedes etwas anders
+  // Was im Ort je Wachstumsstufe dazukommt (ort = ab welcher Stufe, siehe data.js „ort“)
+  var ORT_BAUTEN = [
+    { art: 'strasse', ort: 2, r: [-1500, 710, 288, 730] }, { art: 'strasse', ort: 2, r: [272, 600, 288, 730] },
+    { art: 'parkplatz', ort: 2, r: [300, 602, 420, 634] }, { art: 'markt', ort: 2, r: [300, 640, 420, 700] },
+    { art: 'schule', ort: 3, r: [-780, -200, -610, -150] }, { art: 'sportplatz', ort: 3, r: [-780, -135, -610, -50] },
+    { art: 'strasse', ort: 4, r: [-1500, 820, 288, 840] }, { art: 'strasse', ort: 4, r: [272, 730, 288, 840] },
+    { art: 'kirche', ort: 4, r: [305, 750, 345, 805] }, { art: 'gemeinde', ort: 4, r: [365, 760, 440, 805] },
+    { art: 'windrad', ort: 4, x: 180, y: -950 }, { art: 'windrad', ort: 4, x: 430, y: -1180 },
+    { art: 'windrad', ort: 4, x: 210, y: -1450 }, { art: 'windrad', ort: 4, x: 470, y: -1720 }
+  ];
+  var ortFlaechen = [];   // Umriss je Häuserreihe für das Hinweisfenster
+
+  // Häuser einmal anlegen: Reihen entlang der Straßen, jedes etwas anders.
+  // Hinter dem früheren Horizont (Schrägansicht) und in neuen Reihen stehen Häuser erst ab Ortsstufe „ort“.
   function siedlungAnlegen() {
     haeuser = [];
     var n = 0;
-    function reihe(x0, x1, y, d) {
+    function reihe(x0, x1, y, d, ort) {
+      var flaeche = { x0: x1, x1: x0, y0: y, y1: y + d + 14, ort: 9 };
       for (var x = x0; x < x1; n++) {
         var r = function (k) { return zufall(n * 13 + k); };
         var w = 30 + Math.floor(r(1) * 4) * 8, wahl = r(2), dd = d - Math.floor(r(5) * 3) * 4;
@@ -82,14 +96,24 @@
           wand: WAND[Math.floor(r(7) * WAND.length)], dach: DACH[Math.floor(r(8) * DACH.length)], tuer: TUER[Math.floor(r(9) * TUER.length)],
           schorn: art !== 'block' && r(10) < 0.6, garten: art !== 'block', baum: r(11) < 0.55,
           auto: r(12) < 0.5 ? AUTO[Math.floor(r(13) * AUTO.length)] : null };
-        if (hs.x + hs.y + (w + dd) / 2 > HORIZONT + 40) haeuser.push(hs);
+        hs.ort = Math.max(ort || 0, hs.x + hs.y + (w + dd) / 2 > HORIZONT + 40 ? 0 : 1);
+        haeuser.push(hs);
+        flaeche.x0 = Math.min(flaeche.x0, x - 8); flaeche.x1 = Math.max(flaeche.x1, x + w + 8); flaeche.ort = Math.min(flaeche.ort, hs.ort);
         x += w + 24 + Math.floor(r(14) * 3) * 8;
       }
+      ortFlaechen.push(flaeche);
     }
     reihe(110, 530, -382, 38);    // hinterste Reihe, nördlich vom Kanal
     reihe(10, 590, -298, 38);     // an der Straße, Nordseite
     reihe(10, 515, -201, 34);     // Südseite, Gärten zur Werft
     reihe(-860, 260, 618, 36);    // vor der Werft
+    reihe(-560, 10, -298, 38, 1);         // Ort wächst: Kanalstraße nach Westen
+    reihe(-560, 0, -201, 34, 1);
+    reihe(-1500, -870, 618, 36, 1);       // Vorstadt nach Westen
+    reihe(-1450, 250, 745, 36, 2);        // Neubaugebiet am Acker
+    reihe(-1500, -600, -298, 38, 3);      // Kanalstraße, weiter draußen
+    reihe(-1500, -800, -201, 34, 3);
+    reihe(-1450, 250, 855, 36, 4);        // zweites Neubaugebiet
     // zwei Bauernhöfe zwischen den Feldern: lang, flach, großes Dach
     [[250, -470], [436, -585]].forEach(function (q, i) {
       haeuser.push({ id: 900 + i, x: q[0], y: q[1], w: 34, d: 62, art: 'giebelY', h: 10, dh: 20, wand: '#8e4a38', dach: i ? '#4a4f55' : '#9c4a3a',
@@ -379,7 +403,7 @@
     return { WZ: WZ, KAI: KAI, UFER: UFER, HALLEN: HALLEN, GELAENDE: GELAENDE, TOR_X: TOR_X, FERTIGUNG: FERTIGUNG,
       SOZIAL: SOZIAL, KANTINE: KANTINE, VERWALTUNG: VERWALTUNG, LAGER: LAGER, STAHL: STAHL, CONTAINER: CONTAINER,
       PIER: PIER, PIER_X: PIER_X, AUSSER: AUSSER, KRAENE: KRAENE, KANAL: KANAL, DEICH: DEICH, VORSTADT: VORSTADT,
-      PARKPLATZ: PARKPLATZ, ROH: ROH, haeuser: haeuser, strassen: strassen(), masse: masse, breite: breite, kielSchwimmend: kielSchwimmend,
+      PARKPLATZ: PARKPLATZ, ROH: ROH, haeuser: haeuser, ORT_BAUTEN: ORT_BAUTEN, AUTO_FARBEN: AUTO, ortFlaechen: ortFlaechen, strassen: strassen(), masse: masse, breite: breite, kielSchwimmend: kielSchwimmend,
       liegeY: liegeY, amPier: amPier, kraeneVon: kraeneVon,
       // für Fahrzeuge, Leute und Verkehr (render-3d-leben.js)
       HORIZONT: HORIZONT, STADT: STADT, PIERWEG: PIERWEG, WEGE: WEGE, GAENGE: GAENGE, GANG_HELM: GANG_HELM, LATERNEN: LATERNEN,

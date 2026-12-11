@@ -319,6 +319,16 @@
     });
   }
 
+  // Der Ort wächst mit der Belegschaft (Stufe sinkt nie wieder)
+  function belegschaft(s) { return GEWERKE.reduce(function (a, g) { return a + s.personal[g].stamm + s.personal[g].leih; }, 0); }
+  function ortWoche(s, signale) {
+    var st = D.ort.stufen[s.ort || 0];
+    if (!st || belegschaft(s) < st.ab) return;
+    s.ort = (s.ort || 0) + 1;
+    signale.push({ typ: 'ort', name: st.name });
+    log(s, 'Papenburg wächst: ' + st.name + '. ' + st.text + ' Leiharbeitsmarkt +' + D.ort.leihMarkt + '.', 'gut');
+  }
+
   // Stahl auf Vorrat: menge = Grundwert in Euro (Preis 100 %), index = durchschnittlicher Einkaufspreis
   function lagerPlatz(s) { return wirkung(s, 'lager'); }
   function vorratKaufen(s) {
@@ -642,7 +652,7 @@
   function leihFrei(s) {
     var summe = 0;
     GEWERKE.forEach(function (g) { summe += s.personal[g].leih; });
-    return stufe(s).leihMarkt - summe;
+    return stufe(s).leihMarkt + (s.ort || 0) * D.ort.leihMarkt - summe;
   }
 
   // Wie viele Leute fehlen wegen Erschöpfung (krank)?
@@ -1356,6 +1366,7 @@
     emsJahr(s);
     kriseWoche(s);
     ausbauWoche(s, signale);
+    ortWoche(s, signale);
     standorteWoche(s, signale);
     phasenPruefen(s, signale);
     angeboteAuffuellen(s, false);
@@ -1472,7 +1483,7 @@
     personalAendern: personalAendern, tempoSetzen: tempoSetzen, entscheiden: entscheiden,
     entscheidungAnzeige: entscheidungAnzeige, qualitaet: qualitaet, kalender: kalender,
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
-    ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
+    belegschaft: belegschaft, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
     unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
     freiesDock: freiesDock, stufe: stufe, leihFrei: leihFrei, krankFaktor: krankFaktor, maxProGewerk: maxProGewerk, kannAnnehmen: kannAnnehmen, aktivePakete: aktivePakete, ablaufIndex: ablaufIndex,
     kannArbeiten: kannArbeiten, bedarf: bedarf, lohnProWoche: lohnProWoche,

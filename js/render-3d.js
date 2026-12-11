@@ -25,6 +25,7 @@
   var licht = {}, himmel = {}, wasserMat, wellen;
   var hallenGruppe = null, hallenStand = '', hallen = [], kraene = [], lagerGruppe = null, lagerStand = -1;
   var festeZonen = [], hallenZonen = [], zonen = [];
+  var ortGruppe = null, ortStand = -1, ortZonen = [], rotoren = [];
   var schiffe = {}, geister = [], modelle = {}, schlepperPool = [];
   var imDock = [], amKai = [];               // Schiffe dieses Bilds, für Gerüste und Leute (render-3d-leben.js)
   var nachtMats = [], lampenMats = [], lampen = [], nachtLichter = [];   // Lampen: Orte für den Lichtschein
@@ -290,10 +291,111 @@
     // Bäume und Siedlung
     for (var b = 0; b < 9; b++) baum(-420 + b * 31 + zufall(b) * 8, 120 + zufall(b + 9) * 55, 9 + zufall(b + 3) * 3, g);
     for (var tx = M.TOR_X + 20; tx < K; tx += 46) baum(tx + zufall(tx) * 10, G.y1 + 10, 9 + zufall(tx + 1) * 3, g);
-    M.haeuser.forEach(function (h) { haus(h, g); });   // geparkte Autos: render-3d-leben.js, je nach Belegschaft
-    festeZonen = z;
+    festeZonen = z;   // Häuser des Orts: ortBauen (wachsen mit der Werft)
     return g;
   }
+
+  /* ---------- Der Ort: Häuser, Straßen, Markt, Schule, Kirche, Windräder ---- */
+  // Gleiche Materialien werden zu einem Körper zusammengefasst: wenige Zeichenaufrufe für Hunderte Häuser.
+  function zusammenfassen(quelle) {
+    quelle.updateMatrixWorld(true);
+    var toepfe = new Map(), v = new T.Vector3(), nm = new T.Matrix3();
+    quelle.traverse(function (o) {
+      if (!o.isMesh) return;
+      var geo = o.geometry, mats = Array.isArray(o.material) ? o.material : [o.material], idx = geo.index;
+      var anzahl = idx ? idx.count : geo.attributes.position.count;
+      var teile = geo.groups.length ? geo.groups : [{ start: 0, count: anzahl, materialIndex: 0 }];
+      nm.getNormalMatrix(o.matrixWorld);
+      teile.forEach(function (t) {
+        var m = mats[t.materialIndex] || mats[0], topf = toepfe.get(m);
+        if (!topf) toepfe.set(m, topf = { pos: [], nor: [], uv: [], schatten: false });
+        topf.schatten = topf.schatten || o.castShadow;
+        for (var i = t.start; i < Math.min(t.start + t.count, anzahl); i++) {
+          var k = idx ? idx.getX(i) : i;
+          v.fromBufferAttribute(geo.attributes.position, k).applyMatrix4(o.matrixWorld);
+          topf.pos.push(v.x, v.y, v.z);
+          v.fromBufferAttribute(geo.attributes.normal, k).applyMatrix3(nm).normalize();
+          topf.nor.push(v.x, v.y, v.z);
+          if (geo.attributes.uv) topf.uv.push(geo.attributes.uv.getX(k), geo.attributes.uv.getY(k)); else topf.uv.push(0, 0);
+        }
+      });
+      if (!geo.userData.geteilt) geo.dispose();
+    });
+    var g = new T.Group();
+    toepfe.forEach(function (topf, m) {
+      var geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(topf.pos, 3));
+      geo.setAttribute('normal', new T.Float32BufferAttribute(topf.nor, 3));
+      geo.setAttribute('uv', new T.Float32BufferAttribute(topf.uv, 2));
+      setzen(new T.Mesh(geo, m), g, topf.schatten);
+    });
+    return g;
+  }
+
+  function ortBauen(stufe) {
+    var roh = new T.Group(), z = [], weiss = mat('#eef0f2', { roughness: 0.5 });
+    rotoren = [];
+    M.haeuser.forEach(function (h) { if (h.ort <= stufe) haus(h, roh); });   // geparkte Autos der Werft: render-3d-leben.js
+    M.ortFlaechen.forEach(function (f) { if (f.ort <= stufe) zone(z, 'ort', f.x0, f.y0 - 4, 0, f.x1, f.y1, 25); });
+    M.ORT_BAUTEN.forEach(function (b) {
+      if (b.ort > stufe) return;
+      var r = b.r;
+      if (r) zone(z, 'ort', r[0], r[1], 0, r[2], r[3], 30);
+      if (b.art === 'strasse') platte(r[0], r[1], r[2], r[3], 0.5, BM.teer, roh);
+      if (b.art === 'parkplatz') {
+        platte(r[0], r[1], r[2], r[3], 0.5, BM.teer, roh);
+        for (var a = 0; a < 6; a++) if (zufall(a + 40) < 0.7) auto(r[0] + 10 + a * 18, (r[1] + r[3]) / 2, false, M.AUTO_FARBEN[a % M.AUTO_FARBEN.length], roh);
+      }
+      if (b.art === 'markt') {   // flacher Markt mit rotem Band und Glaseingang zum Parkplatz
+        gebaeude(r, 0, 12, '#e9e5da', '#5d6268', 6, 3, 1, roh);
+        kasten(r[0], r[1] - 0.8, 8, r[2], r[1], 12, mat('#c0392b'), roh);
+        kasten(r[0] + 45, r[1] - 0.6, 0, r[0] + 75, r[1], 7, mat('#5d8fb0', { metalness: 0.3, roughness: 0.2 }), roh);
+      }
+      if (b.art === 'schule') {
+        gebaeude(r, 0, 18, '#c9a66b', '#5e3a2c', 10, 3, 2, roh);
+        kasten(r[0] + 70, r[3], 0, r[0] + 100, r[3] + 8, 8, mat('#5e3a2c'), roh);   // Vordach
+      }
+      if (b.art === 'sportplatz') {
+        platte(r[0], r[1], r[2], r[3], 0.4, mat('#a04a3a'), roh);
+        platte(r[0] + 10, r[1] + 10, r[2] - 10, r[3] - 10, 0.45, mat('#4f8a3c'), roh);
+        platte((r[0] + r[2]) / 2 - 0.5, r[1] + 10, (r[0] + r[2]) / 2 + 0.5, r[3] - 10, 0.5, weiss, roh);
+        [r[0] + 12, r[2] - 14].forEach(function (x) { kasten(x, (r[1] + r[3]) / 2 - 6, 0, x + 2, (r[1] + r[3]) / 2 + 6, 5, weiss, roh); });
+      }
+      if (b.art === 'kirche') {   // Backsteinkirche: Schiff mit Satteldach, Turm mit Spitzhelm zur Straße
+        var x0 = r[0], x1 = r[2], ym = r[3] - 18, tx = (x0 + x1) / 2;
+        gebaeude([x0, r[1], x1, ym], 0, 16, '#8e4a38', '#4a4f55', 0, 0, 1, roh, false, true);
+        prisma([[x0 - 1.5, 16], [x1 + 1.5, 16], [tx, 32]], 'y', r[1] - 1.5, ym + 1.5, jahresDach('#4a4f55'), roh);
+        gebaeude([tx - 8, ym, tx + 8, r[3]], 0, 40, '#8e4a38', '#4a4f55', 0, 0, 1, roh, false, true);
+        var helm = setzen(new T.Mesh(new T.ConeGeometry(11.3, 26, 4), jahresDach('#3f5a52')), roh);
+        helm.rotation.set(Math.PI / 2, Math.PI / 4, 0);
+        helm.position.copy(V(tx, (ym + r[3]) / 2, 53));
+      }
+      if (b.art === 'gemeinde') {
+        gebaeude(r, 0, 10, '#d8cdb8', '#7b3b30', 5, 3, 1, roh);
+        prisma([[r[1] - 1.5, 10], [r[3] + 1.5, 10], [(r[1] + r[3]) / 2, 20]], 'x', r[0] - 1.5, r[2] + 1.5, jahresDach('#7b3b30'), roh);
+      }
+      if (b.art === 'windrad') {   // Turm und Gondel fest, der Rotor dreht sich (szene)
+        walze(b.x, b.y, 0, 110, 2.2, weiss, roh);
+        kasten(b.x - 4, b.y - 2.5, 107, b.x + 7, b.y + 2.5, 113, weiss, roh);
+        var rotor = new T.Group();
+        rotor.position.copy(V(b.x + 8, b.y, 110));
+        rotor.rotation.x = zufall(b.y) * 6;
+        for (var f = 0; f < 3; f++) {
+          var blatt = new T.Group();
+          kasten(-0.5, -1.4, 2, 0.5, 1.4, 48, weiss, blatt).castShadow = false;
+          blatt.rotation.x = f * Math.PI * 2 / 3;
+          rotor.add(blatt);
+        }
+        rotoren.push(rotor);
+      }
+    });
+    var g = zusammenfassen(roh);
+    rotoren.forEach(function (r) { g.add(r); });
+    ortZonen = z;
+    return g;
+  }
+  var dachCache = {};
+  function jahresDach(farbe) { return dachCache[farbe] || (dachCache[farbe] = jahresMat(farbe, '#eef2f4')); }
 
   function haus(h, g) {
     var x0 = h.x, y0 = h.y, x1 = h.x + h.w, y1 = h.y + h.d;
@@ -304,7 +406,7 @@
     var flach = h.art === 'flach' || h.art === 'block', stock = Math.max(1, Math.floor(h.h / 8.5));
     gebaeude([x0, y0, x1, y1], 0, h.h, h.wand, h.dach, h.art === 'block' ? 5 : (h.w >= 46 ? 4 : 2), h.d >= 36 ? 2 : 1, stock, g);
     if (!flach) {
-      var dach = jahresMat(h.dach, '#eef2f4');
+      var dach = jahresDach(h.dach);
       if (h.art === 'giebelX') prisma([[y0 - 1.5, h.h], [y1 + 1.5, h.h], [(y0 + y1) / 2, h.h + h.dh]], 'x', x0 - 1.5, x1 + 1.5, dach, g);
       else prisma([[x0 - 1.5, h.h], [x1 + 1.5, h.h], [(x0 + x1) / 2, h.h + h.dh]], 'y', y0 - 1.5, y1 + 1.5, dach, g);
       if (h.schorn) kasten(x0 + h.w * 0.7, y0 + h.d * 0.3, h.h, x0 + h.w * 0.7 + 3, y0 + h.d * 0.3 + 3, h.h + h.dh + 3, mat('#6b4a3e'), g);
@@ -1124,6 +1226,16 @@
       welt3.add(hallenGruppe);
       hallenStand = stand;
     }
+    if ((s.ort || 0) !== ortStand) {   // Ort neu bauen, wenn er gewachsen ist
+      if (ortGruppe) {
+        welt3.remove(ortGruppe);
+        ortGruppe.traverse(function (o) { if (o.isMesh && !o.geometry.userData.geteilt) o.geometry.dispose(); });
+      }
+      ortStand = s.ort || 0;
+      ortGruppe = ortBauen(ortStand);
+      welt3.add(ortGruppe);
+    }
+    rotoren.forEach(function (r) { r.rotation.x += dt * 1.1; });
     groesseAnpassen();
     var aus = ausdocken(s, dt);
     kameraAusdocken(aus);
@@ -1134,7 +1246,7 @@
     blocklager(s);
     var dyn = schiffeZeichnen(s, dt, tempo, aus, z);
     var leben = WT.Leben3D ? WT.Leben3D.schritt(s, dt, z, wetter, aus) : [];   // Fahrzeuge, Leute, Tiere, Verkehr
-    zonen = festeZonen.concat(hallenZonen, dyn, leben);
+    zonen = festeZonen.concat(hallenZonen, ortZonen, dyn, leben);
     fertigungFunken(s);
     markeZeigen(s);
     renderer.render(welt3, kamera);

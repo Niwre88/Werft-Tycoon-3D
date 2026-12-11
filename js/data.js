@@ -410,6 +410,19 @@
     },
     vorrat: { schritt: 250000 },    // Stahl auf Vorrat kaufen: so viel (zum Preis 100 %) je Klick
 
+    // Der Ort wächst mit der Werft: Eine Stufe kommt dazu, sobald die Belegschaft (Stamm + Leih) einmal
+    // so groß war. Häuser bleiben stehen, auch wenn später Leute gehen. Je Stufe gibt der Markt
+    // leihMarkt Leiharbeiter mehr her (es wohnen mehr Leute in der Gegend). Wo gebaut wird: werftplan.js.
+    ort: {
+      leihMarkt: 3,
+      stufen: [
+        { ab: 30, name: 'Neue Häuser an der Kanalstraße', text: 'Die Lücken an der Kanalstraße und an der Vorstadt werden zugebaut.' },
+        { ab: 45, name: 'Neubaugebiet am Acker mit Supermarkt', text: 'Hinter der Vorstadt entsteht eine neue Straße. Der Supermarkt hat sonntags zu.' },
+        { ab: 65, name: 'Neue Grundschule', text: 'Die Kinder der Werftleute brauchen Platz. Die Schule bekommt einen Sportplatz.' },
+        { ab: 90, name: 'Gemeindezentrum und Windpark', text: 'Ein zweites Neubaugebiet, ein Gemeindezentrum mit Kirchturm und Windräder auf den Feldern.' }
+      ]
+    },
+
     // Partnerwerften (Vorbild: Rostock-Warnemünde und Turku, siehe RECHERCHE.md). Werte erfunden.
     // Sie bauen einen Teil der Arbeit vorab; das Modul kommt schwimmend bzw. per Schiff nach Papenburg.
     partner: {

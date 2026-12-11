@@ -15,6 +15,7 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 
 - Ereignisse mit Entscheidungen, Störfälle, Werftziele, Erschöpfung bei zu viel Druck, eine Krise, die man überstehen muss.
 - Werft ausbauen: Laserschneidanlage, Schweißroboter, stärkere Kräne, Schwerlastkran, Stahllager für Vorratskäufe,
   Einkauf und Controlling, Gesundheitsraum, Dockhalle 2. Jeder Ausbau kostet, braucht Bauzeit und Unterhalt und ist in 3D zu sehen.
+- Papenburg wächst mit deiner Werft: neue Straßenzüge, Supermarkt, Schule, Kirche und Windräder, dazu mehr Leiharbeiter auf dem Markt.
 - Drei Schwierigkeitsstufen, Tag und Nacht, Wetter, Jahreszeiten.
 
 ## Die 3D-Werft

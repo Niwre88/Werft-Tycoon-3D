@@ -35,6 +35,7 @@
     if (bisSignal && sig.some(function (x) { return x.typ === bisSignal; })) { R.signale(sig, s); gefunden = true; break; }
   }
   if (q.get('wetter')) s.wetter = q.get('wetter');
+  if (q.get('ort')) s.ort = Number(q.get('ort'));   // ?ort=0..4 -> Wachstumsstufe des Orts
   // ?ausbau=bau -> überall Stufe 1 fertig und die nächste im Bau (Dockhalle 2 zu 70 % gebaut)
   // ?ausbau=fertig -> alle Gebäude voll ausgebaut, Dockhalle 2 in Betrieb
   if (q.get('ausbau')) {
