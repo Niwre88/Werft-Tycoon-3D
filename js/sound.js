@@ -13,8 +13,39 @@
 
   // iPhone/iPad: Ohne diese Angabe gilt Web Audio als „Umgebungston“ und bleibt stumm,
   // sobald der Lautlos-Schalter an ist. „playback“ klingt wie ein Video (Safari ab 16.4).
+  // Zweiter Weg für iPhone/iPad, falls audioSession nicht greift (z. B. im eingebetteten Artefakt):
+  // Ein stilles, endlos laufendes <audio>-Element stellt das Gerät auf „Medienwiedergabe“.
+  // Dann ist auch Web Audio trotz Lautlos-Schalter hörbar. Muss im Antippen starten.
+  var IOS = !!(root.navigator && (/iPad|iPhone|iPod/.test(root.navigator.userAgent) ||
+    (root.navigator.platform === 'MacIntel' && root.navigator.maxTouchPoints > 1)));
+  var stille = null;
+
+  function stilleWav() {   // 0,5 s Stille, 8 Bit, 8000 Hz, mono
+    var n = 4000, b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+    function text(o, t) { for (var i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); }
+    text(0, 'RIFF'); v.setUint32(4, 36 + n, true); text(8, 'WAVEfmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    text(36, 'data'); v.setUint32(40, n, true);
+    for (var i = 44; i < b.length; i++) b[i] = 128;   // 128 = Nulllinie bei 8 Bit
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  }
+
+  function stilleSpielen() {
+    if (!IOS || !root.document || root.document.hidden) return;
+    try {
+      if (!stille) {
+        stille = root.document.createElement('audio');
+        stille.src = stilleWav(); stille.loop = true;
+        stille.setAttribute('playsinline', ''); stille.setAttribute('x-webkit-airplay', 'deny');
+      }
+      if (stille.paused) { var p = stille.play(); if (p && p.catch) p.catch(function () { /* nächstes Antippen */ }); }
+    } catch (e) { /* Ton ist Beiwerk */ }
+  }
+
   function iosTonFreigeben() {
     try { if (root.navigator && root.navigator.audioSession) root.navigator.audioSession.type = 'playback'; } catch (e) { /* älteres Safari */ }
+    stilleSpielen();
   }
 
   // Wieder anwerfen: iOS hält den Ton auch „interrupted“ an (Anruf, App gewechselt), nicht nur „suspended“
@@ -185,9 +216,26 @@
   // (touchend/click), nicht schon beim Aufsetzen des Fingers, deshalb alle vier.
   if (root.document) {
     ['pointerdown', 'touchend', 'click', 'keydown'].forEach(function (art) { root.document.addEventListener(art, starten, true); });
-    root.document.addEventListener('visibilitychange', function () { if (!root.document.hidden) aufwecken(); });
+    root.document.addEventListener('visibilitychange', function () {
+      if (root.document.hidden) { if (stille) stille.pause(); }   // sonst Wiedergabe-Anzeige im Sperrbildschirm
+      else { aufwecken(); stilleSpielen(); }
+    });
   }
 
   function zustand() { return ac ? ac.state : 'noch nicht gestartet'; }
-  WT.Sound = { spiele: spiele, einstellen: einstellen, zustand: zustand, namen: Object.keys(KLAENGE) };
+
+  // Für den Knopf „Ton testen“ in den Einstellungen: spielt das Horn, auch wenn Töne aus sind,
+  // und beschreibt, was der Browser meldet (hilft bei der Fehlersuche auf dem Handy).
+  function testen() {
+    starten();
+    if (ac && KLAENGE.horn) { try { KLAENGE.horn(); } catch (e) { /* siehe Bericht */ } }
+  }
+  function bericht() {
+    var namen = { running: 'läuft', suspended: 'angehalten (einmal tippen)', interrupted: 'unterbrochen (einmal tippen)', closed: 'geschlossen' };
+    var teile = ['Ton: ' + (ac ? (namen[ac.state] || ac.state) : 'noch nicht gestartet (einmal tippen)')];
+    if (root.navigator && root.navigator.audioSession) teile.push('Wiedergabe-Art: ' + root.navigator.audioSession.type);
+    if (IOS) teile.push('iPhone-Freischaltung: ' + (stille && !stille.paused ? 'aktiv' : 'noch nicht aktiv'));
+    return teile.join(' · ');
+  }
+  WT.Sound = { spiele: spiele, einstellen: einstellen, zustand: zustand, testen: testen, bericht: bericht, namen: Object.keys(KLAENGE) };
 })(typeof window !== 'undefined' ? window : globalThis);
