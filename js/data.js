@@ -460,6 +460,14 @@
           text: 'Strömung und Festigkeit am Rechner statt im Versuch: Forschung geht ein Drittel schneller.',
           wirkung: { forschungTempo: 0.33 } }
       ] },
+      lehre: { name: 'Lehrwerkstatt', stufen: [
+        { name: 'Lehrwerkstatt', kosten: 600000, wochen: 8, unterhalt: 1500, ruf: 30,
+          text: 'Eine Halle mit Werkbänken und Schweißkabinen. Jeden August fangen Azubis an, nach zwei Jahren sind sie Stammkräfte.',
+          wirkung: { azubis: 3 } },
+        { name: 'Ausbildungszentrum mit Schweißschule', kosten: 1100000, wochen: 10, unterhalt: 3000, ruf: 50,
+          text: 'Doppelt so viele Plätze und eine eigene Schweißschule: Alle arbeiten etwas sauberer.',
+          wirkung: { azubis: 3, qualitaet: { alle: 1 } } }
+      ] },
       klasse: { name: 'Klassifikation', stufen: [
         { name: 'Büro von Seefest e.V. auf der Werft', kosten: 500000, wochen: 6, unterhalt: 2500, ruf: 40,
           text: 'Die Gutachter ziehen aufs Gelände. Sie schauen öfter vorbei, finden Mängel früher, und die Abnahme geht leichter.',
@@ -621,6 +629,22 @@
     ],
 
     // Alle Kunden erfunden.
+    // Ausbildung: Azubis beginnen jedes Jahr in KW startKw (1. August), lernen dauer Wochen, kosten lohn je Woche und werden dann
+    // Stammkräfte ohne Einstellkosten. Jede selbst ausgebildete Stammkraft hebt die Qualität im Gewerk um qualitaetJe (höchstens max).
+    // reihe: in diese Gewerke gehen die Azubis der Reihe nach. Schon in der Ausbildung helfen sie mit: je Azubi hilfe mehr Leistung im Gewerk.
+    lehre: { startKw: 32, dauer: 104, lohn: 900, hilfe: 0.03, qualitaetJe: 1, qualitaetMax: 4,
+      reihe: ['stahl', 'elektro', 'maschine', 'stahl', 'innenausbau', 'technik'] },
+    // Meister: höchstens eine Person je Gewerk, ab Ruf ab. Erst nach der Einarbeitung wirksam. Nach dienst Wochen Ruhestand,
+    // vorwarnung Wochen vorher kommt der Hinweis: Wer jetzt eine Nachfolge einstellt, hat keine Lücke.
+    // Mit eigenem Nachwuchs (Lehrwerkstatt) kommt die Nachfolge aus den eigenen Reihen: ohne Antrittsgeld und gleich eingearbeitet.
+    meister: { ab: 30, gehalt: 3200, antritt: 30000, einarbeitung: 8, vorwarnung: 26, dienst: [180, 300], leistung: 0.06, qualitaet: 4,
+      namen: {
+        stahl: ['Anke Tammen', 'Hinrich Bruns', 'Okke Janssen', 'Gesine Poppen'],
+        maschine: ['Gerd Ihnen', 'Talea Freese', 'Remmer Lüpkes', 'Hilke Bents'],
+        elektro: ['Insa Wübben', 'Folkert Gerdes', 'Imke Saathoff', 'Uwe Kramer'],
+        technik: ['Tjark Buss', 'Swantje Hayen', 'Enno Schoon', 'Meike Rademacher'],
+        innenausbau: ['Wiebke Dirks', 'Harm Ennen', 'Frauke Lammers', 'Bernd Oltmanns']
+      } },
     // Reedereien: Zufriedenheit 0–100 je Kunde (nicht beim festen Kunden des Hafenschleppers).
     // Ab stammAb Stammkunde: fragt öfter an (gewicht), zahlt mehr (preis), bestellt nach guter Ablieferung oft nach (folge).
     // Unter veraergert fragt die Reederei nicht mehr an. Jede Woche läuft der Wert um anpassung zurück zu start.

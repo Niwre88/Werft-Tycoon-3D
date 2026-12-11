@@ -66,6 +66,14 @@
       })[0];
       if (naechstes && s.geld > WT.DATA.forschung.projekte[naechstes].kosten + 2500000) L.forschungStarten(s, naechstes);
     }
+    // Meister: je Gewerk einen, sobald Ruf und Geld reichen; Nachfolge, wenn die Rente naht
+    if (opts.meister !== false && opts.stil !== 'passiv' && s.ruf >= WT.DATA.meister.ab && s.geld > 5000000 && s.kredit === 0) {
+      L.GEWERKE.forEach(function (g) {
+        var m = (s.meister || {})[g];
+        var leute = s.personal[g].stamm + s.personal[g].leih;   // lohnt nur, wo viele arbeiten
+        if (leute >= 8 && (!m || (!m.nachfolger && m.rente - s.woche <= WT.DATA.meister.vorwarnung))) L.meisterEinstellen(s, g);
+      });
+    }
     // Kundenpflege: Werftfest bei vollem Konto, Besuche bei Reedereien kurz vor Stammkunde oder kurz vor verärgert
     var RD = WT.DATA.reedereien;
     if (opts.pflege !== false && opts.stil !== 'passiv' && s.kredit === 0) {
@@ -81,7 +89,8 @@
     // Weitere Ausbauten: eins nach dem anderen, nur aus eigenem Geld mit Reserve (opts.investieren = false schaltet ab)
     if (opts.investieren !== false && opts.stil !== 'passiv' && s.kredit === 0) {
       var stand = L.ausbauStand(s), baut = Object.keys(stand).some(function (id) { return stand[id].bauBis != null; });
-      var wunsch = ['verwaltung', 'tbuero', 'klasse', 'fertigung', 'pier', 'docks', 'kantine', 'sozial'].filter(function (id) {
+      var wunsch = ['verwaltung', 'tbuero', 'klasse', 'lehre', 'fertigung', 'pier', 'docks', 'kantine', 'sozial'].filter(function (id) {
+        if (id === 'lehre' && opts.lehre === false) return false;
         if (id === 'tbuero' && opts.forschen === false) return false;
         if (id === 'klasse' && opts.klasse === false) return false;
         var st = L.ausbauNaechste(s, id);

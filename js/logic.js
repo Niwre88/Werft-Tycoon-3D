@@ -397,7 +397,77 @@
   // Laufende Kosten außer Löhnen und Zinsen: Fixkosten, Unterhalt der Ausbauten, Essenszuschuss, Gehalt der Geschäftsführung
   function fixProWoche(s) {
     var gf = gfAktuell(s);
-    return D.finanzen.fixkostenProWoche + unterhaltProWoche(s) + essenWahl(s).proKopf * belegschaft(s) + (gf ? gf.gehalt : 0);
+    return D.finanzen.fixkostenProWoche + unterhaltProWoche(s) + essenWahl(s).proKopf * belegschaft(s) + (gf ? gf.gehalt : 0) +
+      ((s.azubis || []).length * D.lehre.lohn) + meisterZahl(s) * D.meister.gehalt;
+  }
+
+  // Ausbildung: Azubis je Gewerk, selbst ausgebildete Stammkräfte (s.eigene) heben die Qualität
+  function eigene(s, g) { return Math.min((s.eigene || {})[g] || 0, s.personal[g].stamm); }
+  function eigeneQualitaet(s, g) { return Math.min(D.lehre.qualitaetMax, eigene(s, g) * D.lehre.qualitaetJe); }
+  function azubiHilfe(s, g) { return (s.azubis || []).filter(function (a) { return a.gewerk === g; }).length * D.lehre.hilfe; }
+  function lehreWoche(s, signale) {
+    var LE = D.lehre;
+    s.azubis = (s.azubis || []).filter(function (a) {
+      if (s.woche < a.fertig) return true;
+      s.eigene = s.eigene || {};
+      if (koepfe(s, a.gewerk) >= maxProGewerk(s)) {
+        log(s, 'Ausgelernt, aber in der Umkleide ist kein Spind mehr frei: Eine junge Fachkraft (' + D.gewerke[a.gewerk].name + ') geht zu einer anderen Firma.', 'schlecht');
+        return false;
+      }
+      s.personal[a.gewerk].stamm += 1;
+      s.eigene[a.gewerk] = eigene(s, a.gewerk) + 1;
+      signale.push({ typ: 'azubi', gewerk: a.gewerk });
+      log(s, 'Prüfung bestanden: eine neue Stammkraft im ' + D.gewerke[a.gewerk].name + ', selbst ausgebildet.', 'gut');
+      return false;
+    });
+    var neu = wirkung(s, 'azubis');
+    if (!neu || kalender(s.woche).kw !== LE.startKw) return;
+    for (var i = 0; i < neu; i++) {
+      s.lehreNr = (s.lehreNr || 0) + 1;
+      s.azubis.push({ gewerk: LE.reihe[s.lehreNr % LE.reihe.length], fertig: s.woche + LE.dauer });
+    }
+    log(s, 'Ausbildungsbeginn: ' + neu + ' Azubis fangen in der Lehrwerkstatt an. Die Blaumänner sind noch steif.', 'neu');
+  }
+
+  // Meister: eine Person je Gewerk, mit Einarbeitung, Ruhestand und Nachfolge
+  function meisterZahl(s) {
+    return GEWERKE.reduce(function (n, g) { var m = (s.meister || {})[g]; return n + (m ? 1 + (m.nachfolger ? 1 : 0) : 0); }, 0);
+  }
+  function meisterAktiv(s, g) { var m = (s.meister || {})[g]; return m && s.woche >= m.ab ? m : null; }
+  function meisterName(s, g) {
+    s.meisterNr = s.meisterNr || {};
+    var liste = D.meister.namen[g], nr = s.meisterNr[g] || 0;
+    s.meisterNr[g] = nr + 1;
+    return liste[nr % liste.length];
+  }
+  function meisterEinstellen(s, g) {
+    var MS = D.meister, m = (s.meister = s.meister || {})[g];
+    if (!kannHandeln(s) || !MS.namen[g]) return { ok: false };
+    if (s.ruf < MS.ab) return { ok: false, grund: 'Meister kommen erst zu einer Werft mit Ruf ab ' + MS.ab + '.' };
+    if (m && (m.nachfolger || m.rente - s.woche > MS.vorwarnung)) return { ok: false, grund: 'Das Gewerk hat schon einen Meister.' };
+    var eigen = eigene(s, g) > 0;   // Nachwuchs aus der Lehrwerkstatt kennt den Laden schon
+    var neu = { name: meisterName(s, g), ab: s.woche + (eigen ? 0 : MS.einarbeitung), eigen: eigen };
+    if (m) m.nachfolger = neu;
+    else s.meister[g] = { name: neu.name, ab: neu.ab, eigen: eigen, rente: s.woche + ganz(s, MS.dienst[0], MS.dienst[1]) };
+    var kosten = eigen ? 0 : MS.antritt;
+    s.geld -= kosten; s.bilanz.sonstiges -= kosten;
+    log(s, (m ? 'Nachfolge im ' : 'Neuer Meister im ') + D.gewerke[g].name + ': ' + neu.name +
+      (eigen ? ', aus den eigenen Reihen und gleich eingearbeitet.' : '. Einarbeitung bis KW ' + kalender(neu.ab).kw + '/' + kalender(neu.ab).jahr + '.'));
+    return { ok: true };
+  }
+  function meisterWoche(s, signale) {
+    Object.keys(s.meister || {}).forEach(function (g) {
+      var m = s.meister[g], name = m.name;
+      if (s.woche === m.rente - D.meister.vorwarnung && !m.nachfolger) {
+        log(s, name + ' (' + D.gewerke[g].name + ') geht in einem halben Jahr in Rente. Zeit, eine Nachfolge einzuarbeiten.', 'schlecht');
+        signale.push({ typ: 'meister', text: name + ' geht bald in Rente. Nachfolge im Personal-Bereich einstellen.' });
+      }
+      if (s.woche < m.rente) return;
+      log(s, name + ' geht in den Ruhestand. Es gab Butterkuchen und eine Rede, die keiner vergessen wird.', 'neu');
+      var n = m.nachfolger;
+      if (n) s.meister[g] = { name: n.name, ab: n.ab, eigen: n.eigen, rente: s.woche + ganz(s, D.meister.dienst[0], D.meister.dienst[1]) };
+      else delete s.meister[g];
+    });
   }
 
   // Forschung im Technischen Büro: ein Projekt nach dem anderen
@@ -1347,14 +1417,16 @@
         var leihAnteil = pers.leih / (pers.stamm + pers.leih);
         var proKopf = (1 - leihAnteil) * P.stamm.leistung + leihAnteil * P.leih.leistung;
         // Papenburg baut in überdachten Hallen: Das Wetter bremst hier nicht.
-        var leistung = n * proKopf * tempo.leistung * (1 - muede * E.leistung) * (1 + wirkung(s, 'leistung', paket)) *
+        var meister = meisterAktiv(s, g) ? 1 : 0;
+        var leistung = n * proKopf * tempo.leistung * (1 - muede * E.leistung) * (1 + wirkung(s, 'leistung', paket) + meister * D.meister.leistung + azubiHilfe(s, g)) *
           (1 + (stimmung(s) - 50) * D.stimmung.leistung);
         var a = p.arbeit[paket];
         a.ist = Math.min(a.soll, a.ist + leistung);
 
         var mat = p.material[MATERIAL_VON[paket]];
         var probe = Q.basis + leihAnteil * P.leih.qualitaet + tempo.qualitaet +
-          lieferant(mat.lieferant).qualitaet - muede * E.qualitaet + wirkung(s, 'qualitaet', paket) + zwischen(s, -Q.streuung, Q.streuung);
+          lieferant(mat.lieferant).qualitaet - muede * E.qualitaet + wirkung(s, 'qualitaet', paket) + meister * D.meister.qualitaet +
+          eigeneQualitaet(s, g) + zwischen(s, -Q.streuung, Q.streuung);
         probe = begrenzen(probe, 0, 100);
         p.qual[g].sum += probe * leistung;
         p.qual[g].menge += leistung;
@@ -1588,6 +1660,8 @@
     ortWoche(s, signale);
     forschungWoche(s, signale);
     reedereienWoche(s);
+    lehreWoche(s, signale);
+    meisterWoche(s, signale);
     klasseWoche(s);
     standorteWoche(s, signale);
     phasenPruefen(s, signale);
@@ -1707,6 +1781,7 @@
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
     belegschaft: belegschaft, stimmung: stimmung, betriebsrat: betriebsrat, ratGrenze: ratGrenze, essenWahl: essenWahl, essenSetzen: essenSetzen,
     leihMarkt: leihMarkt, fixProWoche: fixProWoche, gfAktuell: gfAktuell, gfAbfindung: gfAbfindung, gfEinstellen: gfEinstellen, gfEntlassen: gfEntlassen,
+    eigene: eigene, eigeneQualitaet: eigeneQualitaet, meisterAktiv: meisterAktiv, meisterEinstellen: meisterEinstellen,
     reederei: reederei, kundenStatus: kundenStatus, besuchen: besuchen, werftfest: werftfest,
     forschungStand: forschungStand, forschungWochen: forschungWochen, forschungStarten: forschungStarten, tiefgang: tiefgang, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
     unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,

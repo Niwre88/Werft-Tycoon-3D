@@ -18,6 +18,7 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 
 - Papenburg wächst mit deiner Werft: neue Straßenzüge, Supermarkt, Schule, Kirche und Windräder, dazu mehr Leiharbeiter auf dem Markt.
 - Kantine mit Essen in drei Stufen, eine Stimmung der Belegschaft und ein Betriebsrat, der bei schlechter Stimmung Überstunden verweigert.
 - Eine Geschäftsführung einstellen: Sparfüchsin, Macher, Diplomatin oder Kumpel, jede Person mit Stärken und Schwächen.
+- Eine Lehrwerkstatt bauen: Azubis werden nach zwei Jahren eigene Fachkräfte. Meister mit Namen machen ihr Gewerk schneller und sauberer, bis sie in Rente gehen.
 - Reedereien zufrieden halten: Stammkunden fragen öfter an und zahlen mehr. Besuche und ein Werftfest helfen nach.
 - Die Klassifikationsgesellschaft auf die Werft holen: Abnahmen gehen leichter, Mängel fallen früher auf.
 - Ein Technisches Büro bauen und forschen: Standardsektionen, Leichtbau, neue Antriebe und mehr. Das erste Schiff mit neuer Technik ist ein Prototyp.

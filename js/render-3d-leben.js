@@ -665,6 +665,18 @@
       R.zone(ausbauZonen, 'tbuero', TB.x0, TB.y0, 0, TB.x1, TB.y1, TB.h);
     }
     else if (baut('tbuero')) rohbau(TB);
+    // Lehrwerkstatt: kleine Halle mit Satteldach und Rolltor (1), Anbau der Schweißschule mit Absaugrohren (2)
+    var LW = M.LEHRE, lm = (LW.y0 + LW.y1) / 2;
+    if (stufe('lehre') >= 1) {
+      R.gebaeude([LW.x0, LW.y0, LW.x1, LW.y1], 0, LW.h, '#c9cfd4', '#6f7c86', 6, 0, 1, g);
+      R.prisma([[LW.y0 - 1, LW.h], [LW.y1 + 1, LW.h], [lm, LW.h + 9]], 'x', LW.x0 - 1, LW.x1 + 1, mat('#6f7c86'), g);
+      R.kasten(LW.x1, lm - 10, 0, LW.x1 + 0.6, lm + 10, 10, mat('#c9a227'), g);   // Rolltor
+      R.zone(ausbauZonen, 'lehre', LW.x0, LW.y0, 0, LW.x1, LW.y1, LW.h + 9);
+    } else if (baut('lehre')) rohbau(LW);
+    if (stufe('lehre') >= 2) {
+      R.gebaeude([LW.x0 + 10, LW.y1 + 4, LW.x0 + 55, LW.y1 + 30], 0, 10, '#e6e1d6', '#5d6268', 3, 2, 1, g);
+      [LW.x0 + 18, LW.x0 + 32, LW.x0 + 46].forEach(function (x) { R.walze(x, LW.y1 + 17, 10, 17, 1, mat('#a7a9ab', { metalness: 0.6 }), g); });
+    }
     // Büro der Klassifikation: weißer Flachbau mit blauem Band
     var KL = M.KLASSE;
     if (stufe('klasse') >= 1) {
@@ -703,7 +715,7 @@
     }
     // Baustellen: Bauzaun und kleiner Kran neben dem Gebäude, solange eine Stufe gebaut wird
     var BAU = { fertigung: [F.x1 + 6, F.y1 - 30], docks: [M.HALLEN[0].x0 + 20, M.HALLEN[0].y1 + 18], pier: [P.x0 + 10, P.y1 + 30],
-      lager: [ST.x1 + 12, ST.y0], verwaltung: [VW.x1 + 12, VW.y1 + 8], sozial: [S.x1 + 12, S.y1 + 10], kantine: [KT.x0 - 60, KT.y0 + 20], tbuero: [M.TBUERO.x0 + 20, M.TBUERO.y0 + 30], klasse: [M.KLASSE.x0 + 20, M.KLASSE.y1 + 12] };
+      lager: [ST.x1 + 12, ST.y0], verwaltung: [VW.x1 + 12, VW.y1 + 8], sozial: [S.x1 + 12, S.y1 + 10], kantine: [KT.x0 - 60, KT.y0 + 20], tbuero: [M.TBUERO.x0 + 20, M.TBUERO.y0 + 30], klasse: [M.KLASSE.x0 + 20, M.KLASSE.y1 + 12], lehre: [M.LEHRE.x0 + 20, M.LEHRE.y1 + 12] };
     Object.keys(BAU).forEach(function (id) {
       if (!baut(id) || (id === 'sozial' && !stufe('sozial'))) return;
       var b = BAU[id];

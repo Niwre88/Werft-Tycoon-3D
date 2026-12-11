@@ -149,6 +149,7 @@
       }
       if (sig.typ === 'phaseFertig') { if (einst.pause.phase) autoPause('phase'); else if (p) toast(D.phasen[sig.phase] + ' der „' + p.name + '" fertig.'); }
       if (sig.typ === 'standortFertig') { klang('kasse'); toast('Standortauftrag fertig: Geld ist da.'); }
+      if (sig.typ === 'meister') { klang('schlecht'); autoPause('ausbau', sig.text); }
       if (sig.typ === 'forschung') { klang('gut'); autoPause('ausbau', 'Forschung fertig: ' + sig.name + '.'); }
       if (sig.typ === 'ort') { klang('gut'); toast('Papenburg wächst: ' + sig.name + '.'); }
       if (sig.typ === 'ausbau') { klang('gut'); autoPause('ausbau', sig.name + ' ist fertig.'); }

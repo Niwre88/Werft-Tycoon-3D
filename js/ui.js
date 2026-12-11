@@ -103,6 +103,9 @@
       case 'essen':
         M.aktion(function (s) { return L.essenSetzen(s, d.id); });
         break;
+      case 'meister':
+        M.aktion(function (s) { return L.meisterEinstellen(s, d.id); });
+        break;
       case 'besuch':
         M.aktion(function (s) { return L.besuchen(s, D.kunden[Number(d.id)].name); });
         break;
@@ -419,7 +422,7 @@
     var teile = [];
     function gruppiert(obj, muster) {
       var nachWert = {};
-      Object.keys(obj).forEach(function (k) { (nachWert[obj[k]] = nachWert[obj[k]] || []).push(D.pakete[k].name); });
+      Object.keys(obj).forEach(function (k) { (nachWert[obj[k]] = nachWert[obj[k]] || []).push(k === 'alle' ? 'alle Arbeiten' : D.pakete[k].name); });
       Object.keys(nachWert).forEach(function (v) { teile.push(muster(nachWert[v].join(', '), Number(v))); });
     }
     if (w.leistung) gruppiert(w.leistung, function (n, v) { return n + ' +' + Math.round(v * 100) + ' % schneller'; });
@@ -430,6 +433,7 @@
     if (w.kreditLinie) teile.push('Kreditlinie +' + L.euro(w.kreditLinie));
     if (w.zins) teile.push('Zinsen −' + Math.round(w.zins * 100) + ' %');
     if (w.stimmung) teile.push('Stimmung +' + w.stimmung);
+    if (w.azubis) teile.push(w.azubis + ' Azubis je Jahr');
     if (w.forschung) teile.push('eigene Forschung möglich');
     if (w.abnahme) teile.push('Klassenabnahme ' + Math.round(w.abnahme * 100) + ' % seltener durchgefallen');
     if (w.mangelFinden) teile.push('findet versteckte Mängel vor der Probefahrt');
@@ -524,22 +528,24 @@
       else if (b) lage = ['passt', '✓ passt', b + ' gebraucht'];
       else lage = ['', '–', 'gerade keine Arbeit'];
       return '<tr><td>' + sym(g) + ' ' + D.gewerke[g].name + '</td><td>' + zaehler(s, g, 'stamm') + '</td><td>' + zaehler(s, g, 'leih') + '</td>' +
-        '<td class="lage ' + lage[0] + '">' + lage[1] + '<small>' + lage[2] + (e ? ' · ' + e + ' arbeiten' : '') + '</small></td></tr>';
+        '<td class="lage ' + lage[0] + '">' + lage[1] + '<small>' + lage[2] + (e ? ' · ' + e + ' arbeiten' : '') + '</small></td><td>' + meisterZelle(s, g) + '</td></tr>';
     }).join('');
     var b = s.bilanz;
     el.personal.innerHTML =
-      '<table class="personal"><tr><th>Gewerk</th><th>Stamm</th><th>Leih</th><th>Lage</th></tr>' + zeilen + '</table>' +
+      '<table class="personal"><tr><th>Gewerk</th><th>Stamm</th><th>Leih</th><th>Lage</th><th>Meister</th></tr>' + zeilen + '</table>' +
       '<div class="kosten">' +
       '<span>Erschöpfung' + (L.krankFaktor(s) < 1 ? ' – Krankmeldungen!' : '') + '</span><b class="' + ((s.muede || 0) >= D.erschoepfung.krankAb ? 'minus' : (s.muede || 0) >= 30 ? 'warn' : '') + '">' + Math.round(s.muede || 0) + ' %</b>' +
       '<span>Stimmung · Betriebsrat</span><b class="' + stimmungKlasse(s) + '">' + Math.round(L.stimmung(s)) + ' · ' + RAT[L.betriebsrat(s)] + '</b>' +
       '<span>Leiharbeiter am Markt noch frei</span><b>' + Math.max(0, L.leihFrei(s)) + ' von ' + L.leihMarkt(s) + '</b>' +
       '<span>Lohnkosten pro Woche</span><b>' + L.euro(L.lohnProWoche(s)) + '</b>' +
-      '<span>Fixkosten, Unterhalt, Essen pro Woche</span><b>' + L.euro(L.fixProWoche(s)) + '</b>' +
+      '<span>Fixkosten, Unterhalt, Essen, Gehälter pro Woche</span><b>' + L.euro(L.fixProWoche(s)) + '</b>' +
       '<span>Letzte Woche: Löhne / Material / Sonstiges</span><b>' + L.euro(b.lohn) + ' / ' + L.euro(b.material) + ' / ' + L.euro(b.sonstiges + b.zinsen) + '</b>' +
       '<span>Letzte Woche: Einnahmen</span><b class="plus">' + L.euro(b.einnahmen) + '</b>' +
       '</div>' +
       '<div class="hinweis"><b>Stamm:</b> ' + L.euro(P.stamm.lohn) + '/Wo, einstellen ' + L.euro(P.stamm.einstellen) + ', entlassen ' + L.euro(P.stamm.entlassen) + '.<br>' +
       '<b>Leih:</b> ' + L.euro(P.leih.lohn) + '/Wo, einstellen ' + L.euro(P.leih.einstellen) + ', jederzeit weg. Etwas langsamer und schlampiger. Der Markt ist begrenzt.<br>' +
+      '<b>Meister:</b> ' + L.euro(D.meister.gehalt) + '/Wo, ab Ruf ' + D.meister.ab + '. Das Gewerk arbeitet ' + Math.round(D.meister.leistung * 100) + ' % schneller und ' +
+      D.meister.qualitaet + ' Punkte sauberer, nach ' + D.meister.einarbeitung + ' Wochen Einarbeitung. Geht die Person in Rente, rechtzeitig eine Nachfolge einstellen.<br>' +
       '<b>Erschöpfung:</b> steigt bei „Unter Druck“. Müde Leute arbeiten langsamer und pfuschen, ab ' + D.erschoepfung.krankAb + ' % melden sich welche krank. Normal oder sorgfältig arbeiten lässt sie sinken.<br>' +
       '<b>Lage:</b> „gebraucht“ heißt, so viele Leute können an den gerade laufenden Arbeiten gleichzeitig mitmachen. ' +
       'Mehr Leute stehen nur herum und kosten trotzdem Lohn (gelb). Fehlen welche (rot), dauert der Bau länger. ' +
@@ -917,6 +923,17 @@
   }
   function tempoZeile(s, p) { return '<div><div class="klein">Tempo „' + esc(p.name) + '":</div><div class="zeile">' + tempoKnoepfe(s, p) + '</div></div>'; }
 
+  // Meister eines Gewerks: Name mit Stand oder Knopf zum Einstellen
+  function meisterZelle(s, g) {
+    var m = (s.meister || {})[g], MS = D.meister;
+    if (!m) return '<button class="klein" data-aktion="meister" data-id="' + g + '"' + (s.ruf < MS.ab ? ' disabled title="ab Ruf ' + MS.ab + '"' : ' title="' +
+      L.euro(MS.antritt) + ' Antrittsgeld, ' + L.euro(MS.gehalt) + '/Wo"') + '>+ Meister</button>';
+    var stand = m.ab > s.woche ? 'Einarbeitung bis ' + kw(m.ab) : m.rente - s.woche <= MS.vorwarnung ? 'Rente ' + kw(m.rente) : 'seit ' + kw(m.ab);
+    var nach = m.nachfolger ? '<small>Nachfolge: ' + esc(m.nachfolger.name) + '</small>'
+      : m.rente - s.woche <= MS.vorwarnung ? '<button class="klein" data-aktion="meister" data-id="' + g + '">Nachfolge</button>' : '';
+    return '<b>' + esc(m.name) + '</b><small' + (m.rente - s.woche <= MS.vorwarnung && !m.nachfolger ? ' class="minus"' : '') + '>' + stand + '</small>' + nach;
+  }
+
   // Stammkunde oder verärgert hinter dem Namen einer Reederei
   function kundeMarke(s, name) {
     var st = L.kundenStatus(s, name);
@@ -1004,6 +1021,19 @@
               '>Besuchen<br><small>' + L.euro(D.reedereien.besuch.kosten) + '</small></button></div>';
           }).join('') + '<div class="ausbau-zeile"><span><b>Werftfest</b><small>Alle Reedereien +' + FE.plus + ', ' + FE.wochen + ' Wochen lang doppelt so viele Anfragen. Höchstens einmal im Jahr.</small></span>' +
           '<button data-aktion="fest"' + (fest ? ' disabled title="wieder ab ' + kw(s.fest.sperre) + '"' : '') + '>Feiern<br><small>' + L.euro(FE.kosten) + '</small></button></div></div></div>' };
+      case 'lehre':
+        var azubis = s.azubis || [];
+        return { titel: sym('haken') + ' Lehrwerkstatt', text: '<div>' + (azubis.length ? '<b>' + azubis.length + '</b> Azubis in der Ausbildung' : 'Gerade keine Azubis.') +
+          ' Neue fangen jedes Jahr in KW ' + D.lehre.startKw + ' an und sind nach zwei Jahren Stammkräfte, ohne Einstellkosten. Lohn ' + L.euro(D.lehre.lohn) + '/Wo. Schon vorher helfen sie mit: je Azubi ' +
+          Math.round(D.lehre.hilfe * 100) + ' % mehr Leistung im Gewerk.</div>' +
+          '<div class="klein">Selbst ausgebildete Stammkräfte arbeiten sauberer: je Kopf +' + D.lehre.qualitaetJe + ' Qualität im Gewerk, höchstens +' + D.lehre.qualitaetMax +
+          '. Mit eigenem Nachwuchs kommt auch die Nachfolge eines Meisters aus den eigenen Reihen: ohne Antrittsgeld, ohne Einarbeitung.</div>' +
+          '<div class="personal-tabelle"><span></span><span class="klein">Azubis</span><span class="klein">Eigene</span>' + L.GEWERKE.map(function (g) {
+            var n = azubis.filter(function (a) { return a.gewerk === g; }).length;
+            return '<span>' + sym(g) + ' ' + D.gewerke[g].name + '</span><span>' + n + '</span><span>' + L.eigene(s, g) +
+              (L.eigeneQualitaet(s, g) ? ' <small class="plus">+' + L.eigeneQualitaet(s, g) + '</small>' : '') + '</span>';
+          }).join('') + '</div>',
+          knoepfe: ausbauEintrag(s, 'lehre') };
       case 'klasse':
         return { titel: sym('haken') + ' Klassifikation Seefest e.V.', text: '<div>Die Gutachter nehmen jedes Schiff ab, bevor es ausdocken darf. Mit eigenem Büro auf der Werft ' +
           'finden sie Mängel schon während des Baus. Das kostet ein wenig, ist aber viel billiger als eine Gewährleistung.</div>',

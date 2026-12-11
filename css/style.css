@@ -142,6 +142,9 @@ main { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
 table.personal { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.personal th { text-align: left; font-size: 11px; color: var(--leise); font-weight: 600; padding: 2px 4px; }
 table.personal td { padding: 4px; border-top: 1px solid var(--linie); }
+table.personal td:last-child { font-size: 11px; line-height: 1.25; }
+table.personal td:last-child small { display: block; color: var(--leise); }
+table.personal td:last-child button { padding: 1px 6px; font-size: 11px; }
 .zaehler { display: inline-flex; align-items: center; gap: 4px; }
 .zaehler button { padding: 0 7px; line-height: 20px; }
 .zaehler b { font-family: var(--zahl); min-width: 20px; text-align: center; }
