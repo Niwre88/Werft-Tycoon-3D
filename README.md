@@ -19,6 +19,7 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 
 - Kantine mit Essen in drei Stufen, eine Stimmung der Belegschaft und ein Betriebsrat, der bei schlechter Stimmung Überstunden verweigert.
 - Eine Geschäftsführung einstellen: Sparfüchsin, Macher, Diplomatin oder Kumpel, jede Person mit Stärken und Schwächen.
 - Eine Lehrwerkstatt bauen: Azubis werden nach zwei Jahren eigene Fachkräfte. Meister mit Namen machen ihr Gewerk schneller und sauberer, bis sie in Rente gehen.
+- Nach dem Sieg im freien Spiel weitermachen: Das große Kreuzfahrtschiff wartet, und die Bestenliste merkt sich den schnellsten Sieg und das Vermögen in Woche 400.
 - Sonderwünsche der Kunden annehmen: Pool, Glasdach, Eisklasse, Hubschrauberdeck oder Rotorsegel bringen mehr Geld, aber auch mehr Arbeit und eine schwerere erste Probefahrt. Man sieht sie später am Schiff.
 - Ein Besucherzentrum bauen: Führungen bringen Geld, und beim Ausdocken stehen die Zuschauer am Deich.
 - In der Werftchronik nachlesen, was man geschafft hat: Rekorde und kleine Modelle aller Schiffe im Modellteich.

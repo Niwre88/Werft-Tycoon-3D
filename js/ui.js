@@ -106,6 +106,9 @@
       case 'meister':
         M.aktion(function (s) { return L.meisterEinstellen(s, d.id); });
         break;
+      case 'weiterspielen':
+        M.aktion(function (s) { return L.weiterspielen(s); });
+        break;
       case 'extra':
         M.aktion(function (s) { return L.extraUmschalten(s, Number(d.id), d.extra); });
         break;
@@ -728,7 +731,23 @@
         'Konto überzogen, Kreditlinie ausgeschöpft. Die Bank übernimmt die Schlüssel. Die Hallenkatze darf bleiben.') + '</p>' +
       '<div class="ende-werte"><span>Spieldauer</span><b>' + s.woche + ' Wochen</b><span>Abgelieferte Schiffe</span><b>' + s.stats.abgeliefert + '</b>' +
       '<span>Kontostand</span><b>' + L.euro(s.geld) + '</b><span>Ruf</span><b>' + Math.round(s.ruf) + '</b></div>' +
-      '<button class="aktiv" data-aktion="neustart">Neues Spiel</button>';
+      bestenText() +
+      (gewonnen ? '<p>Im freien Spiel geht es weiter, mit größeren Schiffen und ohne Zeitdruck.</p><button class="aktiv" data-aktion="weiterspielen">Weiterspielen</button> ' : '') +
+      '<button' + (gewonnen ? '' : ' class="aktiv"') + ' data-aktion="neustart">Neues Spiel</button>';
+  }
+
+  // Bestenliste aus allen Spielen auf diesem Gerät
+  function bestenText() {
+    var b = WT.Main.bestenliste(), stufen = { leicht: 'Leicht', normal: 'Normal', schwer: 'Schwer' };
+    function liste(titel, eintraege, wert) {
+      if (!eintraege.length) return '';
+      return '<div><b>' + titel + '</b>' + eintraege.slice(0, 5).map(function (e, i) {
+        return '<div class="daten">' + (i + 1) + '. ' + wert(e.wert) + ' · ' + (stufen[e.stufe] || e.stufe) + ' · ' + esc(e.datum) + '</div>';
+      }).join('') + '</div>';
+    }
+    var html = liste('Schnellster Sieg', b.sieg, function (w) { return 'Woche ' + w; }) +
+      liste('Vermögen in Woche ' + D.bestenWoche, b.wert400, function (w) { return L.euro(w); });
+    return html ? '<h3>Bestenliste</h3>' + html : '';
   }
 
   function hilfeFenster() {
@@ -1065,7 +1084,7 @@
         return { titel: sym('auge') + ' Besucherzentrum', text: '<div>' + (gaeste ? 'Führungen bringen diese Woche <b class="plus">' + L.euro(gaeste) + '</b>. ' : '') +
           'Im Sommer kommen mehr Busse, im Winter weniger. Je bekannter die Werft (Ruf), desto mehr Gäste.</div>', knoepfe: ausbauEintrag(s, 'besucher') };
       case 'chronik':
-        return { titel: sym('pokal') + ' Werftchronik', text: chronikText(s) };
+        return { titel: sym('pokal') + ' Werftchronik', text: chronikText(s) + bestenText() };
       case 'lehre':
         var azubis = s.azubis || [];
         return { titel: sym('haken') + ' Lehrwerkstatt', text: '<div>' + (azubis.length ? '<b>' + azubis.length + '</b> Azubis in der Ausbildung' : 'Gerade keine Azubis.') +

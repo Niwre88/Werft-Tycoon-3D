@@ -177,7 +177,7 @@
     var gross = s.docks.some(function (d) { return d.gross; });
     return Object.keys(D.schiffe).filter(function (t) {
       var T = D.schiffe[t];
-      return !T.nurAmStart && s.ruf >= T.ruf && (gross || !T.grossesDock);
+      return !T.nurAmStart && (!T.nurFrei || s.frei) && s.ruf >= T.ruf && (gross || !T.grossesDock);
     });
   }
 
@@ -859,6 +859,21 @@
     return '';
   }
 
+  // Sieg: Woche merken (für die Bestenliste). Danach kann man im freien Spiel weitermachen.
+  function siegen(s, text) {
+    s.status = 'gewonnen';
+    s.sieg = s.sieg || { woche: s.woche };
+    log(s, text, 'gut');
+  }
+  function weiterspielen(s) {
+    if (s.status !== 'gewonnen') return { ok: false };
+    s.status = 'laeuft';
+    s.frei = true;
+    s.naechstesAngebot = Math.min(s.naechstesAngebot, s.woche + 1);
+    log(s, 'Freies Spiel: Die Werft läuft weiter. Ab Ruf ' + D.schiffe.grosskreuzer.ruf + ' fragen Reedereien nach dem großen Kreuzfahrtschiff.', 'neu');
+    return { ok: true };
+  }
+
   function staatsanteilZurueckkaufen(s) {
     var K = D.krise;
     if (!kannHandeln(s) || !s.krise || !s.krise.staat || s.krise.zurueckgekauft) return { ok: false, grund: 'Gibt es nichts zurückzukaufen.' };
@@ -867,10 +882,7 @@
     s.krise.zurueckgekauft = true;
     s.lohnFaktor -= K.staat.lohnFaktor;
     log(s, 'Die Anteile sind zurückgekauft. Die Fehnwerft gehört wieder dir.', 'gut');
-    if (s.zielErreicht) {
-      s.status = 'gewonnen';
-      log(s, 'Kreuzfahrtschiff abgeliefert und die Werft wieder in eigener Hand: Das ist der Sieg!', 'gut');
-    }
+    if (s.zielErreicht && !s.frei) siegen(s, 'Kreuzfahrtschiff abgeliefert und die Werft wieder in eigener Hand: Das ist der Sieg!');
     return { ok: true };
   }
 
@@ -1372,12 +1384,13 @@
       gewinn: Math.round(endpreis - strafe - k.lohn - k.material - k.sonstiges) });
     if (signale) signale.push({ typ: 'ablieferung', projekt: p.id, typSchiff: p.typ, name: p.name, zahlung: zahlung });
 
-    if (p.typ === D.zielSchiff && s.krise && s.krise.staat && !s.krise.zurueckgekauft) {
+    if (s.frei) {
+      if (p.typ === 'grosskreuzer') log(s, 'Das große Kreuzfahrtschiff ist abgeliefert. In Papenburg hängen sie Fähnchen raus.', 'gut');
+    } else if (p.typ === D.zielSchiff && s.krise && s.krise.staat && !s.krise.zurueckgekauft) {
       s.zielErreicht = true;
       log(s, 'Das Kreuzfahrtschiff ist abgeliefert! Aber noch gehören dem Staat ' + D.krise.staat.anteil + ' %. Kauf die Anteile zurück, dann ist der Sieg deiner.', 'gut');
     } else if (p.typ === D.zielSchiff) {
-      s.status = 'gewonnen';
-      log(s, 'Das Kreuzfahrtschiff ist abgeliefert. Die Werft ist eine Legende. Zumindest im Hafenbüro.', 'gut');
+      siegen(s, 'Das Kreuzfahrtschiff ist abgeliefert. Die Werft ist eine Legende. Zumindest im Hafenbüro.');
     }
     var text = '„' + p.name + '" abgeliefert. Schlusszahlung ' + euro(zahlung);
     if (verspaetung > 0) text += ' (nach ' + verspaetung + ' Wochen Verspätung, Strafe ' + euro(strafe) + ')';
@@ -1699,6 +1712,7 @@
     if (s.status !== 'laeuft' || s.entscheidung) return [];
     var signale = [];
     s.woche += 1;
+    if (s.woche === D.bestenWoche && s.wert400 == null) s.wert400 = Math.round(s.geld - s.kredit);
     s.bilanz = { lohn: 0, fix: 0, zinsen: 0, material: 0, einnahmen: 0, sonstiges: 0 };
     wetterWuerfeln(s);
     marktWoche(s);
@@ -1841,7 +1855,7 @@
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
     belegschaft: belegschaft, stimmung: stimmung, betriebsrat: betriebsrat, ratGrenze: ratGrenze, essenWahl: essenWahl, essenSetzen: essenSetzen,
     leihMarkt: leihMarkt, fixProWoche: fixProWoche, gfAktuell: gfAktuell, gfAbfindung: gfAbfindung, gfEinstellen: gfEinstellen, gfEntlassen: gfEntlassen,
-    besucherEinnahmen: besucherEinnahmen, extraUmschalten: extraUmschalten, mitExtras: mitExtras,
+    besucherEinnahmen: besucherEinnahmen, weiterspielen: weiterspielen, extraUmschalten: extraUmschalten, mitExtras: mitExtras,
     eigene: eigene, eigeneQualitaet: eigeneQualitaet, meisterAktiv: meisterAktiv, meisterEinstellen: meisterEinstellen,
     reederei: reederei, kundenStatus: kundenStatus, besuchen: besuchen, werftfest: werftfest,
     forschungStand: forschungStand, forschungWochen: forschungWochen, forschungStarten: forschungStarten, tiefgang: tiefgang, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,

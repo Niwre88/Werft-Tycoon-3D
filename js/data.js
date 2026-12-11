@@ -374,6 +374,30 @@
           innenausbau: { kosten: 5200000, lieferzeit: 30 }
         },
         namen: ['Emsprinzessin', 'Nordlichtzauber', 'Fehnkönigin', 'Meeresbrise', 'Sternenfahrt']
+      },
+      grosskreuzer: {
+        name: 'Großes Kreuzfahrtschiff',
+        ruf: 70,
+        nurFrei: true,                // erst im freien Spiel nach dem Sieg
+        grossesDock: true,
+        preis: 60000000,
+        fristWochen: 120,
+        strafeAnteil: 0.01,
+        maxStrafeAnteil: 0.25,
+        minQualitaet: [68, 76],
+        bloecke: 28,
+        tiefgang: 8.5,                // geht gerade noch mit dem großen Aufstau
+        probefahrtWochen: 3,
+        arbeit:      { paneele: 300, sektionen: 450, leitungen: 160, bloecke: 245, dock: 325, maschine: 215, elektro: 300, technik: 215, innenausbau: 570 },
+        maxPersonal: { paneele: 18, sektionen: 22, leitungen: 12, bloecke: 18, dock: 20, maschine: 12, elektro: 16, technik: 12, innenausbau: 28 },
+        material: {
+          stahl:       { kosten: 4900000, lieferzeit: 5 },
+          elektro:     { kosten: 3200000, lieferzeit: 12 },
+          maschine:    { kosten: 5700000, lieferzeit: 34 },
+          technik:     { kosten: 3500000, lieferzeit: 28 },
+          innenausbau: { kosten: 7000000, lieferzeit: 30 }
+        },
+        namen: ['Ozeanjuwel', 'Emsstern', 'Weltenbummlerin', 'Horizontkönigin', 'Nordseeperle']
       }
     },
 
@@ -575,7 +599,7 @@
         ohneWasser: 0.72,             // ohne nötigen Aufstau ist die nutzbare Rinne schmaler
         engstellen: { schleuse: 70, bruecke: 80, sperrwerk: 90 },   // Durchfahrtsbreiten in Metern
         schiffe: {                    // Breite und Länge in Metern (Spielwerte)
-          hafenschlepper: [11, 32], tiertransporter: [20, 110], faehre: [27, 160], gastanker: [30, 175], kreuzfahrtschiff: [40, 280]
+          hafenschlepper: [11, 32], tiertransporter: [20, 110], faehre: [27, 160], gastanker: [30, 175], kreuzfahrtschiff: [40, 280], grosskreuzer: [42, 300]
         },
         wind: { sonnig: 0.15, wolkig: 0.3, regen: 0.45, nebel: 0.2, schnee: 0.5, sturm: 0.8 },
         sauberRuf: 1,                 // Ruf für eine Fahrt ganz ohne Berührung
@@ -583,6 +607,7 @@
       }
     },
     zielSchiff: 'kreuzfahrtschiff',   // Sieg nach Ablieferung dieses Typs (ab Etappe 3)
+    bestenWoche: 400,                 // Bestenliste: Vermögen (Konto − Kredit) in dieser Woche
 
     // Werftziele: kurze Etappen mit Belohnung. Angezeigt werden die ersten offenen (zieleSichtbar).
     // bedingung.art: abgeliefert, puenktlich, sauberGefahren, besteQualitaet (Schnitt bei Ablieferung),
@@ -659,13 +684,13 @@
     extras: {
       chance: 0.7, hoechstens: 2,
       liste: {
-        pool: { name: 'Pool an Deck', typen: ['faehre', 'kreuzfahrtschiff'], preis: 0.04, wochen: 2,
+        pool: { name: 'Pool an Deck', typen: ['faehre', 'kreuzfahrtschiff', 'grosskreuzer'], preis: 0.04, wochen: 2,
           arbeit: { innenausbau: 0.15, technik: 0.1 }, risiko: { technik: 4 }, text: 'Ein Becken auf dem Sonnendeck mit Pumpen und Filtern.' },
-        glasdach: { name: 'Glasdach über dem Atrium', typen: ['faehre', 'kreuzfahrtschiff'], preis: 0.05, wochen: 2,
+        glasdach: { name: 'Glasdach über dem Atrium', typen: ['faehre', 'kreuzfahrtschiff', 'grosskreuzer'], preis: 0.05, wochen: 2,
           arbeit: { sektionen: 0.1, innenausbau: 0.15 }, risiko: { innenausbau: 4 }, text: 'Viel Licht für die Gäste, viel Dichtungsarbeit für die Werft.' },
         eisklasse: { name: 'Eisklasse', typen: ['tiertransporter', 'faehre', 'gastanker'], preis: 0.06, wochen: 2,
           arbeit: { paneele: 0.15, sektionen: 0.15, bloecke: 0.1 }, risiko: { stahl: 4 }, text: 'Dickere Platten und ein verstärkter Bug für Fahrten im Eis.' },
-        helideck: { name: 'Hubschrauberdeck', typen: ['gastanker', 'kreuzfahrtschiff'], preis: 0.03, wochen: 1,
+        helideck: { name: 'Hubschrauberdeck', typen: ['gastanker', 'kreuzfahrtschiff', 'grosskreuzer'], preis: 0.03, wochen: 1,
           arbeit: { sektionen: 0.05, technik: 0.1 }, risiko: { technik: 3 }, text: 'Eine Landefläche am Bug mit Befeuerung.' },
         rotorsegel: { name: 'Rotorsegel', typen: ['tiertransporter', 'faehre', 'gastanker'], preis: 0.05, wochen: 2,
           arbeit: { maschine: 0.2, elektro: 0.08 }, risiko: { maschine: 4 }, text: 'Drehende Zylinder an Deck, die Wind in Vortrieb verwandeln.' }

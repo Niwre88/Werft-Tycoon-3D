@@ -64,6 +64,7 @@ function pruefe(s, saat) {
         try { WT.Bot.woche(s, { stil: art[0], lieferant: art[1], vorbau: saat % 2 === 0, option: saat % 3, extras: saat % 4 < 2 }); }
         catch (e) { melde('Absturz: ' + e.message, saat, s); break; }
         pruefe(s, saat);
+        if (s.status === 'gewonnen' && saat % 2) L.weiterspielen(s);   // jedes zweite Spiel geht ins freie Spiel
       }
     }
   });

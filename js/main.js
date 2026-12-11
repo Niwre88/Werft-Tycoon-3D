@@ -82,7 +82,32 @@
   }
 
   function speichern() {
+    bestenEintragen();
     try { localStorage.setItem(SPEICHER, JSON.stringify(stand)); } catch (e) { /* Speicher voll oder gesperrt */ }
+  }
+
+  // Bestenliste über alle Spiele (bleibt beim Neustart): schnellster Sieg, Vermögen in Woche 400
+  var BESTEN = 'werftTycoon3d.bestenliste';
+  function bestenLesen() {
+    try { return JSON.parse(localStorage.getItem(BESTEN)) || { sieg: [], wert400: [] }; }
+    catch (e) { return { sieg: [], wert400: [] }; }
+  }
+  function bestenliste() { bestenEintragen(); return bestenLesen(); }   // neuer Sieg steht so schon im Siegfenster
+  function bestenEintragen() {
+    var s = stand, b = null;
+    if (!s) return;
+    function eintrag(liste, wert, kleinerBesser) {
+      b = b || bestenLesen();
+      b[liste].push({ wert: wert, stufe: s.stufe, datum: new Date().toLocaleDateString('de-DE') });
+      b[liste].sort(function (x, y) { return kleinerBesser ? x.wert - y.wert : y.wert - x.wert; });
+      b[liste] = b[liste].slice(0, 10);
+    }
+    if (s.sieg && !s.sieg.gemeldet) { eintrag('sieg', s.sieg.woche, true); s.sieg.gemeldet = true; }
+    if (s.wert400 != null && !s.wert400gemeldet) { eintrag('wert400', s.wert400, false); s.wert400gemeldet = true; }
+    if (b) try {   // Spielstand gleich mit, damit ein Neuladen nichts doppelt einträgt
+      localStorage.setItem(BESTEN, JSON.stringify(b));
+      localStorage.setItem(SPEICHER, JSON.stringify(s));
+    } catch (e) { /* Speicher voll oder gesperrt */ }
   }
 
   function pausiert() {
@@ -263,6 +288,7 @@
   }
 
   WT.Main = {
+    bestenliste: bestenliste,
     aktion: aktion, stand: function () { return stand; }, neustart: neustart, tempo: function () { return tempo; },
     weiter: function () { tempoSetzen(vorPause); },
     einstellungen: function () { return einst; }, einstellungSetzen: einstellungSetzen, stoerfallBeheben: stoerfallBeheben

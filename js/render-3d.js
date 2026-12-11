@@ -686,7 +686,7 @@
         a.reihen || 1, g, !!a.bullaugen, !leuchten || !!a.luken);
       if (!roh && a.fenster && i === n - 1) kasten(x1 - 7, y0 - 3, z1 - 1.6, x1, y1 + 3, z1 - 0.6, mat(far.aufbau), g);   // Brückennock
     });
-    var boote = { kreuzfahrtschiff: [8, 0.2, 0.075], faehre: [5, 0.3, 0.09] }[m.typ];
+    var boote = { kreuzfahrtschiff: [8, 0.2, 0.075], grosskreuzer: [9, 0.18, 0.07], faehre: [5, 0.3, 0.09] }[m.typ];
     if (boote && zeigen >= 2 && st.lackiert) {
       var zB = f.aufbauten[1].y0 * m.hd + 1.5, yB = m.B / 2 * 0.86 + 1.5;
       for (var b = 0; b < boote[0]; b++) {
@@ -694,7 +694,7 @@
         [1, -1].forEach(function (s) { kasten(bx, s * yB - 1.5, zB, bx + m.L * 0.05, s * yB + 1.5, zB + 3, mat('#f07a1a'), g); });
       }
     }
-    if (st.fertig && m.typ === 'kreuzfahrtschiff') {
+    if (st.fertig && (m.typ === 'kreuzfahrtschiff' || m.typ === 'grosskreuzer')) {
       var oben = f.aufbauten[3].y1 * m.hd;
       kasten(m.L * 0.4, -8, oben, m.L * 0.52, 8, oben + 0.4, mat('#47c1e8', { roughness: 0.1 }), g);
     }
@@ -748,9 +748,9 @@
   function extrasBauen(m, ex, g) {
     var L = m.L, weiss = mat('#f2f2f2'), grau = mat('#4a5058');
     if (ex.indexOf('pool') >= 0) {
-      var p = oben(m, 0.42), pb = p.b * 0.55;
-      kasten(0.38 * L, -pb - 1, p.z, 0.46 * L, pb + 1, p.z + 0.8, weiss, g);
-      kasten(0.38 * L + 1, -pb, p.z + 0.8, 0.46 * L - 1, pb, p.z + 0.9, mat('#3fb6d9', { roughness: 0.1 }), g);
+      var p = oben(m, 0.155), pb = p.b * 0.55;   // achtern, das Kreuzfahrtschiff hat mittschiffs schon ein Becken
+      kasten(0.12 * L, -pb - 1, p.z, 0.19 * L, pb + 1, p.z + 0.8, weiss, g);
+      kasten(0.12 * L + 1, -pb, p.z + 0.8, 0.19 * L - 1, pb, p.z + 0.9, mat('#3fb6d9', { roughness: 0.1 }), g);
     }
     if (ex.indexOf('glasdach') >= 0) {
       var d = oben(m, 0.54), db = d.b * 0.6;

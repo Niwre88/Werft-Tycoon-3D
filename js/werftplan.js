@@ -328,6 +328,22 @@
       schornstein: { x0: 0.26, x1: 0.36, y0: 3.75, y1: 4.45, ab: 0.6 },
       mast: { x: 0.74, y0: 4.15, y1: 4.6 },
       farben: { rumpf: '#f4f2ec', boden: '#9e3121', aufbau: '#f8f7f2', schornstein: '#1f6f9f', streifen: '#1f6f9f' }
+    },
+    grosskreuzer: {   // nur im freien Spiel: länger, ein Deck mehr, dunkler Rumpf
+      L: 450, H: 66, tiefgang: 0.42, oben: 5.2, breite: 0.17,
+      rumpf: [[0, 1.15], [0.01, 0.5], [0.05, 0.1], [0.1, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.25]],
+      deck: [[0.97, 1.18], [0.9, 1.1], [0.02, 1.1]],
+      aufbauten: [
+        { x0: 0.03, x1: 0.93, y0: 1.1, y1: 1.7, ab: 0.05, reihen: 2, luken: 32 },
+        { x0: 0.05, x1: 0.91, y0: 1.7, y1: 2.3, ab: 0.2, fenster: 28 },
+        { x0: 0.06, x1: 0.89, y0: 2.3, y1: 2.9, ab: 0.3, fenster: 26 },
+        { x0: 0.08, x1: 0.87, y0: 2.9, y1: 3.5, ab: 0.4, fenster: 24 },
+        { x0: 0.11, x1: 0.85, y0: 3.5, y1: 4.05, ab: 0.5, fenster: 20 },
+        { x0: 0.62, x1: 0.83, y0: 4.05, y1: 4.45, ab: 0.7, fenster: 6 }
+      ],
+      schornstein: { x0: 0.24, x1: 0.34, y0: 4.05, y1: 4.8, ab: 0.6 },
+      mast: { x: 0.73, y0: 4.45, y1: 4.95 },
+      farben: { rumpf: '#1f3550', boden: '#9e3121', aufbau: '#f8f7f2', schornstein: '#d9a42b', streifen: '#d9a42b' }
     }
   };
   function form(typ) { return FORMEN[typ] || FORMEN.tiertransporter; }
