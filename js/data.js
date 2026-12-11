@@ -77,6 +77,22 @@
 
     // Erschöpfung (0-100): steigt bei „Unter Druck“, sinkt bei normalem Tempo.
     // Müde Leute arbeiten langsamer und schlampiger, ab krankAb melden sich welche krank.
+    // Stimmung der Belegschaft (0-100). Läuft jede Woche ein Stück (anpassung) auf einen Zielwert zu:
+    // basis + Essen + Kantinen-Ausbau (wirkung stimmung) − druck × Anteil der Leute unter Druck − muede × Erschöpfung.
+    // Jede entlassene Stammkraft drückt sofort um entlassen. Leistung je Punkt über/unter 50: leistung.
+    // Unter kuendigungUnter kündigt mit kuendigungChance je Woche eine Stammkraft.
+    stimmung: { start: 60, basis: 55, anpassung: 0.2, druck: 30, muede: 0.25, entlassen: 3, sanierung: 15,
+      leistung: 0.003, kuendigungUnter: 25, kuendigungChance: 0.3 },
+    // Essen in der Kantine: Zuschuss je Kopf und Woche, hebt das Stimmungsziel und die Erholung
+    essen: {
+      einfach:    { name: 'Einfach',    text: 'Erbsensuppe aus dem großen Topf. Satt wird man.', proKopf: 0, stimmung: 0, erholung: 0 },
+      ordentlich: { name: 'Ordentlich', text: 'Zwei Gerichte, Salat und Kaffee umsonst.', proKopf: 60, stimmung: 10, erholung: 1 },
+      gut:        { name: 'Gut',        text: 'Frisch gekocht, freitags Matjes. Es spricht sich herum.', proKopf: 150, stimmung: 20, erholung: 2 }
+    },
+    // Betriebsrat: Unter streng stimmt er keinem „Unter Druck“ zu, gibt nur leihAnteil der Leiharbeit frei und
+    // Entlassen kostet entlassenFaktor-mal so viel. Ab hilft trägt er eine Sanierung mit (Ruf nur sanierungRuf).
+    betriebsrat: { streng: 35, hilft: 65, leihAnteil: 0.5, entlassenFaktor: 2, sanierungRuf: -2 },
+
     erschoepfung: {
       plusDruck: 9,          // pro Woche, wenn alle Eingesetzten unter Druck arbeiten
       erholung: 4,           // pro Woche ohne Druck
@@ -406,6 +422,14 @@
         { name: 'Gesundheitsraum mit Physiotherapie', kosten: 900000, wochen: 6, unterhalt: 2000, ruf: 35,
           text: 'Rücken, Knie, Schultern: Wer hier behandelt wird, erholt sich schneller von harten Wochen.',
           wirkung: { erholung: 3 } }
+      ] },
+      kantine: { name: 'Kantine', stufen: [
+        { name: 'Neue Küche mit Wintergarten', kosten: 800000, wochen: 6, unterhalt: 1500, ruf: 0,
+          text: 'Eine richtige Küche statt Großtopf und ein heller Wintergarten zum Essen. Die Stimmung steigt.',
+          wirkung: { stimmung: 8 } },
+        { name: 'Dachterrasse mit Ems-Blick', kosten: 1300000, wochen: 8, unterhalt: 2500, ruf: 45,
+          text: 'Mittagspause mit Blick auf die Ems. Wer hier oben sitzt, erholt sich schneller.',
+          wirkung: { stimmung: 8, erholung: 1 } }
       ] }
     },
     vorrat: { schritt: 250000 },    // Stahl auf Vorrat kaufen: so viel (zum Preis 100 %) je Klick

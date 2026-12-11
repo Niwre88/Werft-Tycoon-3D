@@ -22,7 +22,7 @@ function pruefe(s, saat) {
     if (p.stamm + p.leih > L.maxProGewerk(s)) melde('Mehr Leute als Umkleide-Grenze', saat, s, g);
     leih += p.leih;
   });
-  if (L.leihFrei(s) < 0) melde('Mehr Leiharbeiter als der Markt hergibt', saat, s);
+  if (L.leihFrei(s) < 0 && L.betriebsrat(s) !== 'streng') melde('Mehr Leiharbeiter als der Markt hergibt', saat, s);
   s.docks.forEach(function (d, i) {
     if (d.projekt == null) return;
     var p = L.projekt(s, d.projekt);

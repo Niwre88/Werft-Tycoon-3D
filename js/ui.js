@@ -100,6 +100,9 @@
       case 'tempo':
         M.aktion(function (s) { return L.tempoSetzen(s, Number(d.id), d.wert); });
         break;
+      case 'essen':
+        M.aktion(function (s) { return L.essenSetzen(s, d.id); });
+        break;
       case 'partner':
         M.aktion(function (s) { return L.partnerBestellen(s, Number(d.id), d.partner); });
         break;
@@ -358,9 +361,10 @@
 
   function tempoKnoepfe(s, p) {
     return Object.keys(D.tempo).map(function (t) {
-      var verboten = t === 'druck' && s.krise && s.krise.staat && !s.krise.zurueckgekauft;   // Auflage des Staates
+      var staat = t === 'druck' && s.krise && s.krise.staat && !s.krise.zurueckgekauft;   // Auflage des Staates
+      var rat = t === 'druck' && L.betriebsrat(s) === 'streng';                           // Betriebsrat stimmt nicht zu
       return '<button data-aktion="tempo" data-id="' + p.id + '" data-wert="' + t + '" class="' + (p.tempo === t ? 'aktiv' : '') + '"' +
-        (verboten ? ' disabled title="Auflage des Staates"' : '') + '>' + D.tempo[t].name + '</button>';
+        (staat ? ' disabled title="Auflage des Staates"' : rat ? ' disabled title="Der Betriebsrat stimmt nicht zu (Stimmung unter ' + D.betriebsrat.streng + ')"' : '') + '>' + D.tempo[t].name + '</button>';
     }).join('');
   }
 
@@ -398,6 +402,7 @@
     if (w.rabatt) teile.push('Material −' + Math.round(w.rabatt * 100) + ' %');
     if (w.kreditLinie) teile.push('Kreditlinie +' + L.euro(w.kreditLinie));
     if (w.zins) teile.push('Zinsen −' + Math.round(w.zins * 100) + ' %');
+    if (w.stimmung) teile.push('Stimmung +' + w.stimmung);
     if (w.erholung) teile.push('Erschöpfung sinkt schneller');
     if (w.plusProGewerk) teile.push('+' + w.plusProGewerk + ' Leute je Gewerk');
     if (w.lager) teile.push('Lagerplatz +' + L.euro(w.lager) + ' für Stahl auf Vorrat');
@@ -493,9 +498,10 @@
       '<table class="personal"><tr><th>Gewerk</th><th>Stamm</th><th>Leih</th><th>Lage</th></tr>' + zeilen + '</table>' +
       '<div class="kosten">' +
       '<span>Erschöpfung' + (L.krankFaktor(s) < 1 ? ' – Krankmeldungen!' : '') + '</span><b class="' + ((s.muede || 0) >= D.erschoepfung.krankAb ? 'minus' : (s.muede || 0) >= 30 ? 'warn' : '') + '">' + Math.round(s.muede || 0) + ' %</b>' +
-      '<span>Leiharbeiter am Markt noch frei</span><b>' + Math.max(0, L.leihFrei(s)) + ' von ' + L.stufe(s).leihMarkt + '</b>' +
+      '<span>Stimmung · Betriebsrat</span><b class="' + stimmungKlasse(s) + '">' + Math.round(L.stimmung(s)) + ' · ' + RAT[L.betriebsrat(s)] + '</b>' +
+      '<span>Leiharbeiter am Markt noch frei</span><b>' + Math.max(0, L.leihFrei(s)) + ' von ' + L.leihMarkt(s) + '</b>' +
       '<span>Lohnkosten pro Woche</span><b>' + L.euro(L.lohnProWoche(s)) + '</b>' +
-      '<span>Fixkosten und Unterhalt pro Woche</span><b>' + L.euro(D.finanzen.fixkostenProWoche + L.unterhaltProWoche(s)) + '</b>' +
+      '<span>Fixkosten, Unterhalt, Essen pro Woche</span><b>' + L.euro(L.fixProWoche(s)) + '</b>' +
       '<span>Letzte Woche: Löhne / Material / Sonstiges</span><b>' + L.euro(b.lohn) + ' / ' + L.euro(b.material) + ' / ' + L.euro(b.sonstiges + b.zinsen) + '</b>' +
       '<span>Letzte Woche: Einnahmen</span><b class="plus">' + L.euro(b.einnahmen) + '</b>' +
       '</div>' +
@@ -878,6 +884,15 @@
   }
   function tempoZeile(s, p) { return '<div><div class="klein">Tempo „' + esc(p.name) + '":</div><div class="zeile">' + tempoKnoepfe(s, p) + '</div></div>'; }
 
+  // Stimmung der Belegschaft und Betriebsrat in Worten
+  var RAT = { streng: 'verärgert', normal: 'ruhig', hilft: 'zufrieden' };
+  var RAT_TEXT = {
+    streng: 'verärgert. Kein „Unter Druck“, weniger Leiharbeit, Entlassungen doppelt so teuer.',
+    normal: 'ruhig. Er schaut genau hin, legt sich aber nicht quer.',
+    hilft: 'zufrieden. In einer Krise würde er eine Sanierung mittragen.'
+  };
+  function stimmungKlasse(s) { var r = L.betriebsrat(s); return r === 'streng' ? 'minus' : r === 'hilft' ? 'plus' : ''; }
+
   // Stahl auf Vorrat: Stand und Kaufknopf (nur mit ausgebautem Lager)
   function vorratZeile(s) {
     var platz = L.lagerPlatz(s), v = s.vorrat || { menge: 0, index: 1 };
@@ -905,8 +920,17 @@
           '<div class="klein">' + leute + ' Leute auf der Werft · ' + Math.max(0, L.leihFrei(s)) + ' Leiharbeiter frei auf dem Markt</div>' +
           '<div class="klein">' + (naechste ? 'Ab ' + naechste.ab + ' Leuten auf der Werft: ' + naechste.name + ' (Leiharbeitsmarkt +' + D.ort.leihMarkt + ').' : 'Der Ort ist fertig gewachsen.') + '</div>' };
       case 'kantine':
-        return { titel: sym('besteck') + ' Kantine', text: '<div>' + leute + ' Leute auf der Werft · Erschöpfung <b>' + Math.round(s.muede || 0) + ' %</b></div>' +
-          '<div class="klein">' + ((s.muede || 0) >= 30 ? 'Die Kaffeemaschine läuft heiß. Weniger „Unter Druck“ hilft.' : 'Heute gibt es Labskaus. Die Stimmung ist gut.') + '</div>' };
+        var essen = L.essenWahl(s);
+        return { titel: sym('besteck') + ' Kantine', text: '<div>' + leute + ' Leute auf der Werft · Stimmung <b class="' + stimmungKlasse(s) + '">' + Math.round(L.stimmung(s)) +
+          '</b> · Erschöpfung <b>' + Math.round(s.muede || 0) + ' %</b></div>' +
+          '<div class="klein">Betriebsrat: ' + RAT_TEXT[L.betriebsrat(s)] + '</div>' +
+          '<div class="klein">Essen: ' + essen.text + (essen.proKopf ? ' Zuschuss ' + L.euro(essen.proKopf * leute) + ' je Woche.' : '') + '</div>',
+          knoepfe: '<div class="zeile">' + Object.keys(D.essen).map(function (k) {
+            var e = D.essen[k];
+            return '<button data-aktion="essen" data-id="' + k + '" class="' + (s.essen === k || (!s.essen && k === 'einfach') ? 'aktiv' : '') + '" title="' +
+              (e.proKopf ? L.euro(e.proKopf) + ' je Kopf und Woche, Stimmung +' + e.stimmung : 'kostet nichts, Stimmung +0') + '">' + e.name + '</button>';
+          }).join('') + '</div><div class="klein">Stimmung steigt mit gutem Essen und der Kantine, sinkt bei „Unter Druck“, Erschöpfung und Entlassungen.</div>' +
+          ausbauEintrag(s, 'kantine') };
       case 'sozial':
         return { titel: sym('dusche') + ' Sozialgebäude', text: '<div>Umkleiden für <b>' + L.maxProGewerk(s) + '</b> Leute je Gewerk.</div>',
           knoepfe: ausbauEintrag(s, 'sozial') };

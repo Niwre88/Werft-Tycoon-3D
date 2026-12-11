@@ -16,6 +16,7 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 
 - Werft ausbauen: Laserschneidanlage, Schweißroboter, stärkere Kräne, Schwerlastkran, Stahllager für Vorratskäufe,
   Einkauf und Controlling, Gesundheitsraum, Dockhalle 2. Jeder Ausbau kostet, braucht Bauzeit und Unterhalt und ist in 3D zu sehen.
 - Papenburg wächst mit deiner Werft: neue Straßenzüge, Supermarkt, Schule, Kirche und Windräder, dazu mehr Leiharbeiter auf dem Markt.
+- Kantine mit Essen in drei Stufen, eine Stimmung der Belegschaft und ein Betriebsrat, der bei schlechter Stimmung Überstunden verweigert.
 - Drei Schwierigkeitsstufen, Tag und Nacht, Wetter, Jahreszeiten.
 
 ## Die 3D-Werft

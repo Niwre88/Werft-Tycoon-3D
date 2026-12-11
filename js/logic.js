@@ -136,6 +136,8 @@
       rng: saat,
       stufe: stufeId,
       muede: 0,
+      stimmung: D.stimmung.start,
+      essen: 'einfach',
       woche: 0,
       geld: Math.round(st.geld * D.schwierigkeit[stufeId].startGeld),
       kredit: 0,
@@ -287,6 +289,8 @@
     });
     return summe;
   }
+  // Laufende Kosten außer Löhnen und Zinsen: Fixkosten, Unterhalt der Ausbauten, Essenszuschuss
+  function fixProWoche(s) { return D.finanzen.fixkostenProWoche + unterhaltProWoche(s) + essenWahl(s).proKopf * belegschaft(s); }
   function unterhaltProWoche(s) {
     var summe = 0;
     Object.keys(D.ausbau).forEach(function (id) {
@@ -532,6 +536,7 @@
 
   function stammKuerzen(s, anteil) {
     GEWERKE.forEach(function (g) { s.personal[g].stamm = Math.floor(s.personal[g].stamm * (1 - anteil)); });
+    s.stimmung = begrenzen(stimmung(s) - D.stimmung.sanierung, 0, 100);
   }
 
   function kriseSpezial(s, p, art) {
@@ -549,10 +554,11 @@
       return p.kunde + ' bleibt, aber zum günstigeren Preis.';
     }
     if (art === 'sanierung') {
+      var traegtMit = betriebsrat(s) === 'hilft';   // vor dem Kürzen prüfen, danach sinkt die Stimmung
       stammKuerzen(s, K.sanierung.stammAnteil);
-      s.ruf = begrenzen(s.ruf + K.sanierung.ruf, 0, 100);
+      s.ruf = begrenzen(s.ruf + sanierungRuf(s, traegtMit), 0, 100);
       s.krise.linieBonus += K.sanierung.linieBonus;
-      return 'Sanierung aus eigener Kraft. Ein harter Tag in der Kantine. Die Bank erhöht die Kreditlinie.';
+      return 'Sanierung aus eigener Kraft. Ein harter Tag in der Kantine.' + (traegtMit ? ' Der Betriebsrat trägt sie mit, das schont den Ruf.' : '') + ' Die Bank erhöht die Kreditlinie.';
     }
     if (art === 'staat') {
       s.geld += K.staat.geld; s.bilanz.einnahmen += K.staat.geld;
@@ -648,11 +654,47 @@
     return D.personal.maxProGewerk + wirkung(s, 'plusProGewerk');
   }
 
-  // Wie viele Leiharbeiter gibt der Markt noch her?
+  // Wie viele Leiharbeiter gibt der Markt her? Mehr mit dem Ort, weniger bei strengem Betriebsrat.
+  function leihMarkt(s) {
+    var n = stufe(s).leihMarkt + (s.ort || 0) * D.ort.leihMarkt;
+    return betriebsrat(s) === 'streng' ? Math.floor(n * D.betriebsrat.leihAnteil) : n;
+  }
   function leihFrei(s) {
     var summe = 0;
     GEWERKE.forEach(function (g) { summe += s.personal[g].leih; });
-    return stufe(s).leihMarkt + (s.ort || 0) * D.ort.leihMarkt - summe;
+    return leihMarkt(s) - summe;
+  }
+
+  // Stimmung und Betriebsrat
+  function stimmung(s) { return s.stimmung == null ? D.stimmung.start : s.stimmung; }
+  function betriebsrat(s) {
+    var B = D.betriebsrat, st = stimmung(s);
+    return st < B.streng ? 'streng' : (st >= B.hilft ? 'hilft' : 'normal');
+  }
+  function sanierungRuf(s, traegtMit) { return traegtMit ? D.betriebsrat.sanierungRuf : D.krise.sanierung.ruf; }
+  function essenWahl(s) { return D.essen[s.essen] || D.essen.einfach; }
+  function essenSetzen(s, art) {
+    if (!D.essen[art]) return { ok: false };
+    s.essen = art;
+    return { ok: true };
+  }
+  function stimmungWoche(s, unterDruckAnteil) {
+    var S = D.stimmung, vorher = betriebsrat(s);
+    var ziel = S.basis + essenWahl(s).stimmung + wirkung(s, 'stimmung') - S.druck * unterDruckAnteil - S.muede * (s.muede || 0);
+    s.stimmung = begrenzen(stimmung(s) + (ziel - stimmung(s)) * S.anpassung, 0, 100);
+    var jetzt = betriebsrat(s);
+    if (jetzt === 'streng' && vorher !== 'streng') {
+      s.projekte.forEach(function (p) { if (p.tempo === 'druck') p.tempo = 'normal'; });
+      log(s, 'Der Betriebsrat ist unzufrieden: keine Überstunden unter Druck mehr, weniger Leiharbeit, Entlassungen werden teurer.', 'schlecht');
+    }
+    if (vorher === 'streng' && jetzt !== 'streng') log(s, 'Die Stimmung erholt sich. Der Betriebsrat lenkt wieder ein.', 'gut');
+    if (stimmung(s) < S.kuendigungUnter && zufall(s) < S.kuendigungChance) {
+      var g = GEWERKE.filter(function (x) { return s.personal[x].stamm > 0; }).sort(function (a, b) { return s.personal[b].stamm - s.personal[a].stamm; })[0];
+      if (g) {
+        s.personal[g].stamm -= 1;
+        log(s, 'Kündigung im ' + D.gewerke[g].name + ': Eine Stammkraft geht zur Konkurrenz. Die Stimmung ist im Keller.', 'schlecht');
+      }
+    }
   }
 
   // Wie viele Leute fehlen wegen Erschöpfung (krank)?
@@ -676,9 +718,11 @@
       s.bilanz.sonstiges -= P.einstellen;
     } else {
       if (pers[art] <= 0) return { ok: false };
+      var kosten = P.entlassen * (art === 'stamm' && betriebsrat(s) === 'streng' ? D.betriebsrat.entlassenFaktor : 1);
       pers[art] -= 1;
-      s.geld -= P.entlassen;
-      s.bilanz.sonstiges -= P.entlassen;
+      s.geld -= kosten;
+      s.bilanz.sonstiges -= kosten;
+      if (art === 'stamm') s.stimmung = begrenzen(stimmung(s) - D.stimmung.entlassen, 0, 100);
     }
     return { ok: true };
   }
@@ -708,6 +752,7 @@
     var p = projekt(s, projektId);
     if (!p || !D.tempo[tempo]) return { ok: false };
     if (tempo === 'druck' && s.krise && s.krise.staat && !s.krise.zurueckgekauft) return { ok: false, grund: 'Auflage des Staates: kein Arbeiten unter Druck.' };
+    if (tempo === 'druck' && betriebsrat(s) === 'streng') return { ok: false, grund: 'Der Betriebsrat stimmt Überstunden nicht zu. Erst muss die Stimmung über ' + D.betriebsrat.streng + ' steigen: besseres Essen, weniger Druck.' };
     p.tempo = tempo;
     return { ok: true };
   }
@@ -776,7 +821,7 @@
     w.halteNachlass = Math.round(K.halteNachlass * 100) + ' %';
     if (p) w.anzahlung = euro(p.anzahlung);
     w.sanierungStamm = Math.round(K.sanierung.stammAnteil * 100);
-    w.sanierungRuf = '−' + Math.abs(K.sanierung.ruf);
+    w.sanierungRuf = '−' + Math.abs(sanierungRuf(s, betriebsrat(s) === 'hilft')) + (betriebsrat(s) === 'hilft' ? ' (der Betriebsrat trägt sie mit)' : '');
     w.sanierungLinie = euro(K.sanierung.linieBonus);
     w.staatAnteil = K.staat.anteil;
     w.staatGeld = euro(K.staat.geld);
@@ -1131,7 +1176,8 @@
         var leihAnteil = pers.leih / (pers.stamm + pers.leih);
         var proKopf = (1 - leihAnteil) * P.stamm.leistung + leihAnteil * P.leih.leistung;
         // Papenburg baut in überdachten Hallen: Das Wetter bremst hier nicht.
-        var leistung = n * proKopf * tempo.leistung * (1 - muede * E.leistung) * (1 + wirkung(s, 'leistung', paket));
+        var leistung = n * proKopf * tempo.leistung * (1 - muede * E.leistung) * (1 + wirkung(s, 'leistung', paket)) *
+          (1 + (stimmung(s) - 50) * D.stimmung.leistung);
         var a = p.arbeit[paket];
         a.ist = Math.min(a.soll, a.ist + leistung);
 
@@ -1149,8 +1195,9 @@
     GEWERKE.forEach(function (g) { eingesetzt += s.einsatz[g]; unterDruck += druck[g]; });
     var vorher = muede;
     if (unterDruck > 0) muede += E.plusDruck * stufe(s).erschoepfung * unterDruck / eingesetzt;
-    else muede -= E.erholung + E.erholungSorgfalt * sorgfalt + wirkung(s, 'erholung');
+    else muede -= E.erholung + E.erholungSorgfalt * sorgfalt + wirkung(s, 'erholung') + essenWahl(s).erholung;
     s.muede = begrenzen(muede, 0, 100);
+    stimmungWoche(s, eingesetzt ? unterDruck / eingesetzt : 0);
     if (vorher < E.krankAb && s.muede >= E.krankAb) log(s, 'Die Leute sind erschöpft. Erste Krankmeldungen: ein Viertel der Belegschaft fehlt, bis wieder normal gearbeitet wird.', 'schlecht');
     if (vorher >= E.krankAb && s.muede < E.krankAb) log(s, 'Die Belegschaft hat sich erholt. Alle wieder an Bord.', 'gut');
     return druck;
@@ -1170,7 +1217,7 @@
       });
     });
     lohn = Math.round(lohn * s.lohnFaktor * stufe(s).lohn);
-    var fix = D.finanzen.fixkostenProWoche + unterhaltProWoche(s);   // Unterhalt der Ausbauten zählt zu den Fixkosten
+    var fix = fixProWoche(s);
     var zinsen = Math.round(s.kredit * D.finanzen.kreditZinsProWoche * (1 - wirkung(s, 'zins'))) +
       (s.geld < 0 ? Math.round(-s.geld * D.finanzen.dispoZinsProWoche) : 0);
     s.geld -= lohn + fix + zinsen;
@@ -1483,7 +1530,8 @@
     personalAendern: personalAendern, tempoSetzen: tempoSetzen, entscheiden: entscheiden,
     entscheidungAnzeige: entscheidungAnzeige, qualitaet: qualitaet, kalender: kalender,
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
-    belegschaft: belegschaft, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
+    belegschaft: belegschaft, stimmung: stimmung, betriebsrat: betriebsrat, essenWahl: essenWahl, essenSetzen: essenSetzen,
+    leihMarkt: leihMarkt, fixProWoche: fixProWoche, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
     unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
     freiesDock: freiesDock, stufe: stufe, leihFrei: leihFrei, krankFaktor: krankFaktor, maxProGewerk: maxProGewerk, kannAnnehmen: kannAnnehmen, aktivePakete: aktivePakete, ablaufIndex: ablaufIndex,
     kannArbeiten: kannArbeiten, bedarf: bedarf, lohnProWoche: lohnProWoche,
