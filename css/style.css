@@ -62,6 +62,7 @@ main { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%); max-width: 92%;
   background: rgba(10,15,20,0.85); color: var(--gelb); border-radius: 8px; padding: 4px 12px;
   display: none; align-items: center; gap: 10px;
+  z-index: 3;   /* über der Werft-Bildfläche (z 1) und den Kameraknöpfen (z 2), sonst ist „Weiter“ nicht antippbar */
 }
 #pause-hinweis.an { display: flex; }
 #pause-hinweis b { font-weight: 800; letter-spacing: .2em; }
@@ -386,7 +387,7 @@ button:focus-visible { outline: 2px solid var(--gelb); outline-offset: 1px; }
 
 /* Handy: Pause-Hinweis rechts oben statt über dem Ansichts-Knopf, Kopfkacheln ohne Umbruch-Salat */
 @media (max-width: 700px) {
-  #pause-hinweis { left: auto; right: 4px; transform: none; max-width: 52%; }
+  #pause-hinweis { left: auto; right: 50px; transform: none; max-width: calc(100% - 190px); }   /* rechts bleibt Platz für die Kameraknöpfe */
   .wert .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9px; }
   .wert small { display: block; margin-left: 0; }
 }
