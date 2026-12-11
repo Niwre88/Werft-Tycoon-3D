@@ -361,6 +361,13 @@
       var docktor = kasten(K - 4, gr.y0, -gr.t, K - 0.5, gr.y1, 0, mat('#3d4248'), g);
       var flut = platte(gr.x0, gr.y0, K - 0.5, gr.y1, -gr.t, wasserMat, g);
       flut.visible = false;
+      // Ausbau Dockhallen: zweiter, schwerer Brückenkran (Stufe 1), Klimageräte auf dem First (Stufe 2)
+      var dockStufe = WT.Logic.ausbauStufe(s, 'docks');
+      if (dockStufe >= 1) {
+        kasten(K - 66, h.y0 + 2, h.h - 18, K - 56, h.y1 - 2, h.h - 8, mat('#c8502a'), g);
+        kasten(K - 68, cy - 8, h.h - 22, K - 54, cy + 8, h.h - 8, mat('#3d4248'), g);
+      }
+      if (dockStufe >= 2) for (var kx = h.x0 + 40; kx < K - 40; kx += 90) kasten(kx, cy - 6, h.h + 13, kx + 20, cy + 6, h.h + 20, mat('#c9ccd0'), g);
       // Brückenkran unter dem Dach
       var kran = new T.Group(), gelb = mat('#e0a526');
       kasten(-3, h.y0 + 2, h.h - 16, 3, h.y1 - 2, h.h - 9, gelb, kran);
@@ -1110,7 +1117,7 @@
     letzteAnimT = zt.animT;
     var w = s.wetter === 'schnee', n = wetter.draussen < 0.9 && !w;
     if (w !== winter || n !== nass) { winter = w; nass = n; jahreszeit(); }
-    var stand = String(s.docks.length);
+    var stand = [s.docks.length, WT.Logic.ausbauStufe(s, 'pier'), WT.Logic.ausbauStufe(s, 'docks')].join('|');
     if (stand !== hallenStand) {
       if (hallenGruppe) welt3.remove(hallenGruppe);
       hallenGruppe = hallenBauen(s);

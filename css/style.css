@@ -286,6 +286,9 @@ table.personal td { padding: 4px; border-top: 1px solid var(--linie); }
 .standort .knoepfe { display: grid; gap: 4px; margin-top: 4px; }
 .standort .knoepfe button, .tempo.partner button { text-align: left; font-size: 12px; white-space: normal; }
 .angebot.krise { border-color: var(--schlecht); }
+.ausbau-zeile { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--linie); font-size: 13px; }
+.ausbau-zeile small { display: block; font-size: 11px; color: var(--leise); }
+.ausbau-zeile button { flex: none; }
 
 /* Kurze Einblendung ohne Pause */
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;

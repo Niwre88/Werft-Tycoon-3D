@@ -353,7 +353,11 @@
     { x: 900, y: -141, h: 250, kai: 0, farbe: '#2f6fb0', dunkel: '#1d4a78', w0: 1.75 },
     { x: 760, y: -141, h: 225, kai: 1, farbe: '#c0392b', dunkel: '#7d2318', w0: 1.4 }
   ];
-  function kraeneVon(s) { return s.docks.length > 1 ? KRAENE : KRAENE.slice(0, 1); }
+  var SCHWERLAST = { x: 1035, y: -141, h: 275, kai: 0, farbe: '#e0b020', dunkel: '#9a7a12', w0: 2.1 };   // Ausbau Pier, Stufe 1
+  function kraeneVon(s) {
+    var k = s.docks.length > 1 ? KRAENE : KRAENE.slice(0, 1);
+    return WT.Logic.ausbauStufe(s, 'pier') ? k.concat([SCHWERLAST]) : k;
+  }
 
   /* ---------- Schiffe im Hafen: Bewegung ----------------------------------- */
   function amPier(p) { return p.phase !== 'planung' && WT.Logic.ablaufIndex(p.phase) < 0; }

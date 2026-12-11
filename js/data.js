@@ -340,13 +340,75 @@
       }
     },
 
-    // Ausbau der Werft. Dockhalle 2 nach dem Vorbild der 504-m-Halle (siehe RECHERCHE.md).
+    // Ausbau der Werft: jedes Gebäude hat Stufen, die nacheinander gebaut werden (Dockhalle 2 nach dem Vorbild der
+    // 504-m-Halle, siehe RECHERCHE.md; alle Werte erfunden). kosten einmalig, wochen Bauzeit, unterhalt je Woche ab
+    // Fertigstellung, ruf = nötiger Ruf. Wirkungen zählen ab Fertigstellung, mehrere Stufen addieren sich:
+    //   leistung: { paket: Anteil }   schneller in diesem Arbeitspaket (0.2 = 20 %)
+    //   qualitaet: { paket: Punkte }   bessere Qualitätsproben
+    //   seltener: { id: Anteil }       Ereignis oder Störfall mit dieser id kommt seltener (1 = nie)
+    //   verzug: Anteil                 Lieferverzug seltener          rabatt: Anteil   Material billiger
+    //   kreditLinie: Euro              höhere Kreditlinie             zins: Anteil     weniger Kreditzinsen
+    //   erholung: Punkte je Woche      Erschöpfung sinkt schneller    plusProGewerk:   mehr Leute je Gewerk
+    //   lager: Euro                    Platz für Stahl auf Vorrat     neueHalle: 1     zweite Dockhalle mit Pierplatz
     ausbau: {
-      umkleide: { name: 'Neues Sozialgebäude mit Umkleiden', kosten: 1200000, wochen: 8, ruf: 0, plusProGewerk: 20,
-        text: 'Mehr Spinde, Duschen und eine größere Kantine: pro Gewerk passen 20 Leute mehr auf die Werft.' },
-      dockhalle2: { name: 'Dockhalle 2 (504 m)', kosten: 9000000, wochen: 30, ruf: 55,
-        text: 'Groß genug für Kreuzfahrtschiffe, dazu ein zweiter Platz am Ausrüstungspier. Danach baust du zwei Schiffe gleichzeitig.' }
+      fertigung: { name: 'Fertigungshalle', stufen: [
+        { name: 'Laserschneidanlage', kosten: 1400000, wochen: 6, unterhalt: 2000, ruf: 0,
+          text: 'Schneidet Platten schneller und sauberer als der alte Plasmabrenner.',
+          wirkung: { leistung: { paneele: 0.3 }, qualitaet: { paneele: 3 }, seltener: { schneidanlage: 0.6 } } },
+        { name: 'Schweißroboter', kosten: 3200000, wochen: 10, unterhalt: 4000, ruf: 40,
+          text: 'Roboter schweißen die langen, geraden Nähte an Paneelen und Sektionen.',
+          wirkung: { leistung: { paneele: 0.15, sektionen: 0.3 }, qualitaet: { sektionen: 3 }, seltener: { funken: 0.5 } } },
+        { name: 'Vormontage mit Leitungsstraße', kosten: 5500000, wochen: 14, unterhalt: 6000, ruf: 55,
+          text: 'Kabeltrassen und Rohre kommen schon in der Halle in die Blöcke, nicht erst im Dock.',
+          wirkung: { leistung: { bloecke: 0.3, leitungen: 0.4 }, qualitaet: { bloecke: 3 } } }
+      ] },
+      docks: { name: 'Dockhallen', stufen: [
+        { name: 'Stärkere Portalkräne', kosten: 2000000, wochen: 8, unterhalt: 3000, ruf: 35,
+          text: 'Größere Kräne heben schwerere Blöcke: weniger Einzelteile, schnellere Montage. Gilt für alle Dockhallen.',
+          wirkung: { leistung: { dock: 0.25 }, seltener: { kran: 0.6 } } },
+        { name: 'Lackier- und Klimatechnik', kosten: 3000000, wochen: 10, unterhalt: 4000, ruf: 48,
+          text: 'Gleichmäßige Wärme und trockene Luft: Lack und Schweißnähte werden besser. Gilt für alle Dockhallen.',
+          wirkung: { qualitaet: { dock: 5 }, leistung: { dock: 0.1 } } }
+      ] },
+      dockhalle2: { name: 'Dockhalle 2', stufen: [
+        { name: 'Dockhalle 2 (504 m)', kosten: 9000000, wochen: 30, unterhalt: 0, ruf: 55,
+          text: 'Groß genug für Kreuzfahrtschiffe, dazu ein zweiter Platz am Ausrüstungspier. Danach baust du zwei Schiffe gleichzeitig.',
+          wirkung: { neueHalle: 1 } }
+      ] },
+      pier: { name: 'Ausrüstungspier', stufen: [
+        { name: 'Schwerlastkran', kosten: 1800000, wochen: 6, unterhalt: 2000, ruf: 30,
+          text: 'Ein dritter, kräftiger Kran hebt Maschinen, Kabeltrommeln und Kabinen gleichzeitig an Bord.',
+          wirkung: { leistung: { maschine: 0.15, elektro: 0.15, technik: 0.15, innenausbau: 0.15 } } },
+        { name: 'Landstrom und Wetterschutz', kosten: 2400000, wochen: 8, unterhalt: 3000, ruf: 42,
+          text: 'Strom vom Land statt Bordgenerator, Zelte über den Luken: Sturm und Regen machen am Pier weniger aus.',
+          wirkung: { seltener: { sturmwarnung: 0.7, kabel: 0.5, helm: 0.3 }, qualitaet: { maschine: 2, elektro: 2, technik: 2, innenausbau: 2 } } }
+      ] },
+      lager: { name: 'Stahllager', stufen: [
+        { name: 'Überdachtes Vorratslager', kosten: 700000, wochen: 4, unterhalt: 1000, ruf: 0,
+          text: 'Platz für Stahl auf Vorrat: kaufen, wenn der Preis niedrig ist. Er wird beim nächsten Stahl für ein Schiff verrechnet.',
+          wirkung: { lager: 1500000 } },
+        { name: 'Hochregal mit Hallenkran', kosten: 1500000, wochen: 6, unterhalt: 2000, ruf: 40,
+          text: 'Mehr als doppelt so viel Platz für Stahl auf Vorrat.',
+          wirkung: { lager: 2000000 } }
+      ] },
+      verwaltung: { name: 'Verwaltung', stufen: [
+        { name: 'Einkaufsabteilung', kosten: 600000, wochen: 4, unterhalt: 2000, ruf: 0,
+          text: 'Zwei Leute, die bei Lieferanten nachhaken und verhandeln: Lieferungen kommen seltener zu spät, Material wird etwas billiger.',
+          wirkung: { verzug: 0.5, rabatt: 0.05 } },
+        { name: 'Controlling und Bankkontakte', kosten: 900000, wochen: 4, unterhalt: 3000, ruf: 40,
+          text: 'Saubere Zahlen machen die Bank freundlicher: mehr Kreditlinie, weniger Zinsen.',
+          wirkung: { kreditLinie: 3000000, zins: 0.2 } }
+      ] },
+      sozial: { name: 'Sozialgebäude', stufen: [
+        { name: 'Neues Sozialgebäude mit Umkleiden', kosten: 1200000, wochen: 8, unterhalt: 0, ruf: 0,
+          text: 'Mehr Spinde, Duschen und eine größere Kantine: pro Gewerk passen 20 Leute mehr auf die Werft.',
+          wirkung: { plusProGewerk: 20 } },
+        { name: 'Gesundheitsraum mit Physiotherapie', kosten: 900000, wochen: 6, unterhalt: 2000, ruf: 35,
+          text: 'Rücken, Knie, Schultern: Wer hier behandelt wird, erholt sich schneller von harten Wochen.',
+          wirkung: { erholung: 3 } }
+      ] }
     },
+    vorrat: { schritt: 250000 },    // Stahl auf Vorrat kaufen: so viel (zum Preis 100 %) je Klick
 
     // Partnerwerften (Vorbild: Rostock-Warnemünde und Turku, siehe RECHERCHE.md). Werte erfunden.
     // Sie bauen einen Teil der Arbeit vorab; das Modul kommt schwimmend bzw. per Schiff nach Papenburg.
@@ -416,7 +478,8 @@
 
     // Werftziele: kurze Etappen mit Belohnung. Angezeigt werden die ersten offenen (zieleSichtbar).
     // bedingung.art: abgeliefert, puenktlich, sauberGefahren, besteQualitaet (Schnitt bei Ablieferung),
-    // gleichzeitig (Aufträge in Arbeit), ruf, typ (id = Schiffstyp abgeliefert), ausbau (id = fertiger Ausbau). soll: Zielwert (Standard 1)
+    // gleichzeitig (Aufträge in Arbeit), ruf, typ (id = Schiffstyp abgeliefert), ausbau (id = Gebäude mit mind. einer Stufe),
+    // ausbauten (Anzahl fertiger Ausbaustufen). soll: Zielwert (Standard 1)
     zieleSichtbar: 3,
 
     // Störfälle: erscheinen im Werftbild und müssen in „frist“ Sekunden (echte Zeit, ohne Pausen) angeklickt werden.
@@ -455,7 +518,8 @@
       { id: 'stoerung',   text: 'Fünf Störfälle rechtzeitig beheben',        bedingung: { art: 'stoerfaelleBehoben', soll: 5 }, belohnung: { geld: 150000 } },
       { id: 'puenktlich', text: 'Zwei Schiffe pünktlich abliefern',          bedingung: { art: 'puenktlich', soll: 2 },      belohnung: { ruf: 2 } },
       { id: 'qualitaet',  text: 'Ein Schiff mit Qualität 80 im Schnitt',     bedingung: { art: 'besteQualitaet', soll: 80 }, belohnung: { ruf: 2 } },
-      { id: 'sozial',     text: 'Das neue Sozialgebäude bauen',              bedingung: { art: 'ausbau', id: 'umkleide' },   belohnung: { ruf: 1 } },
+      { id: 'sozial',     text: 'Das neue Sozialgebäude bauen',              bedingung: { art: 'ausbau', id: 'sozial' },     belohnung: { ruf: 1 } },
+      { id: 'ausbau3',    text: 'Drei Ausbauten fertigstellen',              bedingung: { art: 'ausbauten', soll: 3 },       belohnung: { geld: 250000 } },
       { id: 'faehre',     text: 'Eine Fähre abliefern',                      bedingung: { art: 'typ', id: 'faehre' },        belohnung: { geld: 300000 } },
       { id: 'drei',       text: 'Drei Aufträge gleichzeitig in Arbeit',      bedingung: { art: 'gleichzeitig', soll: 3 },    belohnung: { geld: 250000 } },
       { id: 'ruf50',      text: 'Ruf 50 erreichen',                          bedingung: { art: 'ruf', soll: 50 },            belohnung: { geld: 400000 } },

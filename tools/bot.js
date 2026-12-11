@@ -46,15 +46,25 @@
       var moeglich = WT.DATA.standorte[ort].auftraege.filter(function (a) { return s.ruf >= a.ruf; });
       if (moeglich.length) L.standortStarten(s, ort, moeglich[moeglich.length - 1].id);
     });
-    // Ausbau, sobald Ruf und Geld reichen
-    var A = WT.DATA.ausbau.dockhalle2;
-    if (!(s.ausbau && s.ausbau.dockhalle2) && s.ruf >= A.ruf && s.geld + L.kreditLinie(s) - s.kredit > A.kosten + 2000000) {
-      while (s.geld < A.kosten + 500000 && L.kreditAufnehmen(s).ok) { /* finanzieren */ }
+    // Dockhalle 2, sobald Ruf und Geld reichen (notfalls mit Kredit)
+    var H2 = L.ausbauNaechste(s, 'dockhalle2');
+    if (H2 && !L.ausbauStand(s).dockhalle2 && s.ruf >= H2.ruf && s.geld + L.kreditLinie(s) - s.kredit > H2.kosten + 2000000) {
+      while (s.geld < H2.kosten + 500000 && L.kreditAufnehmen(s).ok) { /* finanzieren */ }
       L.ausbauen(s, 'dockhalle2');
     }
     // Sozialgebäude, wenn ein Gewerk an die Grenze stößt
-    var bedarfJetzt = L.bedarf(s);
-    if (!(s.ausbau && s.ausbau.umkleide) && L.GEWERKE.some(function (g) { return bedarfJetzt[g] > L.maxProGewerk(s); }) && s.geld > WT.DATA.ausbau.umkleide.kosten + 800000) L.ausbauen(s, 'umkleide');
+    var bedarfJetzt = L.bedarf(s), S1 = WT.DATA.ausbau.sozial.stufen[0];
+    if (!L.ausbauStufe(s, 'sozial') && !L.ausbauStand(s).sozial && L.GEWERKE.some(function (g) { return bedarfJetzt[g] > L.maxProGewerk(s); }) && s.geld > S1.kosten + 800000) L.ausbauen(s, 'sozial');
+    // Weitere Ausbauten: eins nach dem anderen, nur aus eigenem Geld mit Reserve (opts.investieren = false schaltet ab)
+    if (opts.investieren !== false && opts.stil !== 'passiv' && s.kredit === 0) {
+      var stand = L.ausbauStand(s), baut = Object.keys(stand).some(function (id) { return stand[id].bauBis != null; });
+      var wunsch = ['verwaltung', 'fertigung', 'pier', 'docks', 'sozial'].filter(function (id) {
+        var st = L.ausbauNaechste(s, id);
+        return st && s.ruf >= st.ruf && (id !== 'sozial' || L.ausbauStufe(s, id) > 0);
+      })[0];
+      var W = wunsch && L.ausbauNaechste(s, wunsch);
+      if (W && !baut && s.geld > W.kosten + 2500000 && (s.ruf < 55 || L.ausbauStufe(s, 'dockhalle2'))) L.ausbauen(s, wunsch);
+    }
     if (opts.stil === 'passiv') {
       // Wer nicht eingreift: einmal eine feste Mannschaft, danach nichts mehr ändern
       if (!s.botStart) {

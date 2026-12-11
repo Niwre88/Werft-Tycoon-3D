@@ -149,7 +149,7 @@
       }
       if (sig.typ === 'phaseFertig') { if (einst.pause.phase) autoPause('phase'); else if (p) toast(D.phasen[sig.phase] + ' der „' + p.name + '" fertig.'); }
       if (sig.typ === 'standortFertig') { klang('kasse'); toast('Standortauftrag fertig: Geld ist da.'); }
-      if (sig.typ === 'ausbau') { klang('gut'); autoPause('ausbau', D.ausbau[sig.id].name + ' ist fertig.'); }
+      if (sig.typ === 'ausbau') { klang('gut'); autoPause('ausbau', sig.name + ' ist fertig.'); }
       if (sig.typ === 'emsFahrt' && p) emsfahrtStarten(p);
       if (sig.typ === 'stoerfallNeu') klang('warnung');
       if (sig.typ === 'stoerfall') { klang(sig.behoben ? 'gut' : 'schlecht'); toast(sig.text); }

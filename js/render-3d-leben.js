@@ -593,40 +593,85 @@
     }
   }
 
-  /* ---------- Ausbauten: Umkleide-Anbau und Baustelle der Dockhalle 2 -------- */
+  /* ---------- Ausbauten: was an Gebäuden dazukommt, Baustellen, Dockhalle 2 im Bau -------- */
+  // Dockhallen-Kräne und der Schwerlastkran am Pier entstehen in render-3d.js (hallenBauen).
   var ausbauGruppe = null, ausbauStand = '', turmkran = null, ausbauZonen = [];
   function ausbauten(s) {
-    var u = s.ausbau && s.ausbau.umkleide, d = s.ausbau && s.ausbau.dockhalle2;
-    var A2 = WT.DATA.ausbau.dockhalle2, f = d && !d.done ? I.klemm(1 - (d.fertig - s.woche) / A2.wochen, 0, 1) : 0;
-    var stand = [u ? (u.done ? 2 : 1) : 0, s.docks.length < 2 && d ? Math.round(f * 10) : -1].join('|');
+    var L = WT.Logic, A = L.ausbauStand(s), stufe = function (id) { return L.ausbauStufe(s, id); };
+    var baut = function (id) { return A[id] && A[id].bauBis != null; };
+    var d = A.dockhalle2, A2 = WT.DATA.ausbau.dockhalle2.stufen[0];
+    var f = d && d.bauBis != null ? I.klemm(1 - (d.bauBis - s.woche) / A2.wochen, 0, 1) : 0;
+    var stand = Object.keys(WT.DATA.ausbau).map(function (id) { return stufe(id) + (baut(id) ? 'b' : ''); }).join('|') + '|' + Math.round(f * 10);
     if (stand === ausbauStand) return;
     ausbauStand = stand;
     if (ausbauGruppe) wegwerfen(ausbauGruppe);
     ausbauGruppe = new T.Group();
     turmkran = null;
     ausbauZonen = [];
-    var S = M.SOZIAL;
-    if (u) {
-      var A = { x0: S.x0, x1: S.x0 + 75, y0: S.y1 + 6, y1: S.y1 + 44 };
-      if (u.done) R.gebaeude([A.x0, A.y0, A.x1, A.y1], 0, 22, '#d9d4c7', '#8b9094', 5, 3, 2, ausbauGruppe);
-      else {   // Rohbau mit Gerüst
-        R.kasten(A.x0, A.y0, 0, A.x1, A.y1, 10, mat('#a7a097'), ausbauGruppe);
-        for (var x = A.x0; x <= A.x1; x += 15) R.walze(x, A.y1 + 2, 0, 20, 0.5, mat('#a7a9ab'), ausbauGruppe);
-        [10, 20].forEach(function (z) { R.kasten(A.x0, A.y1 + 0.5, z - 0.6, A.x1, A.y1 + 3.5, z, mat('#9a8260'), ausbauGruppe); });
-      }
-      R.zone(ausbauZonen, 'sozial', A.x0, A.y0, 0, A.x1, A.y1, 22);
+    var g = ausbauGruppe, S = M.SOZIAL, F = M.FERTIGUNG, ST = M.STAHL, VW = M.VERWALTUNG, P = M.PIER, fy = (F.y0 + F.y1) / 2;
+    var grauHell = mat('#c9ccd0'), gelb = mat('#e0b020');
+    // Sozialgebäude: Anbau mit Umkleiden (Stufe 1, im Bau als Rohbau), Gesundheitsraum (Stufe 2)
+    var U = { x0: S.x0, x1: S.x0 + 75, y0: S.y1 + 6, y1: S.y1 + 44 };
+    if (stufe('sozial') >= 1) R.gebaeude([U.x0, U.y0, U.x1, U.y1], 0, 22, '#d9d4c7', '#8b9094', 5, 3, 2, g);
+    else if (baut('sozial')) {   // Rohbau mit Gerüst
+      R.kasten(U.x0, U.y0, 0, U.x1, U.y1, 10, mat('#a7a097'), g);
+      for (var x = U.x0; x <= U.x1; x += 15) R.walze(x, U.y1 + 2, 0, 20, 0.5, mat('#a7a9ab'), g);
+      [10, 20].forEach(function (z) { R.kasten(U.x0, U.y1 + 0.5, z - 0.6, U.x1, U.y1 + 3.5, z, mat('#9a8260'), g); });
     }
-    if (s.docks.length < 2 && d) {   // Baustelle: Stützen wachsen, Turmkran dreht sich
+    if (stufe('sozial') || baut('sozial')) R.zone(ausbauZonen, 'sozial', U.x0, U.y0, 0, U.x1, U.y1, 22);
+    if (stufe('sozial') >= 2) {
+      R.gebaeude([U.x1 + 8, U.y0 + 4, U.x1 + 40, U.y1], 0, 12, '#e8efe9', '#5d6268', 3, 2, 1, g);
+      R.kasten(U.x1 + 20, U.y1, 7, U.x1 + 28, U.y1 + 0.6, 9, mat('#2f9e5a'), g);   // grünes Kreuz
+      R.kasten(U.x1 + 23, U.y1, 4, U.x1 + 25, U.y1 + 0.6, 12, mat('#2f9e5a'), g);
+    }
+    // Fertigungshalle: Absaugung auf dem First (1), Schornstein (2), Anbau Vormontage (3)
+    if (stufe('fertigung') >= 1) [F.x0 + 25, F.x0 + 75].forEach(function (x) { R.kasten(x, fy - 7, F.h - 1, x + 22, fy + 7, F.h + 6, grauHell, g); });
+    if (stufe('fertigung') >= 2) { R.walze(F.x1 - 25, fy, 0, F.h + 30, 4, mat('#8a9096'), g); R.kasten(F.x0 + 110, fy - 7, F.h - 1, F.x0 + 128, fy + 7, F.h + 6, grauHell, g); }
+    if (stufe('fertigung') >= 3) {
+      R.gebaeude([F.x0 + 10, F.y1 + 6, F.x1 - 10, F.y1 + 42], 0, 26, '#9fb0bd', '#7d8a94', 8, 0, 1, g);
+      R.zone(ausbauZonen, 'fertigung', F.x0 + 10, F.y1 + 6, 0, F.x1 - 10, F.y1 + 42, 26);
+    }
+    // Stahllager: Dach (1), Hallenkran darüber (2)
+    if (stufe('lager') >= 1) {
+      [[ST.x0 - 4, ST.y0 - 4], [ST.x1, ST.y0 - 4], [ST.x0 - 4, ST.y1], [ST.x1, ST.y1]].forEach(function (q) { R.kasten(q[0], q[1], 0, q[0] + 4, q[1] + 4, 24, mat('#5f666d'), g); });
+      R.kasten(ST.x0 - 6, ST.y0 - 6, 24, ST.x1 + 6, ST.y1 + 6, 26, mat('#7d8a94'), g);
+    }
+    if (stufe('lager') >= 2) {
+      R.kasten(ST.x0 - 6, ST.y0 - 6, 26, ST.x1 + 6, ST.y1 + 6, 36, mat('#9fb0bd'), g);
+      R.kasten(ST.x0 + 30, ST.y0 - 8, 36, ST.x0 + 36, ST.y1 + 8, 40, gelb, g);
+    }
+    // Verwaltung: Seitenflügel (1), Glasgeschoss oben (2)
+    if (stufe('verwaltung') >= 1) R.gebaeude([VW.x1 + 6, VW.y0 + 12, VW.x1 + 48, VW.y1 - 12], 0, 30, '#d8cdb8', '#5d6268', 4, 3, 2, g);
+    if (stufe('verwaltung') >= 2) R.kasten(VW.x0 + 12, VW.y0 + 12, VW.h, VW.x1 - 12, VW.y1 - 12, VW.h + 11, mat('#5d8fb0', { metalness: 0.3, roughness: 0.2 }), g);
+    // Pier, Stufe 2: Landstrom-Kästen und Zelte
+    if (stufe('pier') >= 2) {
+      for (var px = P.x0 + 40; px < P.x1 - 20; px += 80) {
+        R.kasten(px, P.y0 + 2, 0, px + 6, P.y0 + 8, 7, mat('#3f7f6a'), g);
+        R.prisma([[P.y0 + 12, 0], [P.y1 - 2, 0], [(P.y0 + P.y1) / 2 + 5, 9]], 'x', px + 14, px + 34, mat('#f0ede4'), g);
+      }
+    }
+    // Baustellen: Bauzaun und kleiner Kran neben dem Gebäude, solange eine Stufe gebaut wird
+    var BAU = { fertigung: [F.x1 + 6, F.y1 - 30], docks: [M.HALLEN[0].x0 + 20, M.HALLEN[0].y1 + 18], pier: [P.x0 + 10, P.y1 + 30],
+      lager: [ST.x1 + 12, ST.y0], verwaltung: [VW.x1 + 12, VW.y1 + 8], sozial: [S.x1 + 12, S.y1 + 10] };
+    Object.keys(BAU).forEach(function (id) {
+      if (!baut(id) || (id === 'sozial' && !stufe('sozial'))) return;
+      var b = BAU[id];
+      for (var k = 0; k < 4; k++) R.kasten(b[0] + k * 9, b[1], 0, b[0] + k * 9 + 7, b[1] + 1, 4, mat(k % 2 ? '#f2f2f2' : '#e0662a'), g);
+      R.kasten(b[0] + 14, b[1] + 6, 0, b[0] + 18, b[1] + 10, 60, gelb, g);
+      R.kasten(b[0] - 10, b[1] + 6.5, 60, b[0] + 60, b[1] + 9.5, 63, gelb, g);
+      R.kasten(b[0] + 50, b[1] + 7.5, 40, b[0] + 50.6, b[1] + 8.5, 60, mat('#222222'), g);
+    });
+    if (s.docks.length < 2 && d) {   // Baustelle Dockhalle 2: Stützen wachsen, Turmkran dreht sich
       var h = M.HALLEN[1], hoch = h.h * I.klemm(f * 1.4 - 0.2, 0, 1), grau = mat('#5b6670');
       if (hoch > 2) {
         for (var xs = h.x0; xs <= M.KAI - 5; xs += 67) {
-          R.kasten(xs, h.y0 - 5, 0, xs + 5, h.y0, hoch, grau, ausbauGruppe);
-          R.kasten(xs, h.y1, 0, xs + 5, h.y1 + 5, hoch, grau, ausbauGruppe);
+          R.kasten(xs, h.y0 - 5, 0, xs + 5, h.y0, hoch, grau, g);
+          R.kasten(xs, h.y1, 0, xs + 5, h.y1 + 5, hoch, grau, g);
         }
       }
-      if (f > 0.75) for (var xt = h.x0; xt <= M.KAI - 5; xt += 67) R.kasten(xt, h.y0, hoch - 4, xt + 5, h.y1, hoch, grau, ausbauGruppe);
-      var kx = h.x0 + 230, ky = h.y1 + 22, gelb = mat('#e0b020');
-      R.kasten(kx - 4, ky - 4, 0, kx + 4, ky + 4, 170, gelb, ausbauGruppe);
+      if (f > 0.75) for (var xt = h.x0; xt <= M.KAI - 5; xt += 67) R.kasten(xt, h.y0, hoch - 4, xt + 5, h.y1, hoch, grau, g);
+      var kx = h.x0 + 230, ky = h.y1 + 22;
+      R.kasten(kx - 4, ky - 4, 0, kx + 4, ky + 4, 170, gelb, g);
       turmkran = new T.Group();
       turmkran.position.set(kx, -ky, 170);
       R.kasten(-40, -2.5, 0, 150, 2.5, 6, gelb, turmkran);
@@ -634,9 +679,9 @@
       R.kasten(-4, -4, 6, 6, 4, 16, mat('#e9e5da'), turmkran);
       R.kasten(119.7, -0.3, -90, 120.3, 0.3, 0, mat('#222222'), turmkran);
       R.kasten(112, -6, -100, 128, 6, -90, mat('#7d858c'), turmkran);
-      ausbauGruppe.add(turmkran);
+      g.add(turmkran);
     }
-    gruppe.add(ausbauGruppe);
+    gruppe.add(g);
   }
   // Gruppe aus der Szene nehmen und ihre eigenen Formen freigeben
   function wegwerfen(g) {

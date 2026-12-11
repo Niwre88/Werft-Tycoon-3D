@@ -88,7 +88,7 @@
   function kreditLinie(s) {
     var F = D.finanzen;
     var bonus = (s.krise && s.krise.linieBonus) || 0;   // Bürgschaften nach Sanierung oder Staatseinstieg
-    return Math.round((F.kreditLinieBasis + bonus + s.ruf * F.kreditLinieProRuf + offeneRestzahlungen(s) * F.kreditLinieAnteil) / 100000) * 100000;
+    return Math.round((F.kreditLinieBasis + bonus + wirkung(s, 'kreditLinie') + s.ruf * F.kreditLinieProRuf + offeneRestzahlungen(s) * F.kreditLinieAnteil) / 100000) * 100000;
   }
 
   function koepfe(s, g) { return s.personal[g].stamm + s.personal[g].leih; }
@@ -260,26 +260,77 @@
     return -1;
   }
 
+  /* ---------- Ausbau in Stufen ------------------------------------------- */
+  // Stand je Gebäude: { stufe: fertige Stufen, bauBis: Woche, in der die nächste Stufe fertig wird (oder null) }
+  function ausbauStand(s) {
+    var a = s.ausbau = s.ausbau || {};
+    Object.keys(a).forEach(function (id) {   // Spielstand von vor den Ausbaustufen umschreiben
+      var x = a[id];
+      if (x.done === undefined) return;
+      var neu = id === 'umkleide' ? 'sozial' : id;
+      a[neu] = x.done ? { stufe: 1, bauBis: null } : { stufe: 0, bauBis: x.fertig };
+      if (neu !== id) delete a[id];
+    });
+    return a;
+  }
+  function ausbauStufe(s, id) { var x = ausbauStand(s)[id]; return x ? x.stufe : 0; }
+  function ausbauNaechste(s, id) { return D.ausbau[id].stufen[ausbauStufe(s, id)] || null; }
+
+  // Summe einer Wirkung über alle fertigen Stufen. teil: z. B. Arbeitspaket bei leistung/qualitaet
+  function wirkung(s, art, teil) {
+    var summe = 0;
+    Object.keys(D.ausbau).forEach(function (id) {
+      D.ausbau[id].stufen.slice(0, ausbauStufe(s, id)).forEach(function (st) {
+        var w = st.wirkung[art];
+        if (w != null) summe += typeof w === 'object' ? (w[teil] || 0) : w;
+      });
+    });
+    return summe;
+  }
+  function unterhaltProWoche(s) {
+    var summe = 0;
+    Object.keys(D.ausbau).forEach(function (id) {
+      D.ausbau[id].stufen.slice(0, ausbauStufe(s, id)).forEach(function (st) { summe += st.unterhalt || 0; });
+    });
+    return summe;
+  }
+
   function ausbauen(s, id) {
-    var A = D.ausbau[id];
-    s.ausbau = s.ausbau || {};
-    if (!kannHandeln(s) || !A || s.ausbau[id]) return { ok: false, grund: 'Läuft schon oder ist fertig.' };
-    if (s.ruf < A.ruf) return { ok: false, grund: 'Die Bank will erst Ruf ' + A.ruf + ' sehen.' };
-    s.ausbau[id] = { fertig: s.woche + A.wochen, done: false };
-    s.geld -= A.kosten; s.bilanz.sonstiges -= A.kosten;
-    log(s, 'Ausbau beauftragt: ' + A.name + ' für ' + euro(A.kosten) + '. Fertig in ' + A.wochen + ' Wochen.', 'gut');
+    var A = D.ausbau[id], x = ausbauStand(s)[id], st = A && ausbauNaechste(s, id);
+    if (!kannHandeln(s) || !st) return { ok: false, grund: 'Schon voll ausgebaut.' };
+    if (x && x.bauBis != null) return { ok: false, grund: 'Hier wird schon gebaut.' };
+    if (s.ruf < st.ruf) return { ok: false, grund: 'Die Bank will erst Ruf ' + st.ruf + ' sehen.' };
+    s.ausbau[id] = { stufe: x ? x.stufe : 0, bauBis: s.woche + st.wochen };
+    s.geld -= st.kosten; s.bilanz.sonstiges -= st.kosten;
+    log(s, 'Ausbau beauftragt: ' + st.name + ' (' + A.name + ') für ' + euro(st.kosten) + '. Fertig in ' + st.wochen + ' Wochen.', 'gut');
     return { ok: true };
   }
 
   function ausbauWoche(s, signale) {
-    Object.keys(s.ausbau || {}).forEach(function (id) {
-      var a = s.ausbau[id];
-      if (a.done || s.woche < a.fertig) return;
-      a.done = true;
-      if (id === 'dockhalle2') { s.docks.push({ projekt: null, gross: true }); s.kais.push({ projekt: null }); }
-      signale.push({ typ: 'ausbau', id: id });
-      log(s, D.ausbau[id].name + ' ist fertig! Richtfest mit Fischbrötchen.', 'gut');
+    var a = ausbauStand(s);
+    Object.keys(a).forEach(function (id) {
+      var x = a[id];
+      if (x.bauBis == null || s.woche < x.bauBis) return;
+      var st = D.ausbau[id].stufen[x.stufe];
+      x.stufe += 1; x.bauBis = null;
+      if (st.wirkung.neueHalle) { s.docks.push({ projekt: null, gross: true }); s.kais.push({ projekt: null }); }
+      signale.push({ typ: 'ausbau', id: id, name: st.name });
+      log(s, st.name + ' ist fertig! Richtfest mit Fischbrötchen.' + (st.unterhalt ? ' Laufende Kosten: ' + euro(st.unterhalt) + ' je Woche.' : ''), 'gut');
     });
+  }
+
+  // Stahl auf Vorrat: menge = Grundwert in Euro (Preis 100 %), index = durchschnittlicher Einkaufspreis
+  function lagerPlatz(s) { return wirkung(s, 'lager'); }
+  function vorratKaufen(s) {
+    var v = s.vorrat = s.vorrat || { menge: 0, index: 1 }, n = D.vorrat.schritt;
+    if (!kannHandeln(s)) return { ok: false };
+    if (v.menge + n > lagerPlatz(s) + 1) return { ok: false, grund: 'Das Lager ist voll.' };
+    var preis = Math.round(n * s.preisIndex);
+    v.index = (v.menge * v.index + n * s.preisIndex) / (v.menge + n);
+    v.menge += n;
+    s.geld -= preis; s.bilanz.material -= preis;
+    log(s, 'Stahl auf Vorrat gekauft: ' + euro(preis) + ' (Preis ' + Math.round(s.preisIndex * 100) + ' %).');
+    return { ok: true };
   }
 
   /* ---------- Emsüberführung --------------------------------------------- */
@@ -566,10 +617,10 @@
     var p = projekt(s, e.projekt), T = typVon(p);
     Object.keys(T.material).forEach(function (m) {
       var L = lieferant(wahl[m]);
-      var verzug = zufall(s) < L.verzugChance ? ganz(s, L.verzug[0], L.verzug[1]) : 0;
+      var verzug = zufall(s) < L.verzugChance * (1 - wirkung(s, 'verzug')) ? ganz(s, L.verzug[0], L.verzug[1]) : 0;
       p.material[m] = {
         lieferant: L.id,
-        kosten: Math.round(T.material[m].kosten * L.preis),   // Grundpreis, wird bei Lieferung mit dem Preisindex verrechnet
+        kosten: Math.round(T.material[m].kosten * L.preis * (1 - wirkung(s, 'rabatt'))),   // Grundpreis, bei Lieferung mal Preisindex
         festIndex: L.festpreis ? s.preisIndex : null,          // Festpreis: Index vom Bestelltag gilt
         ankunft: s.woche + T.material[m].lieferzeit,
         verzug: verzug, gemeldet: false, da: false
@@ -582,10 +633,9 @@
     return { ok: true };
   }
 
-  // Wie viele Leute passen pro Gewerk auf die Werft? Mehr mit dem Sozialgebäude.
+  // Wie viele Leute passen pro Gewerk auf die Werft? Mehr mit dem Ausbau des Sozialgebäudes.
   function maxProGewerk(s) {
-    var u = s.ausbau && s.ausbau.umkleide;
-    return D.personal.maxProGewerk + (u && u.done ? D.ausbau.umkleide.plusProGewerk : 0);
+    return D.personal.maxProGewerk + wirkung(s, 'plusProGewerk');
   }
 
   // Wie viele Leiharbeiter gibt der Markt noch her?
@@ -1000,13 +1050,17 @@
     var mat = p.material[m];
     mat.da = true;
     var index = mat.festIndex != null ? mat.festIndex : s.preisIndex;
-    mat.bezahlt = Math.round(mat.kosten * index);
-    s.geld -= mat.bezahlt;
-    s.bilanz.material -= mat.bezahlt;
+    // Stahl zum Tagespreis kommt zuerst aus dem eigenen Vorrat (schon bezahlt, zum damaligen Preis)
+    var v = s.vorrat, ausVorrat = m === 'stahl' && mat.festIndex == null && v ? Math.min(v.menge, mat.kosten) : 0;
+    if (ausVorrat) v.menge -= ausVorrat;
+    var zahlen = Math.round((mat.kosten - ausVorrat) * index);
+    mat.bezahlt = zahlen + Math.round(ausVorrat * (ausVorrat ? v.index : 0));
+    s.geld -= zahlen;
+    s.bilanz.material -= zahlen;
     projektKosten(p, 'material', mat.bezahlt);
     if (zufall(s) < lieferant(mat.lieferant).mangelChance) p.maengel[m] += 1;   // merkt keiner. Noch nicht.
     log(s, D.material[m].name + ' für die „' + p.name + '" geliefert (' + euro(mat.bezahlt) +
-      (mat.festIndex != null ? ', Festpreis' : ', Tagespreis') + ').');
+      (mat.festIndex != null ? ', Festpreis' : ', Tagespreis') + (ausVorrat ? ', davon ' + euro(ausVorrat * v.index) + ' aus dem Vorrat' : '') + ').');
   }
 
   function lieferungen(s) {
@@ -1067,13 +1121,13 @@
         var leihAnteil = pers.leih / (pers.stamm + pers.leih);
         var proKopf = (1 - leihAnteil) * P.stamm.leistung + leihAnteil * P.leih.leistung;
         // Papenburg baut in überdachten Hallen: Das Wetter bremst hier nicht.
-        var leistung = n * proKopf * tempo.leistung * (1 - muede * E.leistung);
+        var leistung = n * proKopf * tempo.leistung * (1 - muede * E.leistung) * (1 + wirkung(s, 'leistung', paket));
         var a = p.arbeit[paket];
         a.ist = Math.min(a.soll, a.ist + leistung);
 
         var mat = p.material[MATERIAL_VON[paket]];
         var probe = Q.basis + leihAnteil * P.leih.qualitaet + tempo.qualitaet +
-          lieferant(mat.lieferant).qualitaet - muede * E.qualitaet + zwischen(s, -Q.streuung, Q.streuung);
+          lieferant(mat.lieferant).qualitaet - muede * E.qualitaet + wirkung(s, 'qualitaet', paket) + zwischen(s, -Q.streuung, Q.streuung);
         probe = begrenzen(probe, 0, 100);
         p.qual[g].sum += probe * leistung;
         p.qual[g].menge += leistung;
@@ -1085,7 +1139,7 @@
     GEWERKE.forEach(function (g) { eingesetzt += s.einsatz[g]; unterDruck += druck[g]; });
     var vorher = muede;
     if (unterDruck > 0) muede += E.plusDruck * stufe(s).erschoepfung * unterDruck / eingesetzt;
-    else muede -= E.erholung + E.erholungSorgfalt * sorgfalt;
+    else muede -= E.erholung + E.erholungSorgfalt * sorgfalt + wirkung(s, 'erholung');
     s.muede = begrenzen(muede, 0, 100);
     if (vorher < E.krankAb && s.muede >= E.krankAb) log(s, 'Die Leute sind erschöpft. Erste Krankmeldungen: ein Viertel der Belegschaft fehlt, bis wieder normal gearbeitet wird.', 'schlecht');
     if (vorher >= E.krankAb && s.muede < E.krankAb) log(s, 'Die Belegschaft hat sich erholt. Alle wieder an Bord.', 'gut');
@@ -1106,8 +1160,8 @@
       });
     });
     lohn = Math.round(lohn * s.lohnFaktor * stufe(s).lohn);
-    var fix = D.finanzen.fixkostenProWoche;
-    var zinsen = Math.round(s.kredit * D.finanzen.kreditZinsProWoche) +
+    var fix = D.finanzen.fixkostenProWoche + unterhaltProWoche(s);   // Unterhalt der Ausbauten zählt zu den Fixkosten
+    var zinsen = Math.round(s.kredit * D.finanzen.kreditZinsProWoche * (1 - wirkung(s, 'zins'))) +
       (s.geld < 0 ? Math.round(-s.geld * D.finanzen.dispoZinsProWoche) : 0);
     s.geld -= lohn + fix + zinsen;
     s.bilanz.lohn -= lohn;
@@ -1228,7 +1282,8 @@
     D.ereignisListe.forEach(function (def) {
       if (!def.zufall) return;
       var ctx = bedingungErfuellt(s, def.wann);
-      if (ctx) kandidaten.push({ wert: { def: def, ctx: ctx }, gewicht: def.gewicht || 1 });
+      var gewicht = (def.gewicht || 1) * Math.max(0, 1 - wirkung(s, 'seltener', def.id));
+      if (ctx && gewicht > 0) kandidaten.push({ wert: { def: def, ctx: ctx }, gewicht: gewicht });
     });
     if (!kandidaten.length) return;
     var wahl = gewichtet(s, kandidaten);
@@ -1324,6 +1379,7 @@
       if (!passend.length) return;
       var p = waehle(s, passend);
       if (d.ort === 'dock' && p.dock == null) return;
+      if (zufall(s) < wirkung(s, 'seltener', d.id)) return;   // Ausbau verhindert diesen Störfall oft
       kandidaten.push({ id: d.id, projekt: d.phasen ? p.id : null, ort: d.ort === 'dock' ? 'halle:' + p.dock : d.ort });
     });
     if (!kandidaten.length) return;
@@ -1359,7 +1415,8 @@
     var st = s.stats;
     if (b.art === 'ruf') return s.ruf;
     if (b.art === 'gleichzeitig') return s.projekte.length;
-    if (b.art === 'ausbau') return s.ausbau && s.ausbau[b.id] && s.ausbau[b.id].done ? 1 : 0;
+    if (b.art === 'ausbau') return ausbauStufe(s, b.id) > 0 ? 1 : 0;
+    if (b.art === 'ausbauten') return Object.keys(D.ausbau).reduce(function (n, id) { return n + ausbauStufe(s, id); }, 0);
     if (b.art === 'typ') return (st.typen || {})[b.id] || 0;
     return st[b.art] || 0;
   }
@@ -1415,7 +1472,8 @@
     personalAendern: personalAendern, tempoSetzen: tempoSetzen, entscheiden: entscheiden,
     entscheidungAnzeige: entscheidungAnzeige, qualitaet: qualitaet, kalender: kalender,
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
-    ausbauen: ausbauen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
+    ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
+    unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
     freiesDock: freiesDock, stufe: stufe, leihFrei: leihFrei, krankFaktor: krankFaktor, maxProGewerk: maxProGewerk, kannAnnehmen: kannAnnehmen, aktivePakete: aktivePakete, ablaufIndex: ablaufIndex,
     kannArbeiten: kannArbeiten, bedarf: bedarf, lohnProWoche: lohnProWoche,
     lieferant: lieferant, projekt: projekt, euro: euro, fertig: fertig

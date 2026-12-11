@@ -21,12 +21,12 @@ Object.keys(aenderungen).forEach(function (pfad) {
 });
 
 var stufeId = process.env.STUFE || 'normal';
-console.log('Schwierigkeit: ' + stufeId);
+console.log('Schwierigkeit: ' + stufeId + (process.env.OHNE_AUSBAU ? ' (ohne Ausbauten)' : ''));
 [['passiv', 'solide'], ['bedarf', 'solide'], ['bedarf', 'billig'], ['alles', 'solide'], ['bedarf', 'premium']].forEach(function (art) {
   var pleite = 0, siege = 0, geld = 0, wocheSieg = 0;
   for (var saat = 1; saat <= n; saat++) {
     var s = L.neuesSpiel(saat, stufeId);
-    for (var i = 0; i < wochen && s.status === 'laeuft'; i++) WT.Bot.woche(s, { stil: art[0], lieferant: art[1] });
+    for (var i = 0; i < wochen && s.status === 'laeuft'; i++) WT.Bot.woche(s, { stil: art[0], lieferant: art[1], investieren: !process.env.OHNE_AUSBAU });
     if (s.status === 'pleite') pleite++;
     if (s.status === 'gewonnen') { siege++; wocheSieg += s.woche; }
     geld += s.geld;

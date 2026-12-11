@@ -13,6 +13,8 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 
 - Ausdocken, Ausrüstung am Pier, Überführung über die Ems (auf Wunsch selbst am Steuer), Probefahrt, Ablieferung.
 - Personal je Gewerk (Stamm oder Leiharbeit), Lieferanten, Baukredit, schwankender Stahlpreis.
 - Ereignisse mit Entscheidungen, Störfälle, Werftziele, Erschöpfung bei zu viel Druck, eine Krise, die man überstehen muss.
+- Werft ausbauen: Laserschneidanlage, Schweißroboter, stärkere Kräne, Schwerlastkran, Stahllager für Vorratskäufe,
+  Einkauf und Controlling, Gesundheitsraum, Dockhalle 2. Jeder Ausbau kostet, braucht Bauzeit und Unterhalt und ist in 3D zu sehen.
 - Drei Schwierigkeitsstufen, Tag und Nacht, Wetter, Jahreszeiten.
 
 ## Die 3D-Werft

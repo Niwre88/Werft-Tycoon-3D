@@ -24,7 +24,7 @@
   if (q.get('breite')) document.getElementById('werft').style.width = q.get('breite') + 'px';   // Breitbild testen
   var s =WT.Logic.neuesSpiel(Number(q.get('saat') || 7));
   if (q.get('ruf')) s.ruf = Number(q.get('ruf'));
-  if (q.get('halle2')) { s.ausbau = { dockhalle2: { fertig: 0, done: true } }; s.docks.push({ projekt: null, gross: true }); s.kais.push({ projekt: null }); s.angebote = []; s.naechstesAngebot = 0; }
+  if (q.get('halle2')) { s.ausbau = { dockhalle2: { stufe: 1, bauBis: null } }; s.docks.push({ projekt: null, gross: true }); s.kais.push({ projekt: null }); s.angebote = []; s.naechstesAngebot = 0; }
   var R = WT.Render;
   R.init(document.getElementById('werft'));
   var bisWoche = Number(q.get('woche') || 0), bisSignal = q.get('bisSignal');
@@ -35,10 +35,17 @@
     if (bisSignal && sig.some(function (x) { return x.typ === bisSignal; })) { R.signale(sig, s); gefunden = true; break; }
   }
   if (q.get('wetter')) s.wetter = q.get('wetter');
-  // ?ausbau=bau|fertig -> Umkleide-Anbau (und Dockhalle 2, falls noch nicht da) im Bau bzw. Anbau fertig
+  // ?ausbau=bau -> überall Stufe 1 fertig und die nächste im Bau (Dockhalle 2 zu 70 % gebaut)
+  // ?ausbau=fertig -> alle Gebäude voll ausgebaut, Dockhalle 2 in Betrieb
   if (q.get('ausbau')) {
-    s.ausbau = Object.assign({}, s.ausbau, { umkleide: { fertig: s.woche + 2, done: q.get('ausbau') === 'fertig' } });
-    if (s.docks.length < 2) s.ausbau.dockhalle2 = { fertig: s.woche + Math.round(WT.DATA.ausbau.dockhalle2.wochen * 0.3), done: false };
+    var voll = q.get('ausbau') === 'fertig';
+    s.ausbau = {};
+    Object.keys(WT.DATA.ausbau).forEach(function (id) {
+      var n = WT.DATA.ausbau[id].stufen.length;
+      s.ausbau[id] = voll ? { stufe: n, bauBis: null } : { stufe: Math.min(1, n - 1), bauBis: s.woche + 2 };
+    });
+    if (voll && s.docks.length < 2) { s.docks.push({ projekt: null, gross: true }); s.kais.push({ projekt: null }); }
+    if (!voll && s.docks.length < 2) s.ausbau.dockhalle2.bauBis = s.woche + Math.round(WT.DATA.ausbau.dockhalle2.stufen[0].wochen * 0.3);
   }
   // ?zoom=2.5&zx=900&zy=300 -> Kamera vergrößert auf den Bildpunkt zx/zy
   var ansicht = WT.Render3D;

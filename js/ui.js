@@ -112,6 +112,9 @@
       case 'ausbau':
         M.aktion(function (s) { return L.ausbauen(s, d.id); });
         break;
+      case 'vorrat':
+        M.aktion(function (s) { return L.vorratKaufen(s); });
+        break;
       case 'kredit':
         M.aktion(function (s) { return d.art === 'auf' ? L.kreditAufnehmen(s) : L.kreditTilgen(s); });
         break;
@@ -366,19 +369,56 @@
     el.projekte.innerHTML = html || '<p class="leer">Kein Schiff in Arbeit. Die Halle hallt. Nimm unten einen Auftrag an.</p>';
   }
 
-  // Werft ausbauen: Dockhalle 2
+  // Werft ausbauen: je Gebäude die nächste Stufe. Ausführlich im Fenster des Gebäudes (Klick ins Werftbild).
   function ausbauBox(s) {
-    return Object.keys(D.ausbau).map(function (id) {
-      var a = s.ausbau && s.ausbau[id];
-      return a && a.done ? '' : '<div class="angebot ausbau">' + ausbauEintrag(s, id) + '</div>';
+    var stand = L.ausbauStand(s);
+    var zeilen = Object.keys(D.ausbau).map(function (id) {
+      var x = stand[id], st = L.ausbauNaechste(s, id), name = esc(D.ausbau[id].name) + ': <b>' + (st ? esc(st.name) : '') + '</b>';
+      if (!st) return '';
+      if (x && x.bauBis != null) return '<div class="ausbau-zeile"><span>' + name + '<small>im Bau, fertig ' + kw(x.bauBis) + '</small></span></div>';
+      if (s.ruf < st.ruf) return '';
+      return '<div class="ausbau-zeile"><span>' + name + '<small>' + wirkungText(st.wirkung) + '</small><small>' + L.euro(st.kosten) +
+        (st.unterhalt ? ', danach ' + L.euro(st.unterhalt) + '/Wo' : '') + '</small></span><button data-aktion="ausbau" data-id="' + id + '">Bauen</button></div>';
     }).join('');
+    return zeilen ? '<div class="angebot ausbau"><div><b>' + sym('kran') + ' Werft ausbauen</b>' + zeilen +
+      '<div class="daten">Mehr zu jedem Ausbau: aufs Gebäude im Werftbild tippen.</div></div></div>' : '';
   }
+  // Wirkung einer Ausbaustufe in kurzen Worten (gleiche Werte werden zusammengefasst)
+  function wirkungText(w) {
+    var teile = [];
+    function gruppiert(obj, muster) {
+      var nachWert = {};
+      Object.keys(obj).forEach(function (k) { (nachWert[obj[k]] = nachWert[obj[k]] || []).push(D.pakete[k].name); });
+      Object.keys(nachWert).forEach(function (v) { teile.push(muster(nachWert[v].join(', '), Number(v))); });
+    }
+    if (w.leistung) gruppiert(w.leistung, function (n, v) { return n + ' +' + Math.round(v * 100) + ' % schneller'; });
+    if (w.qualitaet) gruppiert(w.qualitaet, function (n, v) { return 'Qualität ' + n + ' +' + v; });
+    if (w.seltener) teile.push('weniger Störungen');
+    if (w.verzug) teile.push('Lieferverzug −' + Math.round(w.verzug * 100) + ' %');
+    if (w.rabatt) teile.push('Material −' + Math.round(w.rabatt * 100) + ' %');
+    if (w.kreditLinie) teile.push('Kreditlinie +' + L.euro(w.kreditLinie));
+    if (w.zins) teile.push('Zinsen −' + Math.round(w.zins * 100) + ' %');
+    if (w.erholung) teile.push('Erschöpfung sinkt schneller');
+    if (w.plusProGewerk) teile.push('+' + w.plusProGewerk + ' Leute je Gewerk');
+    if (w.lager) teile.push('Lagerplatz +' + L.euro(w.lager) + ' für Stahl auf Vorrat');
+    if (w.neueHalle) teile.push('zweite Dockhalle und zweiter Pierplatz');
+    return teile.join(' · ');
+  }
+  // Ausbau eines Gebäudes im Fenster: fertige Stufen, nächste Stufe mit Knopf
   function ausbauEintrag(s, id) {
-    var A = D.ausbau[id], a = s.ausbau && s.ausbau[id], inhalt;
-    if (a) inhalt = '<div class="daten">' + (a.done ? '✓ Fertig gebaut.' : 'Im Bau, fertig in ' + kw(a.fertig) + '.') + '</div>';
-    else inhalt = '<div class="daten">' + esc(A.text) + '</div><div class="daten">Kosten <b>' + L.euro(A.kosten) + '</b> · Bauzeit <b>' + A.wochen + ' Wo.</b>' + (A.ruf ? ' · ab Ruf <b>' + A.ruf + '</b>' : '') + '</div>';
-    var knopf = a ? '' : '<button data-aktion="ausbau" data-id="' + id + '"' + (s.ruf >= A.ruf ? '' : ' disabled title="Ruf zu niedrig"') + '>Bauen</button>';
-    return '<div><b>' + sym('kran') + ' ' + esc(A.name) + '</b>' + inhalt + '</div>' + knopf;
+    var A = D.ausbau[id], x = L.ausbauStand(s)[id], n = L.ausbauStufe(s, id), st = L.ausbauNaechste(s, id), knopf = '';
+    var kopf = '<b>' + sym('kran') + ' Ausbau ' + esc(A.name) + '</b>' + (A.stufen.length > 1 ? ' <span class="klein">Stufe ' + n + ' von ' + A.stufen.length + '</span>' : '');
+    var fertig = A.stufen.slice(0, n).map(function (f) { return '<div class="daten">✓ ' + esc(f.name) + ': ' + wirkungText(f.wirkung) + '</div>'; }).join('');
+    var inhalt;
+    if (!st) inhalt = '<div class="daten">Voll ausgebaut.</div>';
+    else if (x && x.bauBis != null) inhalt = '<div class="daten">Im Bau: <b>' + esc(st.name) + '</b>, fertig ' + kw(x.bauBis) + '.</div>';
+    else {
+      inhalt = '<div class="daten">Nächste Stufe: <b>' + esc(st.name) + '</b>. ' + esc(st.text) + '</div><div class="daten">Wirkung: ' + wirkungText(st.wirkung) + '</div>' +
+        '<div class="daten">Kosten <b>' + L.euro(st.kosten) + '</b> · Bauzeit <b>' + st.wochen + ' Wo.</b>' + (st.unterhalt ? ' · danach <b>' + L.euro(st.unterhalt) + '</b>/Wo' : '') +
+        (st.ruf ? ' · ab Ruf <b>' + st.ruf + '</b>' : '') + '</div>';
+      knopf = '<button data-aktion="ausbau" data-id="' + id + '"' + (s.ruf >= st.ruf ? '' : ' disabled title="Ruf zu niedrig"') + '>Bauen</button>';
+    }
+    return '<div class="angebot ausbau"><div>' + kopf + fertig + inhalt + '</div>' + knopf + '</div>';
   }
 
   // Standorte: eigener Auftrag läuft oder kann gestartet werden
@@ -455,7 +495,7 @@
       '<span>Erschöpfung' + (L.krankFaktor(s) < 1 ? ' – Krankmeldungen!' : '') + '</span><b class="' + ((s.muede || 0) >= D.erschoepfung.krankAb ? 'minus' : (s.muede || 0) >= 30 ? 'warn' : '') + '">' + Math.round(s.muede || 0) + ' %</b>' +
       '<span>Leiharbeiter am Markt noch frei</span><b>' + Math.max(0, L.leihFrei(s)) + ' von ' + L.stufe(s).leihMarkt + '</b>' +
       '<span>Lohnkosten pro Woche</span><b>' + L.euro(L.lohnProWoche(s)) + '</b>' +
-      '<span>Fixkosten pro Woche</span><b>' + L.euro(D.finanzen.fixkostenProWoche) + '</b>' +
+      '<span>Fixkosten und Unterhalt pro Woche</span><b>' + L.euro(D.finanzen.fixkostenProWoche + L.unterhaltProWoche(s)) + '</b>' +
       '<span>Letzte Woche: Löhne / Material / Sonstiges</span><b>' + L.euro(b.lohn) + ' / ' + L.euro(b.material) + ' / ' + L.euro(b.sonstiges + b.zinsen) + '</b>' +
       '<span>Letzte Woche: Einnahmen</span><b class="plus">' + L.euro(b.einnahmen) + '</b>' +
       '</div>' +
@@ -767,9 +807,10 @@
     }, { passive: false });
     cv.addEventListener('touchend', function (ev) { finger = ev.touches.length ? fingerStand(ev) : null; kameraGeaendert(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && tipp) tippZeigen(null); });
-    // Fest geöffnetes Fenster: Klick irgendwo daneben (außerhalb des Werftbilds) schließt es
+    // Fest geöffnetes Fenster: Klick irgendwo daneben (außerhalb des Werftbilds) schließt es.
+    // Ein Knopf im Fenster ist nach dem Klick schon ersetzt (Inhalt neu aufgebaut), das zählt nicht als daneben.
     document.addEventListener('click', function (ev) {
-      if (tipp && tipp.fest && ev.target !== cv && !box.contains(ev.target)) tippZeigen(null);
+      if (tipp && tipp.fest && ev.target !== cv && ev.target.isConnected && !box.contains(ev.target)) tippZeigen(null);
     });
     // Knöpfe + / − / Gesamtansicht unten rechts im Werftbild
     var knoepfe = document.createElement('div');
@@ -837,6 +878,17 @@
   }
   function tempoZeile(s, p) { return '<div><div class="klein">Tempo „' + esc(p.name) + '":</div><div class="zeile">' + tempoKnoepfe(s, p) + '</div></div>'; }
 
+  // Stahl auf Vorrat: Stand und Kaufknopf (nur mit ausgebautem Lager)
+  function vorratZeile(s) {
+    var platz = L.lagerPlatz(s), v = s.vorrat || { menge: 0, index: 1 };
+    if (!platz) return '';
+    var preis = Math.round(D.vorrat.schritt * s.preisIndex);
+    return '<div class="angebot"><div><b>' + sym('stahl') + ' Stahlvorrat</b><div class="daten">Im Lager <b>' + L.euro(v.menge) + '</b> von ' + L.euro(platz) +
+      (v.menge ? ' · gekauft zu ' + Math.round(v.index * 100) + ' %' : '') + ' · heute ' + Math.round(s.preisIndex * 100) + ' %</div>' +
+      '<div class="daten">Kaufen lohnt, wenn der Preis unter 100 % liegt. Der Vorrat wird beim nächsten Stahl (Tagespreis) für ein Schiff verrechnet.</div></div>' +
+      '<button data-aktion="vorrat"' + (v.menge + D.vorrat.schritt > platz + 1 ? ' disabled title="Lager voll"' : '') + '>Kaufen ' + L.euro(preis) + '</button></div>';
+  }
+
   // Was zeigt das Fenster zu einem Bereich? { titel, text, knoepfe }
   function werftInfo(s, id) {
     var teil = id.split(':'), nr = Number(teil[1]);
@@ -846,23 +898,24 @@
       case 'verwaltung':
         return { titel: sym('buero') + ' Verwaltung', text: '<div>Konto <b>' + L.euro(s.geld) + '</b> · Baukredit <b>' + L.euro(s.kredit) + '</b> von ' + L.euro(L.kreditLinie(s)) +
           '</div><div class="klein">Ruf ' + Math.round(s.ruf) + ' · Materialpreis ' + Math.round(s.preisIndex * 100) + ' %</div>',
-          knoepfe: '<div class="zeile">' + kreditKnopf(s, 'auf', 'Kredit aufnehmen') + kreditKnopf(s, 'ab', 'Kredit tilgen') + '</div>' };
+          knoepfe: '<div class="zeile">' + kreditKnopf(s, 'auf', 'Kredit aufnehmen') + kreditKnopf(s, 'ab', 'Kredit tilgen') + '</div>' + ausbauEintrag(s, 'verwaltung') };
       case 'kantine':
         return { titel: sym('besteck') + ' Kantine', text: '<div>' + leute + ' Leute auf der Werft · Erschöpfung <b>' + Math.round(s.muede || 0) + ' %</b></div>' +
           '<div class="klein">' + ((s.muede || 0) >= 30 ? 'Die Kaffeemaschine läuft heiß. Weniger „Unter Druck“ hilft.' : 'Heute gibt es Labskaus. Die Stimmung ist gut.') + '</div>' };
       case 'sozial':
         return { titel: sym('dusche') + ' Sozialgebäude', text: '<div>Umkleiden für <b>' + L.maxProGewerk(s) + '</b> Leute je Gewerk.</div>',
-          knoepfe: '<div class="angebot ausbau">' + ausbauEintrag(s, 'umkleide') + '</div>' };
+          knoepfe: ausbauEintrag(s, 'sozial') };
       case 'fertigung':
         var f = inPhase(['paneele', 'sektionen', 'bloecke']);
         return { titel: sym('fabrik') + ' Fertigungshalle', text: (f.map(function (p) { return schiffZeile(s, p); }).join('') || '<div>Gerade nichts in Arbeit.</div>') +
           '<div class="klein">Hier entstehen Paneele, Sektionen und Blöcke.</div>',
-          knoepfe: personalTabelle(s, ['stahl', 'elektro']) + f.map(function (p) { return tempoZeile(s, p); }).join('') };
+          knoepfe: personalTabelle(s, ['stahl', 'elektro']) + f.map(function (p) { return tempoZeile(s, p); }).join('') + ausbauEintrag(s, 'fertigung') };
       case 'stahllager':
         var offen = [];
         s.projekte.forEach(function (p) { Object.keys(p.material).forEach(function (m) { if (!p.material[m].da) offen.push(D.material[m].name + ' für „' + esc(p.name) + '": ' + kw(p.material[m].ankunft)); }); });
         return { titel: sym('stahl') + ' Stahllager', text: '<div>Materialpreis <b>' + Math.round(s.preisIndex * 100) + ' %</b></div>' +
-          (offen.length ? '<div class="klein">Unterwegs: ' + offen.join(' · ') + '</div>' : '<div class="klein">Keine Lieferung unterwegs.</div>') };
+          (offen.length ? '<div class="klein">Unterwegs: ' + offen.join(' · ') + '</div>' : '<div class="klein">Keine Lieferung unterwegs.</div>'),
+          knoepfe: vorratZeile(s) + ausbauEintrag(s, 'lager') };
       case 'blocklager':
         return { titel: sym('kiste') + ' Blocklager', text: '<div class="klein">Fertige Blöcke warten hier, bis der Transporter sie zur Dockhalle bringt.</div>' };
       case 'halle':
@@ -870,14 +923,14 @@
         var warte = WT.Render.intern.stapelWarte().filter(function (w) { return w.dock === nr; })[0], wp = warte && L.projekt(s, warte.id);
         return { titel: sym('anker') + ' Dockhalle ' + (nr + 1),
           text: p ? schiffZeile(s, p) : (wp ? '<div><b>„' + esc(wp.name) + '"</b> ist fertig und wartet aufs Ausdocken.</div>' : '<div>Leer, bereit für das nächste Schiff.</div>'),
-          knoepfe: p ? personalTabelle(s, ['stahl']) + tempoZeile(s, p) : '' };
+          knoepfe: (p ? personalTabelle(s, ['stahl']) + tempoZeile(s, p) : '') + ausbauEintrag(s, 'docks') };
       case 'bauplatz':
         return { titel: sym('kran') + ' Erweiterungsfläche', text: '<div class="klein">Hier ist Platz für eine zweite, größere Dockhalle.</div>',
-          knoepfe: '<div class="angebot ausbau">' + ausbauEintrag(s, 'dockhalle2') + '</div>' };
+          knoepfe: ausbauEintrag(s, 'dockhalle2') };
       case 'pier':
         var am = inPhase(['ausruestung', 'nachbesserung', 'ueberfuehrung']);
         return { titel: sym('kran') + ' Ausrüstungspier', text: am.map(function (p) { return schiffZeile(s, p); }).join('') || '<div>Kein Schiff am Pier.</div>',
-          knoepfe: personalTabelle(s, L.AUSRUESTUNG) };
+          knoepfe: personalTabelle(s, L.AUSRUESTUNG) + ausbauEintrag(s, 'pier') };
       case 'schiff':
         var sp = L.projekt(s, nr);
         if (!sp) return null;
