@@ -468,6 +468,14 @@
           text: 'Doppelt so viele Plätze und eine eigene Schweißschule: Alle arbeiten etwas sauberer.',
           wirkung: { azubis: 3, qualitaet: { alle: 1 } } }
       ] },
+      besucher: { name: 'Besucherzentrum', stufen: [
+        { name: 'Besucherzentrum mit Führungen', kosten: 1200000, wochen: 10, unterhalt: 2500, ruf: 40,
+          text: 'Busse voller Gäste, Führungen durch die Hallen, ein Café mit Blick aufs Dock. Kunden freuen sich über Publikum beim Ausdocken.',
+          wirkung: { besucher: 1, ausdockKunde: 5 } },
+        { name: 'Aussichtsturm und Ausdockfest', kosten: 800000, wochen: 8, unterhalt: 1500, ruf: 55,
+          text: 'Ein Turm mit Blick über Werft und Ems. Jedes Ausdocken wird ein kleines Volksfest, das macht die Werft bekannter.',
+          wirkung: { besucher: 0.5, ausdockRuf: 1 } }
+      ] },
       klasse: { name: 'Klassifikation', stufen: [
         { name: 'Büro von Seefest e.V. auf der Werft', kosten: 500000, wochen: 6, unterhalt: 2500, ruf: 40,
           text: 'Die Gutachter ziehen aufs Gelände. Sie schauen öfter vorbei, finden Mängel früher, und die Abnahme geht leichter.',
@@ -645,6 +653,9 @@
         technik: ['Tjark Buss', 'Swantje Hayen', 'Enno Schoon', 'Meike Rademacher'],
         innenausbau: ['Wiebke Dirks', 'Harm Ennen', 'Frauke Lammers', 'Bernd Oltmanns']
       } },
+    // Besucherzentrum: Einnahmen je Woche = proWoche × wirkung.besucher × Saison × (1 + (Ruf − 40) × rufFaktor).
+    // Im Sommer (KW sommer[0] bis sommer[1]) kommen mehr Gäste, im Winter weniger.
+    besucher: { proWoche: 10000, sommer: [18, 40], sommerFaktor: 1.5, winterFaktor: 0.6, rufFaktor: 0.02 },
     // Reedereien: Zufriedenheit 0–100 je Kunde (nicht beim festen Kunden des Hafenschleppers).
     // Ab stammAb Stammkunde: fragt öfter an (gewicht), zahlt mehr (preis), bestellt nach guter Ablieferung oft nach (folge).
     // Unter veraergert fragt die Reederei nicht mehr an. Jede Woche läuft der Wert um anpassung zurück zu start.

@@ -169,6 +169,17 @@
     if (q) { I.funken(q[0], q[1], 2); I.licht({ x: q[0], y: q[1], r: 14, farbe: 'rgba(150,200,255,0.5)' }); }
   }
 
+  // Beim Ausdocken: Zuschauer auf dem Deich, mit Besucherzentrum viele
+  var JACKEN = ['#b03a2e', '#2e5d8c', '#e0b020', '#4f7f4a', '#f2f2f2', '#6b3e8c', '#d9772b'];
+  function zuschauer(s) {
+    if (!I.stapellauf() || hell < 0.3) return;
+    var D = M.DEICH, n = WT.Logic.ausbauStufe(s, 'besucher') ? 40 : 10;
+    for (var i = 0; i < n; i++) {
+      var x = (D.k0 + D.k1) / 2 + (i % 2 ? 3 : -3), y = D.y - 20 - i * 4;
+      figur(x, y, D.h, 0, JACKEN[i % JACKEN.length], null, 'stehen', 0);
+    }
+  }
+
   // Leute zu Fuß über das Gelände, tagsüber je nach Belegschaft mehr
   function fussgaenger() {
     var n = Math.min(M.GAENGE.length, Math.ceil(leute / 10));
@@ -689,6 +700,28 @@
       R.walze(TB.x1 - 20, TB.y1 - 20, TB.h, TB.h + 22, 0.6, mat('#3a3f44'), g);
       R.walze(TB.x1 - 20, TB.y1 - 20, TB.h + 18, TB.h + 19, 4, mat('#e8ebee'), g);   // Schüssel
     }
+    // Besucherzentrum: Glasbau mit Busparkplatz (1), Aussichtsturm (2)
+    var BZ = M.BESUCHER;
+    if (stufe('besucher') >= 1) {
+      R.platte(BZ.x0 - 15, BZ.y0 - 12, BZ.x1 + 15, BZ.y1 + 80, 0.45, R.BM.beton, g);
+      R.gebaeude([BZ.x0, BZ.y0, BZ.x1, BZ.y1], 0, BZ.h, '#e8ebee', '#3f4a52', 8, 5, 2, g);
+      R.kasten(BZ.x0 + 25, BZ.y0 - 0.6, 0, BZ.x1 - 25, BZ.y0, BZ.h - 2, mat('#5d8fb0', { metalness: 0.3, roughness: 0.2 }), g);   // Glasfront
+      R.kasten(BZ.x0 - 4, BZ.y0 - 10, BZ.h, BZ.x1 + 4, BZ.y1 + 4, BZ.h + 1.5, mat('#3f4a52'), g);   // Dach mit Überstand
+      [['#f2f2f2', '#2e5d8c'], ['#f2f2f2', '#b03a2e'], ['#e0b020', '#3a3f44']].forEach(function (f, i) {   // Reisebusse
+        var by = BZ.y1 + 16 + i * 18;
+        R.kasten(BZ.x0 + 10, by, 1, BZ.x0 + 58, by + 10, 13, mat(f[0]), g);
+        R.kasten(BZ.x0 + 10, by - 0.3, 6, BZ.x0 + 58, by + 10.3, 10, mat('#22354d', { roughness: 0.3 }), g);
+        R.kasten(BZ.x0 + 10, by - 0.4, 2, BZ.x0 + 58, by + 10.4, 3.5, mat(f[1]), g);
+      });
+      R.zone(ausbauZonen, 'besucher', BZ.x0, BZ.y0, 0, BZ.x1, BZ.y1, BZ.h);
+    } else if (baut('besucher')) rohbau(BZ);
+    if (stufe('besucher') >= 2) {
+      var tx = BZ.x1 - 12, ty = BZ.y1 + 30;
+      R.walze(tx, ty, 0, 48, 3, mat('#c9ccd0'), g);
+      R.walze(tx, ty, 48, 50, 9, mat('#3f4a52'), g);
+      R.walze(tx, ty, 50, 55, 8.6, mat('#5d8fb0', { metalness: 0.3, roughness: 0.2 }), g);
+      R.walze(tx, ty, 55, 56.5, 9.5, mat('#3f4a52'), g);
+    }
     // Werftchronik: Modellteich mit den letzten acht Schiffen (wie die Schiffsnachbauten in Papenburgs Kanälen)
     var CH = M.CHRONIK, liste = (s.chronik || []).slice(-8);
     R.kasten(CH.x0, CH.y0, 0, CH.x1, CH.y1, 1.6, mat('#b9b6ae'), g);   // Steinkante
@@ -798,6 +831,7 @@
     dockLeute(s, aus);
     pierLeute(s);
     stadtVerkehr();
+    zuschauer(s);
     figuren.fertig(); hunde.fertig(); raeder.fertig();
     schafeZeigen();
     moewenZeigen(s, dt);

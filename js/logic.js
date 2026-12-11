@@ -264,6 +264,18 @@
     return s.woche + Math.max(1, Math.round(ganz(s, A[0], A[1]) * f));
   }
 
+  // Besucherzentrum: Führungen bringen jede Woche etwas Geld, im Sommer mehr
+  function besucherEinnahmen(s) {
+    var B = D.besucher, w = wirkung(s, 'besucher'), kw = kalender(s.woche).kw;
+    if (!w) return 0;
+    var saison = kw >= B.sommer[0] && kw <= B.sommer[1] ? B.sommerFaktor : (kw < 10 || kw > 46 ? B.winterFaktor : 1);
+    return Math.round(B.proWoche * w * saison * Math.max(0.5, 1 + (s.ruf - 40) * B.rufFaktor) / 100) * 100;
+  }
+  function besucherWoche(s) {
+    var e = besucherEinnahmen(s);
+    s.geld += e; s.bilanz.einnahmen += e;
+  }
+
   // Klassifikation auf der Werft: findet Mängel vor der Probefahrt, die Reparatur ist billig
   function klasseWoche(s) {
     var chance = wirkung(s, 'mangelFinden');
@@ -1528,6 +1540,11 @@
         s.kais[kai].projekt = p.id;
         p.phase = 'ausruestung';
         signale.push({ typ: 'stapellauf', projekt: p.id, dock: ausDock });
+        if (wirkung(s, 'besucher')) {   // Publikum am Deich
+          s.ruf = begrenzen(s.ruf + wirkung(s, 'ausdockRuf'), 0, 100);
+          zufriedenAendern(s, p.kunde, wirkung(s, 'ausdockKunde'));
+          log(s, 'Hunderte Zuschauer stehen am Deich und winken. ' + p.kunde + ' ist sichtlich stolz.', 'gut');
+        }
         log(s, 'Ausdocken der „' + p.name + '"! Das Dock wird geflutet, das Schiff schwimmt auf und verlässt die Halle Richtung Ausrüstungspier.', 'gut');
       } else if (p.phase === 'ausruestung' && AUSRUESTUNG.every(function (k) { return fertig(p, k); })) {
         p.phase = 'ueberfuehrung';
@@ -1665,6 +1682,7 @@
     forschungWoche(s, signale);
     reedereienWoche(s);
     lehreWoche(s, signale);
+    besucherWoche(s);
     meisterWoche(s, signale);
     klasseWoche(s);
     standorteWoche(s, signale);
@@ -1785,6 +1803,7 @@
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
     belegschaft: belegschaft, stimmung: stimmung, betriebsrat: betriebsrat, ratGrenze: ratGrenze, essenWahl: essenWahl, essenSetzen: essenSetzen,
     leihMarkt: leihMarkt, fixProWoche: fixProWoche, gfAktuell: gfAktuell, gfAbfindung: gfAbfindung, gfEinstellen: gfEinstellen, gfEntlassen: gfEntlassen,
+    besucherEinnahmen: besucherEinnahmen,
     eigene: eigene, eigeneQualitaet: eigeneQualitaet, meisterAktiv: meisterAktiv, meisterEinstellen: meisterEinstellen,
     reederei: reederei, kundenStatus: kundenStatus, besuchen: besuchen, werftfest: werftfest,
     forschungStand: forschungStand, forschungWochen: forschungWochen, forschungStarten: forschungStarten, tiefgang: tiefgang, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,

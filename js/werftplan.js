@@ -33,6 +33,7 @@
   var TBUERO = { x0: -430, x1: -320, y0: 0, y1: 105, h: 38 };   // Technisches Büro (Ausbau), auf der Wiese hinten links
   var LEHRE = { x0: -135, x1: -35, y0: 222, y1: 298, h: 13 };    // Lehrwerkstatt (Ausbau), zwischen Verwaltung und Sozialgebäude
   var KLASSE = { x0: -420, x1: -350, y0: 215, y1: 285, h: 20 };   // Büro der Klassifikation (Ausbau), links neben der Verwaltung
+  var BESUCHER = { x0: -650, x1: -530, y0: 392, y1: 462, h: 18 };   // Besucherzentrum (Ausbau), vor dem Werkstor an der Hauptstraße
   var CHRONIK = { x0: 465, x1: 565, y0: 694, y1: 734, h: 9 };    // Modellpavillon der Werftchronik, hinter dem Haus der Reedereien
   var REEDEREIEN = { x0: 455, x1: 570, y0: 616, y1: 680, h: 26 };   // Haus der Reedereien, an der Straße vor der Werft
   var PARKPLATZ = { x0: -425, x1: -235, y0: 395, y1: 545 };
@@ -406,7 +407,7 @@
     I = I || WT.Render.intern;
     if (!haeuser) siedlungAnlegen();
     return { WZ: WZ, KAI: KAI, UFER: UFER, HALLEN: HALLEN, GELAENDE: GELAENDE, TOR_X: TOR_X, FERTIGUNG: FERTIGUNG,
-      SOZIAL: SOZIAL, KANTINE: KANTINE, VERWALTUNG: VERWALTUNG, TBUERO: TBUERO, KLASSE: KLASSE, LEHRE: LEHRE, REEDEREIEN: REEDEREIEN, CHRONIK: CHRONIK, LAGER: LAGER, STAHL: STAHL, CONTAINER: CONTAINER,
+      SOZIAL: SOZIAL, KANTINE: KANTINE, VERWALTUNG: VERWALTUNG, TBUERO: TBUERO, KLASSE: KLASSE, LEHRE: LEHRE, REEDEREIEN: REEDEREIEN, CHRONIK: CHRONIK, BESUCHER: BESUCHER, LAGER: LAGER, STAHL: STAHL, CONTAINER: CONTAINER,
       PIER: PIER, PIER_X: PIER_X, AUSSER: AUSSER, KRAENE: KRAENE, KANAL: KANAL, DEICH: DEICH, VORSTADT: VORSTADT,
       PARKPLATZ: PARKPLATZ, ROH: ROH, haeuser: haeuser, ORT_BAUTEN: ORT_BAUTEN, AUTO_FARBEN: AUTO, ortFlaechen: ortFlaechen, strassen: strassen(), masse: masse, breite: breite, kielSchwimmend: kielSchwimmend,
       liegeY: liegeY, amPier: amPier, kraeneVon: kraeneVon,

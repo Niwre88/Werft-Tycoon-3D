@@ -89,7 +89,8 @@
     // Weitere Ausbauten: eins nach dem anderen, nur aus eigenem Geld mit Reserve (opts.investieren = false schaltet ab)
     if (opts.investieren !== false && opts.stil !== 'passiv' && s.kredit === 0) {
       var stand = L.ausbauStand(s), baut = Object.keys(stand).some(function (id) { return stand[id].bauBis != null; });
-      var wunsch = ['verwaltung', 'tbuero', 'klasse', 'lehre', 'fertigung', 'pier', 'docks', 'kantine', 'sozial'].filter(function (id) {
+      var wunsch = ['verwaltung', 'tbuero', 'klasse', 'lehre', 'besucher', 'fertigung', 'pier', 'docks', 'kantine', 'sozial'].filter(function (id) {
+        if (id === 'besucher' && opts.besucher === false) return false;
         if (id === 'lehre' && opts.lehre === false) return false;
         if (id === 'tbuero' && opts.forschen === false) return false;
         if (id === 'klasse' && opts.klasse === false) return false;

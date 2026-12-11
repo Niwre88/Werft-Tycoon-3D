@@ -436,6 +436,9 @@
     if (w.kreditLinie) teile.push('Kreditlinie +' + L.euro(w.kreditLinie));
     if (w.zins) teile.push('Zinsen −' + Math.round(w.zins * 100) + ' %');
     if (w.stimmung) teile.push('Stimmung +' + w.stimmung);
+    if (w.besucher) teile.push('Führungen ca. ' + L.euro(D.besucher.proWoche * w.besucher) + '/Wo');
+    if (w.ausdockKunde) teile.push('Kunde +' + w.ausdockKunde + ' Zufriedenheit beim Ausdocken');
+    if (w.ausdockRuf) teile.push('Ruf +' + w.ausdockRuf + ' bei jedem Ausdocken');
     if (w.azubis) teile.push(w.azubis + ' Azubis je Jahr');
     if (w.forschung) teile.push('eigene Forschung möglich');
     if (w.abnahme) teile.push('Klassenabnahme ' + Math.round(w.abnahme * 100) + ' % seltener durchgefallen');
@@ -1047,6 +1050,10 @@
               '>Besuchen<br><small>' + L.euro(D.reedereien.besuch.kosten) + '</small></button></div>';
           }).join('') + '<div class="ausbau-zeile"><span><b>Werftfest</b><small>Alle Reedereien +' + FE.plus + ', ' + FE.wochen + ' Wochen lang doppelt so viele Anfragen. Höchstens einmal im Jahr.</small></span>' +
           '<button data-aktion="fest"' + (fest ? ' disabled title="wieder ab ' + kw(s.fest.sperre) + '"' : '') + '>Feiern<br><small>' + L.euro(FE.kosten) + '</small></button></div></div></div>' };
+      case 'besucher':
+        var gaeste = L.besucherEinnahmen(s);
+        return { titel: sym('auge') + ' Besucherzentrum', text: '<div>' + (gaeste ? 'Führungen bringen diese Woche <b class="plus">' + L.euro(gaeste) + '</b>. ' : '') +
+          'Im Sommer kommen mehr Busse, im Winter weniger. Je bekannter die Werft (Ruf), desto mehr Gäste.</div>', knoepfe: ausbauEintrag(s, 'besucher') };
       case 'chronik':
         return { titel: sym('pokal') + ' Werftchronik', text: chronikText(s) };
       case 'lehre':
