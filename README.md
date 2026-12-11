@@ -48,6 +48,7 @@ damit das Spiel auch per Doppelklick ohne Server startet.
 | `js/data.js` | alle Spielwerte, Ereignisse, Texte |
 | `js/logic.js` | Spiellogik (läuft auch in Node) |
 | `js/render-3d.js`, `js/render-3d-leben.js` | 3D-Werft und das Leben darauf |
+| `js/render-3d-nach.js` | Nachbearbeitung des 3D-Bilds: Umgebungsverdeckung (Ambient Occlusion), Farben |
 | `js/werftplan.js` | Lage und Maße der Werft, Wege, Schiffsformen |
 | `js/render.js` | Funken, Texte, Regen und Licht über dem 3D-Bild |
 | `js/emsfahrt.js`, `js/emsfahrt-3d.js` | Minispiel Emsfahrt (Steuerung und 3D-Bild) |

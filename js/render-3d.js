@@ -46,24 +46,97 @@
     if (!matCache[key]) matCache[key] = new T.MeshStandardMaterial(Object.assign({ color: farbe, roughness: 0.85 }, extra || {}));
     return matCache[key];
   }
-  // Material, das im Winter weiß und bei Nässe dunkler wird
+  // Material, das im Winter weiß und bei Nässe dunkler wird. art: Körnung des Bodens (siehe bodenMat)
   var jahresListe = [];
-  function jahresMat(sommer, schnee, regen) {
+  function jahresMat(sommer, schnee, regen, art) {
     var m = new T.MeshStandardMaterial({ color: sommer, roughness: 0.95, side: T.DoubleSide });
     jahresListe.push({ m: m, f: [sommer, schnee || '#e6ecef', regen] });
+    if (art) bodenMat(m, art);
     return m;
+  }
+
+  /* ---------- Bodenkörnung: Gras, Beton, Teer, Acker ------------------------ */
+  // Kachelbares Graubild 256×256. Rot: feine Körnung der Art, Grün: weiche große Flecken.
+  var bodenBilder = {};
+  function bodenBild(art) {
+    if (bodenBilder[art]) return bodenBilder[art];
+    var n = 256, c = document.createElement('canvas');
+    c.width = c.height = n;
+    var g = c.getContext('2d'), b = g.createImageData(n, n);
+    function gitter(f, saat) {   // Wertrauschen, das sich am Rand wiederholt
+      return function (x, y) {
+        var u = x / n * f, v = y / n * f, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+        function w(a, b) { return zufall(((a % f) + f) % f * 131 + ((b % f) + f) % f * 17 + saat * 977); }
+        fu = fu * fu * (3 - 2 * fu); fv = fv * fv * (3 - 2 * fv);
+        return (w(i, j) * (1 - fu) + w(i + 1, j) * fu) * (1 - fv) + (w(i, j + 1) * (1 - fu) + w(i + 1, j + 1) * fu) * fv;
+      };
+    }
+    var stufen = [gitter(4, 1), gitter(8, 2), gitter(16, 3), gitter(32, 4), gitter(64, 5)];
+    function wolke(x, y, ab) {   // mehrere Größen übereinander, Ergebnis 0..1
+      var s = 0, gew = 0, k = 0.5;
+      for (var o = ab; o < stufen.length; o++) { s += stufen[o](x, y) * k; gew += k; k *= 0.6; }
+      return s / gew;
+    }
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        var fein = zufall(x * 7.3 + y * 311.1 + art.length) - 0.5, grob = wolke(x, y, 0), v;
+        if (art === 'gras' || art === 'rasen') {
+          v = 0.5 + (wolke(x, y, 2) - 0.5) * 0.7 + fein * 0.22;
+          if (art === 'rasen') v += Math.floor(x / 32) % 2 ? 0.05 : -0.05;   // gemähte Bahnen
+        } else if (art === 'beton') {
+          v = 0.53 + (wolke(x, y, 1) - 0.5) * 0.3 + fein * 0.08;
+          if (x % 64 < 2 || y % 64 < 2) v -= 0.16;                          // Fugen zwischen den Platten
+          if (wolke(x + 91, y + 37, 1) > 0.68) v -= 0.08;                   // Flecken
+        } else if (art === 'teer') {
+          v = 0.5 + fein * 0.3 + (wolke(x, y, 3) - 0.5) * 0.2;
+        } else {   // acker / feld: Reihen
+          v = 0.5 + Math.sin(y / n * Math.PI * 2 * 24) * 0.1 + (wolke(x, y, 2) - 0.5) * 0.4 + fein * 0.12;
+        }
+        var i = (y * n + x) * 4;
+        b.data[i] = I.klemm(v, 0, 1) * 255;
+        b.data[i + 1] = grob * 255;
+        b.data[i + 2] = 0;
+        b.data[i + 3] = 255;
+      }
+    }
+    g.putImageData(b, 0, 0);
+    var t = new T.CanvasTexture(c);
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.anisotropy = 8;
+    return (bodenBilder[art] = t);
+  }
+  // Legt die Körnung nach Weltkoordinaten auf (so passt sie auf jede Fläche, egal wie groß)
+  var KORN_GROESSE = { gras: 34, rasen: 26, beton: 40, teer: 18, acker: 30, feld: 60 };
+  function weltKorn(m, bild, name, code) {
+    m.onBeforeCompile = function (sh) {
+      sh.uniforms.kornBild = { value: bild() };
+      sh.vertexShader = 'varying vec2 vWelt;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nvWelt = (modelMatrix * vec4(transformed, 1.0)).xy;');
+      sh.fragmentShader = 'uniform sampler2D kornBild;\nvarying vec2 vWelt;\n' +
+        sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + code);
+    };
+    m.customProgramCacheKey = function () { return name; };
+  }
+  function bodenMat(m, art) {
+    var gr = KORN_GROESSE[art].toFixed(1);
+    weltKorn(m, function () { return bodenBild(art === 'feld' ? 'acker' : art); }, 'boden-' + art,
+      'float korn = texture2D(kornBild, vWelt / ' + gr + ').r;\n' +
+      'float flecken = texture2D(kornBild, vWelt / (' + gr + ' * 29.3) + 0.37).g;\n' +
+      'diffuseColor.rgb *= (0.62 + 0.76 * korn) * (0.8 + 0.4 * flecken);');
   }
   function jahreszeit() {
     jahresListe.forEach(function (e) { e.m.color.set(winter ? e.f[1] : (nass && e.f[2]) || e.f[0]); });
   }
   var BM = {
-    wiese: jahresMat('#6f8a57', '#dfe6ea'), beton: jahresMat('#9097a0', '#dde3e7', '#73797f'),
-    teer: jahresMat('#5b6167', '#c3cad0', '#454a50'), rasen: jahresMat('#78965c', '#e8eef1'),
-    acker: jahresMat('#8a7a4f', '#e3e8eb'), garten: jahresMat('#6a8f4e', '#e8eef1'), deich: jahresMat('#6f9254', '#e3e9ec'),
-    hecke: jahresMat('#3f6b3a', '#e8eef1'), krone: jahresMat('#4d7d45', '#e3e9ec'), erde: jahresMat('#8a7a5c', '#dfe4e6')
+    wiese: jahresMat('#6a8150', '#dfe6ea', null, 'gras'), beton: jahresMat('#9a9b98', '#dde3e7', '#767876', 'beton'),
+    teer: jahresMat('#55585b', '#c3cad0', '#3f4245', 'teer'), rasen: jahresMat('#708a4f', '#e8eef1', null, 'rasen'),
+    acker: jahresMat('#86754d', '#e3e8eb', null, 'acker'), garten: jahresMat('#68844a', '#e8eef1', null, 'gras'),
+    deich: jahresMat('#6a844c', '#e3e9ec', null, 'gras'),
+    hecke: jahresMat('#3f6236', '#e8eef1'), krone: jahresMat('#557a3e', '#e3e9ec'), nadel: jahresMat('#2f4a32', '#d5dde0'),
+    erde: jahresMat('#857358', '#dfe4e6', null, 'acker')
   };
   BM.krone.flatShading = true;
-  var GLAS = new T.MeshStandardMaterial({ color: '#e9eef2', transparent: true, opacity: 0.2, depthWrite: false, side: T.DoubleSide, roughness: 0.3 });
+  var GLAS = new T.MeshStandardMaterial({ color: '#e9eef2', transparent: true, opacity: 0.13, depthWrite: false, side: T.DoubleSide, roughness: 0.3 });
 
   function kasten(x0, y0, z0, x1, y1, z1, m, ziel) {
     var k = new T.Mesh(EINHEIT, m);
@@ -107,11 +180,122 @@
     mesh.position.z = z;
     return setzen(mesh, ziel, false);
   }
+  // Laubbaum aus drei Kronenballen (Farbe je Baum etwas anders)
+  var KRONEN = [BM.krone, jahresMat('#47693a', '#e3e9ec'), jahresMat('#6d8946', '#e3e9ec')];
+  KRONEN.forEach(function (m) { m.flatShading = true; });
   function baum(x, y, gr, ziel) {
-    walze(x, y, 0, gr * 0.9, gr * 0.12, mat('#5a4030'), ziel);
-    var k = setzen(new T.Mesh(KUGEL, BM.krone), ziel);
-    k.scale.set(gr * 0.75, gr * 0.75, gr * 0.9);
-    k.position.set(x, -y, gr * 1.45);
+    var m = KRONEN[Math.floor(zufall(x * 3.1 + y * 0.7) * 3)];
+    walze(x, y, 0, gr * 1.1, gr * 0.1, mat('#5a4636'), ziel);
+    [[0, 0, 1.5, 0.72, 0.8], [0.4, 0.25, 1.15, 0.5, 0.55], [-0.35, -0.3, 1.2, 0.5, 0.55]].forEach(function (b) {
+      var k = setzen(new T.Mesh(KUGEL, m), ziel);
+      k.scale.set(gr * b[3], gr * b[3], gr * b[4]);
+      k.position.set(x + b[0] * gr, -y - b[1] * gr, gr * b[2]);
+    });
+  }
+
+  /* ---------- Landschaft rund um Werft und Ort: Felder, Hecken, Wäldchen ----- */
+  var feldMats = {};
+  function feldMat(farbe) { return feldMats[farbe] || (feldMats[farbe] = jahresMat(farbe, '#e3e8eb', null, 'feld')); }
+  var feldFarben = ['#7d9452', '#a19c58', '#86704b', '#6c8a4b', '#ad9f62', '#748c48'];
+  // Viele Bäume auf einmal: je Kachel von 1200 × 1200 ein Körper für Stämme, Kronen und Nadelbäume.
+  // Die Kacheln sorgen dafür, dass nur Bäume im Bild (und im Schattenbereich) gezeichnet werden.
+  var BAUM_GEO = null;
+  function baumGruppe(liste, ziel) {
+    if (!BAUM_GEO) {
+      BAUM_GEO = { stamm: new T.CylinderGeometry(1, 1, 1, 5, 1, true), ball: new T.IcosahedronGeometry(1, 0), kegel: new T.ConeGeometry(1, 1, 7, 1, true) };
+      BAUM_GEO.stamm.rotateX(Math.PI / 2); BAUM_GEO.kegel.rotateX(Math.PI / 2);
+    }
+    var kacheln = {};
+    liste.forEach(function (b) {
+      var k = Math.floor(b.x / 1200) + ',' + Math.floor(b.y / 1200);
+      (kacheln[k] = kacheln[k] || []).push(b);
+    });
+    Object.keys(kacheln).forEach(function (k) { baumKachel(kacheln[k], ziel); });
+  }
+  function baumKachel(liste, ziel) {
+    var laub = liste.filter(function (b) { return !b.nadel; }), nadel = liste.filter(function (b) { return b.nadel; });
+    var stamme = new T.InstancedMesh(BAUM_GEO.stamm, mat('#5a4636'), liste.length);
+    var kronen = new T.InstancedMesh(BAUM_GEO.ball, BM.krone, laub.length * 2), spitzen = new T.InstancedMesh(BAUM_GEO.kegel, BM.nadel, nadel.length);
+    var m4 = new T.Matrix4(), q = new T.Quaternion(), farbe = new T.Color(), TOENE = ['#ffffff', '#e3eccf', '#cfdcc2', '#f2e6c4', '#c4d3b2'];
+    function setze(im, i, x, y, z, sx, sy, sz, ton) {
+      m4.compose(V(x, y, z), q, new T.Vector3(sx, sy, sz));
+      im.setMatrixAt(i, m4);
+      if (ton != null) im.setColorAt(i, farbe.set(TOENE[ton % TOENE.length]).multiplyScalar(0.85 + zufall(x * 0.17 + i) * 0.3));
+    }
+    liste.forEach(function (b, i) { setze(stamme, i, b.x, b.y, b.g * 0.5, b.g * 0.09, b.g * 0.09, b.g * (b.nadel ? 0.6 : 1.1)); });
+    laub.forEach(function (b, i) {
+      var r = b.g * 0.7, ton = Math.floor(zufall(b.x + b.y * 3) * 5);
+      setze(kronen, 2 * i, b.x, b.y, b.g * 1.45, r, r, r * 1.1, ton);
+      setze(kronen, 2 * i + 1, b.x + r * 0.5, b.y + r * 0.3, b.g * 1.1, r * 0.7, r * 0.7, r * 0.75, ton);
+    });
+    nadel.forEach(function (b, i) { setze(spitzen, i, b.x, b.y, b.g * 1.35, b.g * 0.42, b.g * 0.42, b.g * 1.9, i); });
+    [stamme, kronen, spitzen].forEach(function (im) {
+      if (!im.count) return;
+      im.computeBoundingSphere();
+      setzen(im, ziel);
+    });
+  }
+  function landschaft(g) {
+    var K = M.KAI, belegt = [[-1580, -660, K + 10, 950], [100, -2600, M.DEICH.x1 + 10, -380], [-1620, 140, M.TOR_X, 570], [K - 40, -9000, M.UFER + 80, 9000]];
+    M.ORT_BAUTEN.forEach(function (b) { if (b.art === 'windrad') belegt.push([b.x - 30, b.y - 30, b.x + 30, b.y + 30]); });
+    M.strassen.concat([[-2500, -240, 0, -205], [-2500, 570, 0, 610]]).forEach(function (r) {   // Querstraßen laufen bis zum Rand
+      if (r[0] < 0 && r[2] - r[0] > 3 * (r[3] - r[1])) belegt.push([-4600, r[1] - 6, r[2], r[3] + 6]);
+    });
+    function frei(x0, y0, x1, y1) {
+      return !belegt.some(function (b) { return x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]; });
+    }
+    var felder = new T.Group(), baeume = [], n = 0;
+    function pflanzen(x, y, gr, nadel) { if (frei(x - gr, y - gr, x + gr, y + gr)) baeume.push({ x: x, y: y, g: gr, nadel: nadel }); }
+    // Felder im Raster mit Wegen dazwischen; an manchen Rändern Baumreihen (Wallhecken)
+    [[-4000, K - 60], [M.UFER + 90, 4200]].forEach(function (seite) {
+      for (var x = seite[0]; x + 200 < seite[1]; x += 250) {
+        for (var y = -3800; y < 3800; y += 170) {
+          n++;
+          var w = 238 - zufall(n) * 16, x1 = x + w, y1 = y + 162;
+          if (!frei(x, y, x1, y1)) continue;
+          var r = zufall(n * 3.3);
+          if (r < 0.16) {   // Wäldchen statt Feld
+            for (var t = 0; t < 45; t++) pflanzen(x + zufall(n + t * 0.37) * w, y + zufall(n * 2 + t * 0.71) * 160, 9 + zufall(t + n) * 7, zufall(t * 5 + n) < 0.4);
+            continue;
+          }
+          if (r < 0.26) continue;   // Weide (bleibt Wiese)
+          platte(x, y, x1, y1, 0.25, feldMat(feldFarben[Math.floor(zufall(n * 7.1) * 6)]), felder);
+          if (zufall(n * 1.9) < 0.5) for (var bx = x + 6; bx < x1; bx += 12 + zufall(bx) * 8) pflanzen(bx, y - 4, 8 + zufall(bx + n) * 5);
+        }
+      }
+    });
+    g.add(zusammenfassen(felder));
+    ortBaeume(baeume);
+    baumGruppe(baeume, g);
+  }
+  // Bäume im Ort: zu beiden Seiten der langen Straßen und locker verteilt, wo nichts anderes steht
+  function ortBaeume(baeume) {
+    var K = M.KAI, Kn = M.KANAL, D = M.DEICH;
+    var innen = [[Kn.x0, Kn.y0 - 6, K, Kn.y1 + 6], [D.x0 - 10, -6000, K, D.y + 10], [-1620, 140, M.TOR_X, 570], [100, -2600, D.x1 + 10, -380]];
+    M.ORT_BAUTEN.forEach(function (b) { if (b.art === 'windrad') innen.push([b.x - 30, b.y - 30, b.x + 30, b.y + 30]); });
+    M.haeuser.forEach(function (h) { innen.push([h.x - 10, h.y - 6, h.x + h.w + 10, h.y + h.d + 18]); });   // mit Garten
+    Object.keys(M).forEach(function (k) {
+      var r = M[k];
+      if (r && r.x0 != null && r.x1 != null && r.y0 != null && r.y1 != null) innen.push([r.x0 - 8, r.y0 - 8, r.x1 + 8, r.y1 + 8]);
+    });
+    M.HALLEN.forEach(function (h) { innen.push([h.x0 - 10, h.y0 - 10, K, h.y1 + 10]); });
+    M.LATERNEN.forEach(function (l) { innen.push([l[0] - 8, l[1] - 8, l[0] + 8, l[1] + 8]); });
+    var strassen = M.strassen.concat(M.ORT_BAUTEN.filter(function (b) { return b.art === 'strasse'; }).map(function (b) { return b.r; }));
+    M.ORT_BAUTEN.forEach(function (b) { if (b.r) innen.push([b.r[0] - 6, b.r[1] - 6, b.r[2] + 6, b.r[3] + 6]); });
+    strassen.forEach(function (r) { innen.push([r[0] - 3, r[1] - 3, r[2] + 3, r[3] + 3]); });
+    function setzen(x, y, gr) {
+      if (innen.some(function (b) { return x + gr > b[0] && x - gr < b[2] && y + gr > b[1] && y - gr < b[3]; })) return;
+      baeume.push({ x: x, y: y, g: gr, nadel: zufall(x - y) < 0.15 });
+      innen.push([x - gr * 0.6, y - gr * 0.6, x + gr * 0.6, y + gr * 0.6]);
+    }
+    strassen.forEach(function (r) {
+      if (r[2] - r[0] < 4 * (r[3] - r[1])) return;
+      for (var x = Math.max(r[0], -1560) + 15; x < Math.min(r[2], K - 20); x += 30) {
+        setzen(x + zufall(x) * 6, r[1] - 12, 9 + zufall(x * 0.3) * 3);
+        setzen(x + zufall(x + 1) * 6, r[3] + 12, 9 + zufall(x * 0.7) * 3);
+      }
+    });
+    for (var i = 0; i < 900; i++) setzen(-1560 + zufall(i * 1.31) * (K + 1540), -640 + zufall(i * 2.77) * 1590, 8 + zufall(i * 0.9) * 5);
   }
   function auto(x, y, laengs, farbe, ziel) {
     var l = laengs ? 9 : 4.6, b = laengs ? 4.6 : 9;
@@ -122,29 +306,79 @@
   /* ---------- Fenster als Bild (nachts leuchten sie über emissiveMap) ------- */
   function zufall(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
   var texCache = {};
+  // Wandbild mit Fenstern: Rahmen, Sprosse, Fensterbank, Himmel im Glas, unten etwas Schmutz.
+  // Zweites Bild: welche Fenster nachts leuchten.
   function fensterBild(wand, spalten, reihen, rund) {
     var key = [wand, spalten, reihen, rund].join('|');
     if (texCache[key]) return texCache[key];
-    var cw = 16, ch = 22, w = Math.min(1024, spalten * cw), h = Math.min(512, reihen * ch);
+    var w = Math.min(2048, spalten * 32), h = Math.min(1024, reihen * 40);
     var bilder = [0, 1].map(function () { var c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
     var a = bilder[0].getContext('2d'), b = bilder[1].getContext('2d');
+    var wc = new T.Color(wand), hellWand = wc.r * 0.3 + wc.g * 0.59 + wc.b * 0.11 > 0.55;
+    var rahmen = hellWand ? '#59616a' : '#e4e1d8';
     a.fillStyle = wand; a.fillRect(0, 0, w, h);
+    var dreck = a.createLinearGradient(0, 0, 0, h);   // oben eine helle Kante, unten dunkler
+    dreck.addColorStop(0, 'rgba(255,255,255,0.10)'); dreck.addColorStop(0.04, 'rgba(255,255,255,0)');
+    dreck.addColorStop(0.75, 'rgba(0,0,0,0)'); dreck.addColorStop(1, 'rgba(40,30,20,0.16)');
+    a.fillStyle = dreck; a.fillRect(0, 0, w, h);
     b.fillStyle = '#000'; b.fillRect(0, 0, w, h);
     var sx = w / spalten, sy = h / reihen;
     for (var r = 0; r < reihen; r++) {
       for (var s = 0; s < spalten; s++) {
-        var x = s * sx + sx * 0.22, y = r * sy + sy * 0.25, fw = sx * 0.56, fh = sy * 0.5;
-        var an = zufall(s * 31 + r * 7 + spalten) < 0.7;
-        [[a, '#2c3e50'], [b, an ? '#ffd98a' : '#000']].forEach(function (z) {
-          z[0].fillStyle = z[1];
-          if (rund) { z[0].beginPath(); z[0].arc(x + fw / 2, y + fh / 2, Math.min(fw, fh) / 2, 0, Math.PI * 2); z[0].fill(); }
-          else z[0].fillRect(x, y, fw, fh);
-        });
+        var x = s * sx + sx * 0.2, y = r * sy + sy * 0.22, fw = sx * 0.6, fh = sy * 0.56, mx = x + fw / 2, my = y + fh / 2;
+        var an = zufall(s * 31 + r * 7 + spalten), glas = a.createLinearGradient(x, y, x + fw * 0.4, y + fh);
+        glas.addColorStop(0, '#9db8cc'); glas.addColorStop(0.45, '#4a6378'); glas.addColorStop(1, '#202c38');
+        var licht = b.createLinearGradient(0, y, 0, y + fh);
+        licht.addColorStop(0, an < 0.25 ? '#ffd68f' : '#ffe9bd'); licht.addColorStop(1, an < 0.25 ? '#c98a3c' : '#ffc66e');
+        if (rund) {
+          var rr = Math.min(fw, fh) / 2;
+          a.fillStyle = rahmen; a.beginPath(); a.arc(mx, my, rr + 1.5, 0, Math.PI * 2); a.fill();
+          a.fillStyle = glas; a.beginPath(); a.arc(mx, my, rr, 0, Math.PI * 2); a.fill();
+          if (an < 0.7) { b.fillStyle = licht; b.beginPath(); b.arc(mx, my, rr, 0, Math.PI * 2); b.fill(); }
+          continue;
+        }
+        a.fillStyle = 'rgba(0,0,0,0.18)'; a.fillRect(x - 1, y - 1, fw + 3, fh + 3);   // Laibung
+        a.fillStyle = rahmen; a.fillRect(x - 1.5, y - 1.5, fw + 3, fh + 3);
+        a.fillStyle = glas; a.fillRect(x, y, fw, fh);
+        a.fillStyle = 'rgba(255,255,255,0.18)';                                      // Spiegelung
+        a.beginPath(); a.moveTo(x + fw * 0.15, y); a.lineTo(x + fw * 0.45, y); a.lineTo(x, y + fh * 0.5); a.lineTo(x, y + fh * 0.25); a.fill();
+        a.fillStyle = rahmen;
+        if (fw > 9) a.fillRect(mx - 0.75, y, 1.5, fh);                              // Sprosse
+        a.fillRect(x, y + fh * 0.3, fw, 1.2);                                         // Kämpfer
+        a.fillStyle = hellWand ? 'rgba(255,255,255,0.55)' : 'rgba(230,226,215,0.6)';
+        a.fillRect(x - 3, y + fh + 1.5, fw + 6, 2.5);                                 // Fensterbank
+        if (an < 0.7) { b.fillStyle = licht; b.fillRect(x, y, fw, fh); }
       }
     }
-    texCache[key] = bilder.map(function (c) { var t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; });
+    texCache[key] = bilder.map(function (c) { var t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; });
     return texCache[key];
   }
+  // Trapezblech: senkrechte Rillen, anzahl = Wiederholungen über die Breite
+  function blechMat(farbe, anzahl) {
+    var key = 'blech|' + farbe + '|' + anzahl;
+    if (matCache[key]) return matCache[key];
+    var c = document.createElement('canvas'); c.width = 64; c.height = 4;
+    var g = c.getContext('2d');
+    g.fillStyle = farbe; g.fillRect(0, 0, 64, 4);
+    for (var i = 0; i < 4; i++) {
+      g.fillStyle = 'rgba(0,0,0,0.13)'; g.fillRect(i * 16 + 2, 0, 5, 4);
+      g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(i * 16 + 7, 0, 2, 4);
+    }
+    var t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; t.repeat.set(anzahl, 1); t.anisotropy = 8;
+    return (matCache[key] = new T.MeshStandardMaterial({ map: t, roughness: 0.6, metalness: 0.2 }));
+  }
+  // Würfel für Gebäude: Bilder an allen vier Seiten aufrecht (oben = z), damit Fenster nicht liegen
+  var GEB_GEO = (function () {
+    var g = EINHEIT.clone(), p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+    for (var i = 0; i < p.count; i++) {
+      var nx = n.getX(i), ny = n.getY(i);
+      if (Math.abs(nx) > 0.5) uv.setXY(i, (nx > 0 ? p.getY(i) : -p.getY(i)) + 0.5, p.getZ(i) + 0.5);
+      else if (Math.abs(ny) > 0.5) uv.setXY(i, (ny > 0 ? -p.getX(i) : p.getX(i)) + 0.5, p.getZ(i) + 0.5);
+    }
+    g.userData.geteilt = true;
+    return g;
+  })();
   function fensterMat(wand, spalten, reihen, rund, leuchtet) {
     var key = ['f', wand, spalten, reihen, rund, leuchtet].join('|');
     if (matCache[key]) return matCache[key];
@@ -158,7 +392,7 @@
   function gebaeude(r, z0, h, wand, dach, lang, kurz, reihen, ziel, rund, dunkel) {
     var seiteL = lang ? fensterMat(wand, lang, reihen, rund, !dunkel) : mat(wand);
     var seiteK = kurz ? fensterMat(wand, kurz, reihen, rund, !dunkel) : mat(wand);
-    var k = new T.Mesh(EINHEIT, [seiteK, seiteK, seiteL, seiteL, mat(dach), mat(dach)]);
+    var k = new T.Mesh(GEB_GEO, [seiteK, seiteK, seiteL, seiteL, mat(dach), mat(dach)]);
     k.scale.set(r[2] - r[0], r[3] - r[1], h);
     k.position.set((r[0] + r[2]) / 2, -(r[1] + r[3]) / 2, z0 + h / 2);
     return setzen(k, ziel);
@@ -211,7 +445,10 @@
     flaeche(-6000, -6000, K, 6000, L, 0, BM.wiese, g);
     wellen = wellenKarte();
     wellen.repeat.set((M.UFER - K) / 70, 12000 / 70);
-    wasserMat = new T.MeshStandardMaterial({ color: '#2f6f97', roughness: 0.12, metalness: 0.1, normalMap: wellen, normalScale: new T.Vector2(0.5, 0.5) });
+    wasserMat = new T.MeshStandardMaterial({ color: '#41686f', roughness: 0.1, metalness: 0, envMapIntensity: 0.85, normalMap: wellen, normalScale: new T.Vector2(0.5, 0.5) });
+    weltKorn(wasserMat, function () { return bodenBild('gras'); }, 'wasser',   // hellere und dunklere Bahnen im Fluss
+      'float schlick = texture2D(kornBild, vWelt * vec2(0.0012, 0.0003) + 0.21).g;\n' +
+      'diffuseColor.rgb *= mix(vec3(0.82, 0.86, 0.9), vec3(1.15, 1.1, 0.98), schlick);');
     var wasser = new T.Mesh(new T.PlaneGeometry(M.UFER - K + 20, 12000), wasserMat);
     wasser.position.set((K + M.UFER) / 2, 0, M.WZ);
     setzen(wasser, g, false);
@@ -227,8 +464,7 @@
     // Deich und Felder hinter dem Ort, Fehnkanal
     var D = M.DEICH;
     prisma([[D.x0, 0], [D.k0, D.h], [D.k1, D.h], [D.x1, 0]], 'y', -6000, D.y, BM.deich, g);
-    var feldFarben = ['#7d9a55', '#a3a35a', '#8a6f4c', '#6f8f50', '#b5a866', '#768f4c'];
-    for (var i = 0, x = 112; x < D.x0 - 20; i++, x += 46) platte(x, -2500, x + 42, -392, 0.2, jahresMat(feldFarben[i % 6]), g);
+    for (var i = 0, x = 112; x < D.x0 - 20; i++, x += 46) platte(x, -2500, x + 42, -392, 0.2, feldMat(feldFarben[i % 6]), g);
     var Kn = M.KANAL;
     platte(Kn.x0, Kn.y0, K, Kn.y1, 0.35, mat('#3f6f8c', { roughness: 0.2 }), g);
     kasten(Kn.x0, Kn.y0 - 2, 0, K, Kn.y0, 1.2, mat('#7e4636'), g);
@@ -302,6 +538,7 @@
     // Bäume und Siedlung
     for (var b = 0; b < 9; b++) baum(-420 + b * 31 + zufall(b) * 8, 120 + zufall(b + 9) * 55, 9 + zufall(b + 3) * 3, g);
     for (var tx = M.TOR_X + 20; tx < K; tx += 46) baum(tx + zufall(tx) * 10, G.y1 + 10, 9 + zufall(tx + 1) * 3, g);
+    landschaft(g);
     festeZonen = z;   // Häuser des Orts: ortBauen (wachsen mit der Werft)
     return g;
   }
@@ -451,12 +688,20 @@
       for (var x = gr.x0 + 18; x < K - 20; x += 26) kasten(x, cy - 4, -gr.t, x + 6, cy + 4, -gr.t + 4, mat('#3a3d40'), g);
       // Hülle: unten feste Wand, oben Glas. Die Wand zur Kamera hin wird ausgeblendet (aufgeschnitten).
       var sockel = h.h * 0.28, seiten = {};
-      seiten.hinten = [kasten(h.x0, h.y0, 0, h.x0 + 3, h.y1, h.h, weiss, g)];
+      var rueck = kasten(h.x0, h.y0, 0, h.x0 + 3, h.y1, h.h, blechMat('#e4e3de', (h.y1 - h.y0) / 24), g);
+      rueck.geometry = GEB_GEO;   // Trapezblech mit senkrechten Rillen
+      seiten.hinten = [rueck];
       [['y0', h.y0, h.y0 + 2], ['y1', h.y1 - 2, h.y1]].forEach(function (w) {
         seiten[w[0]] = [kasten(h.x0, w[1], 0, K, w[2], sockel, fensterMat('#ecebe6', 24, 1, false, true), g),
           kasten(h.x0, w[1], sockel, K, w[2], h.h, GLAS, g)];
+        [0.36, 0.68].forEach(function (a) {   // Riegel in der Glaswand
+          var zr = sockel + (h.h - sockel) * a;
+          seiten[w[0]].push(kasten(h.x0, w[1] - 0.3, zr, K, w[2] + 0.3, zr + 1.6, stahl, g));
+        });
       });
       prisma([[h.y0, h.h], [h.y1, h.h], [cy, h.h + 14]], 'x', h.x0, K, GLAS, g);
+      kasten(h.x0, cy - 1.5, h.h + 12.6, K, cy + 1.5, h.h + 14.6, stahl, g);   // First
+      [h.y0, h.y1].forEach(function (y) { kasten(h.x0, y - 1.5, h.h - 1, K, y + 1.5, h.h + 1, stahl, g); });   // Traufe
       var lampe = lampenMat('#fff1d0');
       nachtLicht((h.x0 + K) / 2, cy, h.h * 0.7, 520, g);
       for (var sx = h.x0 + 20; sx < K; sx += 45) {
@@ -959,10 +1204,16 @@
   /* ---------- Himmel, Licht, Wetter ---------------------------------------- */
   function himmelBauen() {
     himmel.mat = new T.ShaderMaterial({
-      uniforms: { oben: { value: new T.Color() }, unten: { value: new T.Color() } },
+      uniforms: { oben: { value: new T.Color() }, unten: { value: new T.Color() }, glanz: { value: new T.Color() }, sonneDir: { value: new T.Vector3(0, 0, 1) } },
       vertexShader: 'varying vec3 vR;\nvoid main() { vR = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 oben;\nuniform vec3 unten;\nvarying vec3 vR;\n' +
-        'void main() { float h = clamp(vR.z, 0.0, 1.0); gl_FragColor = vec4(mix(unten, oben, pow(h, 0.55)), 1.0);\n#include <colorspace_fragment>\n}',
+      // Verlauf von unten nach oben, heller Dunst am Horizont, Schein um die Sonne
+      fragmentShader: 'uniform vec3 oben;\nuniform vec3 unten;\nuniform vec3 glanz;\nuniform vec3 sonneDir;\nvarying vec3 vR;\n' +
+        'void main() { vec3 r = normalize(vR); float h = clamp(r.z, 0.0, 1.0);\n' +
+        'vec3 c = mix(unten, oben, pow(h, 0.55));\n' +
+        'c = mix(c, unten * 1.1, (1.0 - smoothstep(0.0, 0.15, h)) * 0.45);\n' +
+        'float s = max(dot(r, sonneDir), 0.0);\n' +
+        'c += glanz * (pow(s, 5.0) * 0.3 + pow(s, 48.0) * 0.5);\n' +
+        'gl_FragColor = vec4(c, 1.0);\n#include <colorspace_fragment>\n}',
       side: T.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false
     });
     himmel.gruppe = new T.Group();
@@ -1015,11 +1266,21 @@
     sc.left = -1000; sc.right = 1000; sc.top = 1000; sc.bottom = -1000; sc.near = 10; sc.far = 7000;
     licht.sonne.shadow.bias = -0.0004;
     licht.sonne.shadow.normalBias = 0.6;
+    licht.sonne.shadow.radius = 3;   // weiche Schattenkanten
     licht.sonne.target.position.copy(V(330, 150, 0));
     licht.mond = new T.DirectionalLight('#9fb4d8', 0);
     licht.mond.target = licht.sonne.target;
     licht.himmel = new T.HemisphereLight('#bcd8ef', '#5a6b4a', 0.8);
     welt3.add(licht.sonne, licht.sonne.target, licht.mond, licht.himmel);
+  }
+
+  // Schattenbereich folgt der Kamera: nah herangezoomt werden die Schatten schärfer
+  function schattenNachfuehren() {
+    var hs = Math.round(I.klemm(kam.ab * 0.85, 260, 1300) / 20) * 20, sc = licht.sonne.shadow.camera;
+    var raster = hs / 256;   // in groben Schritten verschieben, sonst flimmern die Schattenkanten
+    licht.sonne.target.position.set(Math.round(kam.x / raster) * raster, Math.round(-kam.y / raster) * raster, 0);
+    licht.sonne.target.updateMatrixWorld();
+    if (sc.right !== hs) { sc.left = -hs; sc.right = hs; sc.top = hs; sc.bottom = -hs; sc.updateProjectionMatrix(); }
   }
 
   function himmelUndLicht(z, wetter, s, dt) {
@@ -1028,6 +1289,9 @@
     himmel.mat.uniforms.unten.value.set(f.unten);
     himmel.gruppe.position.copy(kamera.position);
     var sonnenDir = richtung(z.phase, z.hoehe);
+    himmel.mat.uniforms.sonneDir.value.copy(sonnenDir);
+    himmel.mat.uniforms.glanz.value.set(I.mischenHex('#ff9a4a', '#fff1d0', I.klemm(z.hoehe / 0.35, 0, 1)))
+      .multiplyScalar(I.klemm((z.hoehe + 0.08) * 6, 0, 1) * (1 - wetter.wolken * 0.8));
     var mphase = (z.phase + 0.5) % 1, mh = Math.sin(2 * Math.PI * (mphase - 0.25)), mondDir = richtung(mphase, mh);
     himmel.sonne.position.copy(sonnenDir).multiplyScalar(8000);
     himmel.sonne.material.opacity = (1 - wetter.wolken * 0.85) * I.klemm((z.hoehe + 0.15) * 4, 0, 1);
@@ -1037,15 +1301,16 @@
     // Sonne: warm am Horizont, schwächer bei Wolken
     var hoch = I.klemm(z.hoehe / 0.4, 0, 1);
     licht.sonne.color.set(I.mischenHex('#ffad66', '#fff4e0', hoch));
-    licht.sonne.intensity = 3.2 * I.klemm(z.hoehe * 4, 0, 1) * (1 - wetter.wolken * 0.6);
+    licht.sonne.intensity = 3.6 * I.klemm(z.hoehe * 4, 0, 1) * (1 - wetter.wolken * 0.6);
+    schattenNachfuehren();
     licht.sonne.position.copy(licht.sonne.target.position).addScaledVector(sonnenDir, 3000);
     licht.sonne.castShadow = licht.sonne.intensity > 0.2;
     licht.mond.intensity = 0.7 * I.klemm(mh * 4, 0, 1) * (1 - wetter.wolken * 0.5) * (1 - z.hell);
     licht.mond.position.copy(licht.sonne.target.position).addScaledVector(mondDir, 3000);
-    licht.himmel.color.set(I.mischenHex('#4a5d82', f.oben, z.hell));   // nachts bleibt ein bläulicher Schimmer
-    licht.himmel.groundColor.set(winter ? '#c9d2d8' : '#56664a');
-    licht.himmel.intensity = 0.55 + 0.45 * z.hell;
-    welt3.environmentIntensity = 0.3 + 0.3 * z.hell;
+    licht.himmel.color.set(I.mischenHex('#4a5d82', I.mischenHex(f.oben, '#fff3e2', 0.45), z.hell));   // nachts bleibt ein bläulicher Schimmer
+    licht.himmel.groundColor.set(winter ? '#c9d2d8' : '#6a6a4c');
+    licht.himmel.intensity = 0.5 + 0.35 * z.hell;
+    welt3.environmentIntensity = 0.25 + 0.2 * z.hell;
     // Nebel je nach Wetter
     var weit = { nebel: [700, 4500], regen: [1200, 7000], sturm: [900, 5500], schnee: [1000, 6000] }[s.wetter] || [3000, 12000];   // render.js legt bei Nebel noch Schwaden darüber
     welt3.fog.color.set(f.unten);
@@ -1057,7 +1322,7 @@
     lampenMats.forEach(function (m) { m.emissiveIntensity = an ? 3 : 0; });
     nachtLichter.forEach(function (l) { l.intensity = an ? 1.6 * Math.min(1, (nacht - 0.35) * 4) : 0; });
     if (an) lampen.forEach(function (p) { lichtPunkt(p[0], p[1], p[2], 36, 'rgba(255,230,170,0.45)'); });
-    wasserMat.color.set(s.wetter === 'sturm' ? '#34505f' : I.mischenHex('#24435c', '#2f6f97', z.hell));
+    wasserMat.color.set(s.wetter === 'sturm' ? '#3a4d52' : I.mischenHex('#1d3139', '#41686f', z.hell));
     var wind = s.wetter === 'sturm' ? 3 : 1;
     wellen.offset.x += dt * 0.02 * wind; wellen.offset.y += dt * 0.012 * wind;
     wasserMat.normalScale.set(0.35 * wind, 0.35 * wind);
@@ -1300,8 +1565,26 @@
     zonen = festeZonen.concat(hallenZonen, ortZonen, dyn, leben);
     fertigungFunken(s);
     markeZeigen(s);
-    renderer.render(welt3, kamera);
+    bildZeichnen();
     return true;
+  }
+
+  // Mit Nachbearbeitung (render-3d-nach.js: Umgebungsverdeckung, Farben). Klappt sie auf einem Gerät
+  // nicht, wird ab dann einfach direkt gezeichnet.
+  var nachAus = false;
+  function bildZeichnen() {
+    if (WT.Nach3D && !nachAus) {
+      try {
+        WT.Nach3D.zeichnen(renderer, welt3, kamera, { ao: true, staerke: 1.4, radius: I.klemm(kam.ab * 0.012, 4, 30),
+          nebelNah: welt3.fog.near * 0.6, nebelFern: welt3.fog.far * 0.7 });
+        return;
+      } catch (e) {
+        nachAus = true;
+        renderer.setRenderTarget(null);
+        if (root.console) console.warn('Nachbearbeitung abgeschaltet:', e);
+      }
+    }
+    renderer.render(welt3, kamera);
   }
 
   // Funkenflug am Tor der Fertigung, solange dort gearbeitet wird
