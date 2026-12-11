@@ -707,13 +707,28 @@
       '<button class="aktiv" data-aktion="hilfe-zu">Fertig</button>';
   }
 
+  // Als Claude-Artefakt sind normale Downloads gesperrt; dort speichert die Seite über claude.use('downloads').
+  // Früh anfragen, weil die Antwort dauern kann (null = nicht verfügbar, dann normaler Download)
+  var artefaktSpeicher = null;
+  if (root.claude && typeof root.claude.use === 'function') {
+    root.claude.use('downloads').then(function (d) { artefaktSpeicher = d; }, function () { /* bleibt null */ });
+  }
+
   // Spielstand als Datei herunterladen (Name mit Kalenderwoche, damit mehrere Stände unterscheidbar sind)
   function spielstandSichern() {
     var s = WT.Main.stand(), k = L.kalender(s.woche);
+    var name = 'fehnwerft-' + k.jahr + '-KW' + (k.kw < 10 ? '0' : '') + k.kw + '.json';
+    if (artefaktSpeicher) {
+      artefaktSpeicher.save({ filename: name, data: WT.Main.spielstandText() }).catch(function (e) {
+        var fehler = $('laden-fehler');
+        if (fehler && e && e.code !== 'declined') fehler.textContent = 'Speichern ging hier nicht. Nimm unten „Als Text kopieren“.';
+      });
+      return;
+    }
     var blob = new Blob([WT.Main.spielstandText()], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'fehnwerft-' + k.jahr + '-KW' + (k.kw < 10 ? '0' : '') + k.kw + '.json';
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
