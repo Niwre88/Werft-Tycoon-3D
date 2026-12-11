@@ -193,7 +193,7 @@
     var fristF = zwischen(s, A.fristStreuung[0], A.fristStreuung[1]);
     var preisF = zwischen(s, A.preisStreuung[0], A.preisStreuung[1]) *
       (1 + (1.1 - fristF) * A.fristPreisKopplung) *
-      (1 + (s.ruf - 30) * D.ruf.preisBonusProRuf) * stufe(s).preis * (1 + wirkung(s, 'preis'));
+      (1 + (s.ruf - 30) * D.ruf.preisBonusProRuf) * stufe(s).preis * (1 + wirkung(s, 'preis') + wirkung(s, 'preisTyp', typId));
     var preis = Math.round(T.preis * preisF / 10000) * 10000;
     var vergeben = s.angebote.concat(s.projekte).map(function (x) { return x.name; });
     var freieNamen = T.namen.filter(function (n) { return vergeben.indexOf(n) < 0; });
@@ -286,6 +286,7 @@
       D.ausbau[id].stufen.slice(0, ausbauStufe(s, id)).forEach(function (st) { quellen.push(st.wirkung); });
     });
     if (gf) quellen.push(gf.wirkung);
+    ((s.forschung && s.forschung.fertig) || []).forEach(function (id) { quellen.push(D.forschung.projekte[id].wirkung); });
     quellen.forEach(function (q) {
       var w = q[art];
       if (w != null) summe += typeof w === 'object' ? (w[teil] || w.alle || 0) : w;
@@ -297,6 +298,43 @@
     var gf = gfAktuell(s);
     return D.finanzen.fixkostenProWoche + unterhaltProWoche(s) + essenWahl(s).proKopf * belegschaft(s) + (gf ? gf.gehalt : 0);
   }
+
+  // Forschung im Technischen Büro: ein Projekt nach dem anderen
+  function forschungStand(s) { return s.forschung = s.forschung || { laeuft: null, fertig: [], prototyp: [] }; }
+  function forschungWochen(s, id) { return Math.ceil(D.forschung.projekte[id].wochen * (1 - wirkung(s, 'forschungTempo'))); }
+  function forschungStarten(s, id) {
+    var F = forschungStand(s), pr = D.forschung.projekte[id];
+    if (!kannHandeln(s) || !pr || F.fertig.indexOf(id) >= 0) return { ok: false };
+    if (!wirkung(s, 'forschung')) return { ok: false, grund: 'Erst das Technische Büro bauen.' };
+    if (F.laeuft) return { ok: false, grund: 'Das Technische Büro arbeitet schon an „' + D.forschung.projekte[F.laeuft.id].name + '“.' };
+    if (pr.ruf && s.ruf < pr.ruf) return { ok: false, grund: 'Dafür fehlt noch Erfahrung: ab Ruf ' + pr.ruf + '.' };
+    F.laeuft = { id: id, bis: s.woche + forschungWochen(s, id) };
+    s.geld -= pr.kosten; s.bilanz.sonstiges -= pr.kosten;
+    log(s, 'Forschung gestartet: ' + pr.name + ' (' + euro(pr.kosten) + ', fertig in ' + forschungWochen(s, id) + ' Wochen).');
+    return { ok: true };
+  }
+  function forschungWoche(s, signale) {
+    var F = s.forschung;
+    if (!F || !F.laeuft || s.woche < F.laeuft.bis) return;
+    var pr = D.forschung.projekte[F.laeuft.id];
+    F.fertig.push(F.laeuft.id);
+    if (pr.prototyp) F.prototyp.push(F.laeuft.id);
+    F.laeuft = null;
+    signale.push({ typ: 'forschung', name: pr.name });
+    log(s, 'Forschung abgeschlossen: ' + pr.name + '.' + (pr.prototyp ? ' Das erste passende Schiff wird ein Prototyp, seine erste Probefahrt ist schwerer.' : ''), 'gut');
+  }
+  // Neuer Auftrag: offene Prototypen, die zum Schiffstyp passen, gehen auf dieses Schiff über
+  function prototypZuordnen(s, p) {
+    var F = s.forschung;
+    if (!F || !F.prototyp.length) return;
+    F.prototyp = F.prototyp.filter(function (id) {
+      var pr = D.forschung.projekte[id];
+      if (pr.typen && pr.typen.indexOf(p.typ) < 0) return true;
+      p.prototyp = (p.prototyp ? p.prototyp + ', ' : '') + pr.name;
+      return false;
+    });
+  }
+  function tiefgang(s, p) { return Math.round((typVon(p).tiefgang - wirkung(s, 'tiefgang')) * 10) / 10; }
 
   // Geschäftsführung: höchstens eine Person, einstellen ab Ruf, entlassen gegen Abfindung
   function gfAktuell(s) { return s.gf ? D.geschaeftsfuehrer.kandidaten[s.gf.id] : null; }
@@ -387,7 +425,7 @@
   }
   // Was braucht die Überführung? { stufe (null = ohne Stau), moeglich, grund }
   function emsBedarf(s, p, woche) {
-    var E = D.ems, tg = typVon(p).tiefgang;
+    var E = D.ems, tg = tiefgang(s, p);
     if (tg <= E.ohneStau) return { stufe: null, moeglich: true };
     var stufe = E.stau.filter(function (x) { return tg <= x.bis; })[0];
     if (!stufe) return { stufe: null, moeglich: false, grund: 'Zu tief für die Ems.' };
@@ -646,6 +684,7 @@
     Object.keys(T.arbeit).forEach(function (k) { p.arbeit[k] = { soll: T.arbeit[k], ist: 0 }; });
     GEWERKE.forEach(function (g) { p.qual[g] = { sum: 0, menge: 0, bonus: 0 }; p.maengel[g] = 0; });
 
+    prototypZuordnen(s, p);
     s.projekte.push(p);
     s.geld += p.anzahlung;
     s.bilanz.einnahmen += p.anzahlung;
@@ -834,7 +873,7 @@
     }
     if (p && p.phase === 'ueberfuehrung') {
       var b = emsBedarf(s, p, s.woche), E = D.ems;
-      w.tiefgang = String(typVon(p).tiefgang).replace('.', ',');
+      w.tiefgang = String(tiefgang(s, p)).replace('.', ',');
       w.emsLage = (b.stufe ? 'Dafür braucht es einen Aufstau am Sperrwerk: ' + b.stufe.name + '. ' : 'Das geht ohne Aufstau. ') +
         (b.moeglich ? '' : b.grund + ' ') +
         'Wetter: ' + D.wetter.arten[s.wetter].name + '. Stau-Stunden dieses Jahr: ' + (s.emsStunden || 0) + ' von ' + E.stundenProJahr + '.';
@@ -1001,9 +1040,10 @@
   function probefahrtAuswerten(s, p, signale) {
     var Q = D.qualitaet;
     p.probefahrten += 1;
+    var malus = p.prototyp && p.probefahrten === 1 ? D.forschung.prototypMalus : 0;   // neue Technik, erste Fahrt
     p.ergebnis = GEWERKE.map(function (g) {
       var q = qualitaet(p, g);
-      var wert = q - p.maengel[g] * Q.mangelGewicht + zwischen(s, -Q.probefahrtStreuung, Q.probefahrtStreuung);
+      var wert = q - p.maengel[g] * Q.mangelGewicht - malus + zwischen(s, -Q.probefahrtStreuung, Q.probefahrtStreuung);
       var ok = wert >= p.minQualitaet;
       var texte = D.probefahrtTexte[g];
       return { gewerk: g, qualitaet: Math.round(q), wert: Math.round(wert), ok: ok, text: waehle(s, ok ? texte.gut : texte.schlecht) };
@@ -1011,7 +1051,7 @@
     var fehler = p.ergebnis.filter(function (b) { return !b.ok; }).length;
     signale.push({ typ: 'probefahrtEnde', projekt: p.id, fehler: fehler });
     if (fehler === 0) {
-      log(s, 'Probefahrt der „' + p.name + '" bestanden.', 'gut');
+      log(s, 'Probefahrt der „' + p.name + '" bestanden.' + (malus ? ' Der Prototyp hat sich bewährt.' : ''), 'gut');
       ereignisAusloesen(s, 'probefahrt_ok', { projekt: p.id });
     } else {
       log(s, 'Probefahrt der „' + p.name + '": ' + fehler + ' System(e) durchgefallen.', 'schlecht');
@@ -1443,6 +1483,7 @@
     kriseWoche(s);
     ausbauWoche(s, signale);
     ortWoche(s, signale);
+    forschungWoche(s, signale);
     standorteWoche(s, signale);
     phasenPruefen(s, signale);
     angeboteAuffuellen(s, false);
@@ -1560,7 +1601,8 @@
     entscheidungAnzeige: entscheidungAnzeige, qualitaet: qualitaet, kalender: kalender,
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
     belegschaft: belegschaft, stimmung: stimmung, betriebsrat: betriebsrat, ratGrenze: ratGrenze, essenWahl: essenWahl, essenSetzen: essenSetzen,
-    leihMarkt: leihMarkt, fixProWoche: fixProWoche, gfAktuell: gfAktuell, gfAbfindung: gfAbfindung, gfEinstellen: gfEinstellen, gfEntlassen: gfEntlassen, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
+    leihMarkt: leihMarkt, fixProWoche: fixProWoche, gfAktuell: gfAktuell, gfAbfindung: gfAbfindung, gfEinstellen: gfEinstellen, gfEntlassen: gfEntlassen,
+    forschungStand: forschungStand, forschungWochen: forschungWochen, forschungStarten: forschungStarten, tiefgang: tiefgang, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
     unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
     freiesDock: freiesDock, stufe: stufe, leihFrei: leihFrei, krankFaktor: krankFaktor, maxProGewerk: maxProGewerk, kannAnnehmen: kannAnnehmen, aktivePakete: aktivePakete, ablaufIndex: ablaufIndex,
     kannArbeiten: kannArbeiten, bedarf: bedarf, lohnProWoche: lohnProWoche,

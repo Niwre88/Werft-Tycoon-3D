@@ -57,12 +57,22 @@
     if (!L.ausbauStufe(s, 'sozial') && !L.ausbauStand(s).sozial && L.GEWERKE.some(function (g) { return bedarfJetzt[g] > L.maxProGewerk(s); }) && s.geld > S1.kosten + 800000) L.ausbauen(s, 'sozial');
     // Geschäftsführung: einmal einstellen, sobald möglich und genug Geld da ist (opts.gf: Kandidat oder false)
     if (opts.gf !== false && opts.stil !== 'passiv' && !s.gf && s.ruf >= WT.DATA.geschaeftsfuehrer.ab && s.geld > 2000000) L.gfEinstellen(s, opts.gf || 'diplomat');
+    // Forschung: nächstes Projekt der Reihe, wenn das Technische Büro frei ist und genug Geld da ist
+    var F = L.forschungStand(s);
+    if (opts.forschen !== false && opts.stil !== 'passiv' && L.wirkung(s, 'forschung') && !F.laeuft && s.kredit === 0) {
+      var naechstes = ['standard', 'planung', 'leichtbau', 'kabinen', 'hybrid', 'lng'].filter(function (id) {
+        var pr = WT.DATA.forschung.projekte[id];
+        return F.fertig.indexOf(id) < 0 && (!pr.ruf || s.ruf >= pr.ruf);
+      })[0];
+      if (naechstes && s.geld > WT.DATA.forschung.projekte[naechstes].kosten + 2500000) L.forschungStarten(s, naechstes);
+    }
     // Essen: besser, solange genug Geld da ist (opts.essen = false: immer einfach)
     if (opts.essen !== false && opts.stil !== 'passiv') L.essenSetzen(s, s.geld > 8000000 ? 'gut' : s.geld > 2000000 ? 'ordentlich' : 'einfach');
     // Weitere Ausbauten: eins nach dem anderen, nur aus eigenem Geld mit Reserve (opts.investieren = false schaltet ab)
     if (opts.investieren !== false && opts.stil !== 'passiv' && s.kredit === 0) {
       var stand = L.ausbauStand(s), baut = Object.keys(stand).some(function (id) { return stand[id].bauBis != null; });
-      var wunsch = ['verwaltung', 'fertigung', 'pier', 'docks', 'kantine', 'sozial'].filter(function (id) {
+      var wunsch = ['verwaltung', 'tbuero', 'fertigung', 'pier', 'docks', 'kantine', 'sozial'].filter(function (id) {
+        if (id === 'tbuero' && opts.forschen === false) return false;
         var st = L.ausbauNaechste(s, id);
         return st && s.ruf >= st.ruf && (id !== 'sozial' || L.ausbauStufe(s, id) > 0);
       })[0];

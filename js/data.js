@@ -450,7 +450,36 @@
         { name: 'Dachterrasse mit Ems-Blick', kosten: 1300000, wochen: 8, unterhalt: 2500, ruf: 45,
           text: 'Mittagspause mit Blick auf die Ems. Wer hier oben sitzt, erholt sich schneller.',
           wirkung: { stimmung: 8, erholung: 1 } }
+      ] },
+      tbuero: { name: 'Technisches Büro', stufen: [
+        { name: 'Technisches Büro (Neubau)', kosten: 1800000, wochen: 10, unterhalt: 3000, ruf: 35,
+          text: 'Konstruktion und Entwicklung unter einem Dach. Erst damit kann die Werft eigene Technik entwickeln.',
+          wirkung: { forschung: 1 } },
+        { name: 'Simulationsrechner', kosten: 1200000, wochen: 8, unterhalt: 2000, ruf: 50,
+          text: 'Strömung und Festigkeit am Rechner statt im Versuch: Forschung geht ein Drittel schneller.',
+          wirkung: { forschungTempo: 0.33 } }
       ] }
+    },
+    // Forschung im Technischen Büro: immer nur ein Projekt, Kosten beim Start. wirkung wie bei den Ausbauten,
+    // dazu preisTyp (Angebotspreis je Schiffstyp +x) und tiefgang (so viele Meter weniger, hilft bei der Ems).
+    // prototyp: Das erste passende Schiff danach (typen, ohne = jedes) ist ein Prototyp, seine erste Probefahrt
+    // ist um prototypMalus Punkte je Gewerk schwerer.
+    forschung: {
+      prototypMalus: 6,
+      projekte: {
+        standard: { name: 'Standardsektionen', kosten: 600000, wochen: 10,
+          text: 'Gleiche Sektionen für viele Schiffe: Paneele und Sektionen gehen schneller.', wirkung: { leistung: { paneele: 0.15, sektionen: 0.25 } } },
+        planung: { name: 'Digitale Bauplanung', kosten: 900000, wochen: 12,
+          text: 'Das ganze Schiff als 3D-Modell: Blöcke passen beim ersten Mal.', wirkung: { leistung: { bloecke: 0.15, dock: 0.2 } } },
+        kabinen: { name: 'Kabinen in Serie', kosten: 1000000, wochen: 14,
+          text: 'Fertige Kabinen aus der Halle, an Bord nur noch einschieben und anschließen.', wirkung: { leistung: { innenausbau: 0.3 } } },
+        hybrid: { name: 'Hybridantrieb für Fähren', kosten: 1200000, wochen: 16, prototyp: true, typen: ['faehre'],
+          text: 'Batterie und Diesel im Wechsel: Fährreedereien zahlen dafür mehr.', wirkung: { preisTyp: { faehre: 0.1 } } },
+        leichtbau: { name: 'Leichtbau', kosten: 1500000, wochen: 16, prototyp: true,
+          text: 'Dünnere, festere Bleche: Jedes Schiff liegt 0,3 m weniger tief. Die Ems dankt.', wirkung: { tiefgang: 0.3 } },
+        lng: { name: 'Flüssiggas-Antrieb', kosten: 2000000, wochen: 20, prototyp: true, ruf: 50, typen: ['gastanker', 'kreuzfahrtschiff'],
+          text: 'Sauberer fahren mit Flüssiggas: Gastanker und Kreuzfahrtschiffe bringen mehr ein.', wirkung: { preisTyp: { gastanker: 0.1, kreuzfahrtschiff: 0.1 } } }
+      }
     },
     vorrat: { schritt: 250000 },    // Stahl auf Vorrat kaufen: so viel (zum Preis 100 %) je Klick
 

@@ -30,6 +30,7 @@
   var SOZIAL = { x0: 0, x1: 120, y0: 215, y1: 300, h: 30 };
   var KANTINE = { x0: -10, x1: 110, y0: 40, y1: 140, h: 20 };
   var VERWALTUNG = { x0: -330, x1: -190, y0: 220, y1: 315, h: 52 };
+  var TBUERO = { x0: -430, x1: -320, y0: 0, y1: 105, h: 38 };   // Technisches Büro (Ausbau), auf der Wiese hinten links
   var PARKPLATZ = { x0: -425, x1: -235, y0: 395, y1: 545 };
   var LAGER = { x0: 180, x1: 340, y0: 395, y1: 455 };
   var STAHL = { x0: -170, x1: -60, y0: 395, y1: 485 };
@@ -401,7 +402,7 @@
     I = I || WT.Render.intern;
     if (!haeuser) siedlungAnlegen();
     return { WZ: WZ, KAI: KAI, UFER: UFER, HALLEN: HALLEN, GELAENDE: GELAENDE, TOR_X: TOR_X, FERTIGUNG: FERTIGUNG,
-      SOZIAL: SOZIAL, KANTINE: KANTINE, VERWALTUNG: VERWALTUNG, LAGER: LAGER, STAHL: STAHL, CONTAINER: CONTAINER,
+      SOZIAL: SOZIAL, KANTINE: KANTINE, VERWALTUNG: VERWALTUNG, TBUERO: TBUERO, LAGER: LAGER, STAHL: STAHL, CONTAINER: CONTAINER,
       PIER: PIER, PIER_X: PIER_X, AUSSER: AUSSER, KRAENE: KRAENE, KANAL: KANAL, DEICH: DEICH, VORSTADT: VORSTADT,
       PARKPLATZ: PARKPLATZ, ROH: ROH, haeuser: haeuser, ORT_BAUTEN: ORT_BAUTEN, AUTO_FARBEN: AUTO, ortFlaechen: ortFlaechen, strassen: strassen(), masse: masse, breite: breite, kielSchwimmend: kielSchwimmend,
       liegeY: liegeY, amPier: amPier, kraeneVon: kraeneVon,

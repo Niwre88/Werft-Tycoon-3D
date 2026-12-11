@@ -18,6 +18,7 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 
 - Papenburg wächst mit deiner Werft: neue Straßenzüge, Supermarkt, Schule, Kirche und Windräder, dazu mehr Leiharbeiter auf dem Markt.
 - Kantine mit Essen in drei Stufen, eine Stimmung der Belegschaft und ein Betriebsrat, der bei schlechter Stimmung Überstunden verweigert.
 - Eine Geschäftsführung einstellen: Sparfüchsin, Macher, Diplomatin oder Kumpel, jede Person mit Stärken und Schwächen.
+- Ein Technisches Büro bauen und forschen: Standardsektionen, Leichtbau, neue Antriebe und mehr. Das erste Schiff mit neuer Technik ist ein Prototyp.
 - Drei Schwierigkeitsstufen, Tag und Nacht, Wetter, Jahreszeiten.
 
 ## Die 3D-Werft

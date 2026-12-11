@@ -103,6 +103,9 @@
       case 'essen':
         M.aktion(function (s) { return L.essenSetzen(s, d.id); });
         break;
+      case 'forschung':
+        M.aktion(function (s) { return L.forschungStarten(s, d.id); });
+        break;
       case 'gf':
         M.aktion(function (s) { return d.id === 'weg' ? L.gfEntlassen(s) : L.gfEinstellen(s, d.id); });
         break;
@@ -299,7 +302,8 @@
       ['Strafe pro Woche', L.euro(p.strafe) + (strafeBisher ? '<small class="frist-spaet">bisher ' + L.euro(strafeBisher) + '</small>' : '<small>max. ' + L.euro(p.preis * T.maxStrafeAnteil) + '</small>')],
       ['Qualität min.', p.minQualitaet + '<small>je Gewerk</small>']
     ];
-    return '<div class="titel"><b>' + T.name + ' „' + esc(p.name) + '"</b><span class="klein">' + esc(p.kunde) + ' · Kunde ' + launeText(p.wankelmut) + '</span></div>' +
+    return '<div class="titel"><b>' + T.name + ' „' + esc(p.name) + '"</b><span class="klein">' + esc(p.kunde) + ' · Kunde ' + launeText(p.wankelmut) +
+      (p.prototyp ? ' · <b title="Neue Technik an Bord: Die erste Probefahrt ist schwerer.">Prototyp: ' + esc(p.prototyp) + '</b>' : '') + '</span></div>' +
       '<div class="vertrag">' + felder.map(function (f) { return '<span><small>' + f[0] + '</small><b>' + f[1] + '</b></span>'; }).join('') + '</div>';
   }
 
@@ -387,6 +391,11 @@
       return '<div class="ausbau-zeile"><span>' + name + '<small>' + wirkungText(st.wirkung) + '</small><small>' + L.euro(st.kosten) +
         (st.unterhalt ? ', danach ' + L.euro(st.unterhalt) + '/Wo' : '') + '</small></span><button data-aktion="ausbau" data-id="' + id + '">Bauen</button></div>';
     }).join('');
+    var F = L.forschungStand(s);
+    if (L.wirkung(s, 'forschung')) {
+      zeilen += '<div class="ausbau-zeile"><span>Forschung: <b>' + (F.laeuft ? esc(D.forschung.projekte[F.laeuft.id].name) : 'nichts in Arbeit') + '</b><small>' +
+        (F.laeuft ? 'fertig ' + kw(F.laeuft.bis) : F.fertig.length + ' von ' + Object.keys(D.forschung.projekte).length + ' fertig · Projekte im Technischen Büro wählen') + '</small></span></div>';
+    }
     var gf = L.gfAktuell(s);
     if (gf || s.ruf >= D.geschaeftsfuehrer.ab) {
       zeilen += '<div class="ausbau-zeile"><span>Geschäftsführung: <b>' + (gf ? esc(gf.name) : 'noch niemand') + '</b><small>' +
@@ -411,6 +420,10 @@
     if (w.kreditLinie) teile.push('Kreditlinie +' + L.euro(w.kreditLinie));
     if (w.zins) teile.push('Zinsen −' + Math.round(w.zins * 100) + ' %');
     if (w.stimmung) teile.push('Stimmung +' + w.stimmung);
+    if (w.forschung) teile.push('eigene Forschung möglich');
+    if (w.forschungTempo) teile.push('Forschung ' + Math.round(w.forschungTempo * 100) + ' % schneller');
+    if (w.tiefgang) teile.push('Tiefgang −' + String(w.tiefgang).replace('.', ',') + ' m');
+    if (w.preisTyp) Object.keys(w.preisTyp).forEach(function (t) { teile.push(D.schiffe[t].name + ' +' + Math.round(w.preisTyp[t] * 100) + ' % Preis'); });
     if (w.erholung) teile.push('Erschöpfung sinkt schneller');
     if (w.plusProGewerk) teile.push('+' + w.plusProGewerk + ' Leute je Gewerk');
     if (w.lager) teile.push('Lagerplatz +' + L.euro(w.lager) + ' für Stahl auf Vorrat');
@@ -892,6 +905,21 @@
   }
   function tempoZeile(s, p) { return '<div><div class="klein">Tempo „' + esc(p.name) + '":</div><div class="zeile">' + tempoKnoepfe(s, p) + '</div></div>'; }
 
+  // Forschung: fertige mit Haken, laufende mit Termin, übrige mit Start-Knopf
+  function forschungListe(s) {
+    var F = L.forschungStand(s), bereit = L.wirkung(s, 'forschung');
+    var zeilen = Object.keys(D.forschung.projekte).map(function (id) {
+      var pr = D.forschung.projekte[id], fertig = F.fertig.indexOf(id) >= 0, laeuft = F.laeuft && F.laeuft.id === id;
+      var info = '<b>' + (fertig ? '✓ ' : '') + esc(pr.name) + '</b><small>' + esc(pr.text) + '</small><small>' + wirkungText(pr.wirkung) +
+        (pr.prototyp ? ' · erstes Schiff ist ein Prototyp' : '') + '</small>';
+      var rechts = fertig ? '' : laeuft ? '<small>fertig ' + kw(F.laeuft.bis) + '</small>'
+        : '<button data-aktion="forschung" data-id="' + id + '"' + (!bereit || F.laeuft || (pr.ruf && s.ruf < pr.ruf) ? ' disabled' : '') +
+          ' title="' + (pr.ruf && s.ruf < pr.ruf ? 'ab Ruf ' + pr.ruf : L.forschungWochen(s, id) + ' Wochen') + '">Starten<br><small>' + L.euro(pr.kosten) + '</small></button>';
+      return '<div class="ausbau-zeile"><span>' + info + '</span>' + rechts + '</div>';
+    }).join('');
+    return '<div class="angebot ausbau"><div><b>' + sym('zahnrad') + ' Forschung</b>' + zeilen + '</div></div>';
+  }
+
   // Geschäftsführung: wer da ist (mit Entlassen-Knopf) oder wer sich bewirbt
   function gfEintrag(s) {
     var G = D.geschaeftsfuehrer, gf = L.gfAktuell(s);
@@ -944,6 +972,9 @@
         return { titel: sym('ort') + ' Papenburg', text: '<div>' + (ortN ? 'Zuletzt gebaut: <b>' + D.ort.stufen[ortN - 1].name + '</b>' : 'Ein ruhiger Ort an der Ems.') + '</div>' +
           '<div class="klein">' + leute + ' Leute auf der Werft · ' + Math.max(0, L.leihFrei(s)) + ' Leiharbeiter frei auf dem Markt</div>' +
           '<div class="klein">' + (naechste ? 'Ab ' + naechste.ab + ' Leuten auf der Werft: ' + naechste.name + ' (Leiharbeitsmarkt +' + D.ort.leihMarkt + ').' : 'Der Ort ist fertig gewachsen.') + '</div>' };
+      case 'tbuero':
+        return { titel: sym('zahnrad') + ' Technisches Büro', text: '<div>Konstruktion und Entwicklung. Immer ein Forschungsprojekt nach dem anderen.</div>',
+          knoepfe: forschungListe(s) + ausbauEintrag(s, 'tbuero') };
       case 'kantine':
         var essen = L.essenWahl(s);
         return { titel: sym('besteck') + ' Kantine', text: '<div>' + leute + ' Leute auf der Werft · Stimmung <b class="' + stimmungKlasse(s) + '">' + Math.round(L.stimmung(s)) +
