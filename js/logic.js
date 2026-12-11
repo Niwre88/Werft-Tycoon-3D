@@ -308,6 +308,13 @@
       (1 + (s.ruf - 30) * D.ruf.preisBonusProRuf) * stufe(s).preis * (1 + wirkung(s, 'preis') + wirkung(s, 'preisTyp', typId) +
       (kundenStatus(s, kunde.name) === 'stamm' ? D.reedereien.stamm.preis : 0));
     var preis = Math.round(T.preis * preisF / 10000) * 10000;
+    var E = D.extras, extras = [];
+    var moeglich = Object.keys(E.liste).filter(function (id) { return E.liste[id].typen.indexOf(typId) >= 0; });
+    while (moeglich.length && extras.length < E.hoechstens && zufall(s) < E.chance) {
+      var x = waehle(s, moeglich);
+      extras.push(x);
+      moeglich.splice(moeglich.indexOf(x), 1);
+    }
     var vergeben = s.angebote.concat(s.projekte).map(function (x) { return x.name; });
     var freieNamen = T.namen.filter(function (n) { return vergeben.indexOf(n) < 0; });
     return {
@@ -320,8 +327,33 @@
       fristWochen: Math.round(T.fristWochen * fristF * stufe(s).frist),
       strafe: Math.round(preis * T.strafeAnteil / 1000) * 1000,
       minQualitaet: ganz(s, T.minQualitaet[0], T.minQualitaet[1]),
-      gueltigBis: s.woche + ganz(s, A.gueltigWochen[0], A.gueltigWochen[1])
+      gueltigBis: s.woche + ganz(s, A.gueltigWochen[0], A.gueltigWochen[1]),
+      extras: extras, gewaehlt: []
     };
+  }
+
+  // Sonderwünsche: im Angebot an- und abwählen, Preis, Frist und Strafe mit den gewählten Wünschen
+  function extraUmschalten(s, angebotId, id) {
+    var a = s.angebote.filter(function (x) { return x.id === angebotId; })[0];
+    if (!a || (a.extras || []).indexOf(id) < 0) return { ok: false };
+    a.gewaehlt = a.gewaehlt || [];
+    var i = a.gewaehlt.indexOf(id);
+    if (i >= 0) a.gewaehlt.splice(i, 1); else a.gewaehlt.push(id);
+    return { ok: true };
+  }
+  function mitExtras(a) {
+    var E = D.extras.liste, gew = a.gewaehlt || [];
+    var aufschlag = gew.reduce(function (x, id) { return x + E[id].preis; }, 0);
+    var preis = Math.round(a.preis * (1 + aufschlag) / 10000) * 10000;
+    return {
+      preis: preis,
+      fristWochen: a.fristWochen + gew.reduce(function (x, id) { return x + E[id].wochen; }, 0),
+      strafe: Math.round(a.strafe * preis / a.preis / 1000) * 1000
+    };
+  }
+  // Wie viel schwerer die erste Probefahrt für ein Gewerk durch die Sonderwünsche ist
+  function extraRisiko(p, g) {
+    return (p.extras || []).reduce(function (x, id) { return x + (D.extras.liste[id].risiko[g] || 0); }, 0);
   }
 
   function angeboteAuffuellen(s, sofort) {
@@ -851,12 +883,12 @@
     if (!kannAnnehmen(s, typ)) return { ok: false, grund: D.schiffe[typ].grossesDock ? 'Dockhalle 2 ist schon verplant.' : 'Fertigungshalle und Docks sind voll verplant.' };
 
     var a = s.angebote.splice(idx, 1)[0];
-    var T = D.schiffe[a.typ];
+    var T = D.schiffe[a.typ], vertrag = mitExtras(a), extras = (a.gewaehlt || []).slice();
     var p = {
       id: a.id, typ: a.typ, name: a.name, kunde: a.kunde, wankelmut: a.wankelmut,
-      preis: a.preis, strafe: a.strafe, minQualitaet: a.minQualitaet,
-      start: s.woche, frist: s.woche + a.fristWochen,
-      anzahlung: Math.round(a.preis * D.finanzen.anzahlung),
+      preis: vertrag.preis, strafe: vertrag.strafe, minQualitaet: a.minQualitaet,
+      start: s.woche, frist: s.woche + vertrag.fristWochen, extras: extras,
+      anzahlung: Math.round(vertrag.preis * D.finanzen.anzahlung),
       phase: 'planung', tempo: 'normal', stopp: 0,
       dock: null, kai: null,   // das Dock wird erst nach dem Blockbau belegt
       preisAenderung: 0, nachlass: 0,
@@ -865,13 +897,18 @@
       probefahrtRest: 0, probefahrten: 0, nachbessern: [], ergebnis: null
     };
     Object.keys(T.arbeit).forEach(function (k) { p.arbeit[k] = { soll: T.arbeit[k], ist: 0 }; });
+    extras.forEach(function (id) {
+      var mehr = D.extras.liste[id].arbeit;
+      Object.keys(mehr).forEach(function (k) { p.arbeit[k].soll *= 1 + mehr[k]; });
+    });
     GEWERKE.forEach(function (g) { p.qual[g] = { sum: 0, menge: 0, bonus: 0 }; p.maengel[g] = 0; });
 
     prototypZuordnen(s, p);
     s.projekte.push(p);
     s.geld += p.anzahlung;
     s.bilanz.einnahmen += p.anzahlung;
-    log(s, 'Vertrag unterschrieben: ' + T.name + ' „' + p.name + '" für ' + p.kunde + '. Anzahlung ' + euro(p.anzahlung) + '.', 'gut');
+    log(s, 'Vertrag unterschrieben: ' + T.name + ' „' + p.name + '" für ' + p.kunde + '. Anzahlung ' + euro(p.anzahlung) + '.' +
+      (extras.length ? ' Sonderwünsche: ' + extras.map(function (id) { return D.extras.liste[id].name; }).join(', ') + '.' : ''), 'gut');
     s.entscheidung = { typ: 'lieferanten', projekt: p.id };
     return { ok: true };
   }
@@ -1226,7 +1263,8 @@
     var malus = p.prototyp && p.probefahrten === 1 ? D.forschung.prototypMalus : 0;   // neue Technik, erste Fahrt
     p.ergebnis = GEWERKE.map(function (g) {
       var q = qualitaet(p, g);
-      var wert = q - p.maengel[g] * Q.mangelGewicht - malus + zwischen(s, -Q.probefahrtStreuung, Q.probefahrtStreuung);
+      var wert = q - p.maengel[g] * Q.mangelGewicht - malus - (p.probefahrten === 1 ? extraRisiko(p, g) : 0) +
+        zwischen(s, -Q.probefahrtStreuung, Q.probefahrtStreuung);
       var ok = wert >= p.minQualitaet;
       var texte = D.probefahrtTexte[g];
       return { gewerk: g, qualitaet: Math.round(q), wert: Math.round(wert), ok: ok, text: waehle(s, ok ? texte.gut : texte.schlecht) };
@@ -1330,7 +1368,7 @@
     };
     // Werftchronik: jedes abgelieferte Schiff mit den wichtigsten Zahlen
     (s.chronik = s.chronik || []).push({ name: p.name, typ: p.typ, kunde: p.kunde, woche: s.woche, bauzeit: s.woche - p.start,
-      verspaetung: verspaetung, qualitaet: Math.round(schnitt), prototyp: p.prototyp || null,
+      verspaetung: verspaetung, qualitaet: Math.round(schnitt), prototyp: p.prototyp || null, extras: p.extras || [],
       gewinn: Math.round(endpreis - strafe - k.lohn - k.material - k.sonstiges) });
     if (signale) signale.push({ typ: 'ablieferung', projekt: p.id, typSchiff: p.typ, name: p.name, zahlung: zahlung });
 
@@ -1803,7 +1841,7 @@
     dispoRahmen: dispoRahmen, kreditLinie: kreditLinie, kreditAufnehmen: kreditAufnehmen, kreditTilgen: kreditTilgen,
     belegschaft: belegschaft, stimmung: stimmung, betriebsrat: betriebsrat, ratGrenze: ratGrenze, essenWahl: essenWahl, essenSetzen: essenSetzen,
     leihMarkt: leihMarkt, fixProWoche: fixProWoche, gfAktuell: gfAktuell, gfAbfindung: gfAbfindung, gfEinstellen: gfEinstellen, gfEntlassen: gfEntlassen,
-    besucherEinnahmen: besucherEinnahmen,
+    besucherEinnahmen: besucherEinnahmen, extraUmschalten: extraUmschalten, mitExtras: mitExtras,
     eigene: eigene, eigeneQualitaet: eigeneQualitaet, meisterAktiv: meisterAktiv, meisterEinstellen: meisterEinstellen,
     reederei: reederei, kundenStatus: kundenStatus, besuchen: besuchen, werftfest: werftfest,
     forschungStand: forschungStand, forschungWochen: forschungWochen, forschungStarten: forschungStarten, tiefgang: tiefgang, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,

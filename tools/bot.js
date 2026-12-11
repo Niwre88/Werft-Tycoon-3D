@@ -39,6 +39,8 @@
       var klein = passend.filter(function (a) { return WT.DATA.schiffe[a.typ].nurAmStart; });
       if (klein.length) passend = klein;
     }
+    // Sonderwünsche: opts.extras = true nimmt alle mit, Standard keine
+    if (passend.length && opts.extras) passend[0].extras.forEach(function (id) { L.extraUmschalten(s, passend[0].id, id); });
     if (passend.length) L.annehmen(s, passend[0].id);
     // Standorte: den größten erlaubten Auftrag starten, wenn Geld da ist
     Object.keys(WT.DATA.standorte).forEach(function (ort) {

@@ -159,7 +159,7 @@
 
   function zustandFuer(p, z) {
     var N = bloeckeVon(p);
-    var st = { sicht: 1, stufe: 0, maschine: 0, elektro: 0, technik: 0, lackiert: false, fertig: false, licht: 1 - z.hell, sektionen: N };
+    var st = { sicht: 1, stufe: 0, maschine: 0, elektro: 0, technik: 0, lackiert: false, fertig: false, licht: 1 - z.hell, sektionen: N, extras: p.extras || [] };
     if (p.phase === 'dock') {
       st.sicht = platzierteSektionen(p, N) / N;
       st.lackiert = p.arbeit.dock.ist / p.arbeit.dock.soll > 0.92;

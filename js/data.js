@@ -653,6 +653,24 @@
         technik: ['Tjark Buss', 'Swantje Hayen', 'Enno Schoon', 'Meike Rademacher'],
         innenausbau: ['Wiebke Dirks', 'Harm Ennen', 'Frauke Lammers', 'Bernd Oltmanns']
       } },
+    // Sonderwünsche beim Vertrag: im Angebot ankreuzen. preis = Aufschlag aufs Angebot, wochen = mehr Frist,
+    // arbeit = Mehrarbeit je Arbeitspaket (Anteil), risiko = erste Probefahrt je Gewerk um so viel schwerer.
+    // Jedes Angebot bringt mit chance einen Wunsch mit, dann mit chance noch einen (höchstens).
+    extras: {
+      chance: 0.7, hoechstens: 2,
+      liste: {
+        pool: { name: 'Pool an Deck', typen: ['faehre', 'kreuzfahrtschiff'], preis: 0.04, wochen: 2,
+          arbeit: { innenausbau: 0.15, technik: 0.1 }, risiko: { technik: 4 }, text: 'Ein Becken auf dem Sonnendeck mit Pumpen und Filtern.' },
+        glasdach: { name: 'Glasdach über dem Atrium', typen: ['faehre', 'kreuzfahrtschiff'], preis: 0.05, wochen: 2,
+          arbeit: { sektionen: 0.1, innenausbau: 0.15 }, risiko: { innenausbau: 4 }, text: 'Viel Licht für die Gäste, viel Dichtungsarbeit für die Werft.' },
+        eisklasse: { name: 'Eisklasse', typen: ['tiertransporter', 'faehre', 'gastanker'], preis: 0.06, wochen: 2,
+          arbeit: { paneele: 0.15, sektionen: 0.15, bloecke: 0.1 }, risiko: { stahl: 4 }, text: 'Dickere Platten und ein verstärkter Bug für Fahrten im Eis.' },
+        helideck: { name: 'Hubschrauberdeck', typen: ['gastanker', 'kreuzfahrtschiff'], preis: 0.03, wochen: 1,
+          arbeit: { sektionen: 0.05, technik: 0.1 }, risiko: { technik: 3 }, text: 'Eine Landefläche am Bug mit Befeuerung.' },
+        rotorsegel: { name: 'Rotorsegel', typen: ['tiertransporter', 'faehre', 'gastanker'], preis: 0.05, wochen: 2,
+          arbeit: { maschine: 0.2, elektro: 0.08 }, risiko: { maschine: 4 }, text: 'Drehende Zylinder an Deck, die Wind in Vortrieb verwandeln.' }
+      }
+    },
     // Besucherzentrum: Einnahmen je Woche = proWoche × wirkung.besucher × Saison × (1 + (Ruf − 40) × rufFaktor).
     // Im Sommer (KW sommer[0] bis sommer[1]) kommen mehr Gäste, im Winter weniger.
     besucher: { proWoche: 10000, sommer: [18, 40], sommerFaktor: 1.5, winterFaktor: 0.6, rufFaktor: 0.02 },

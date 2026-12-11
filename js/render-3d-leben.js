@@ -728,7 +728,7 @@
     R.kasten(CH.x0 + 2, CH.y0 + 2, 1.6, CH.x1 - 2, CH.y1 - 2, 1.7, mat('#3d6f8e', { roughness: 0.15, metalness: 0.2 }), g);
     liste.forEach(function (c, i) {
       var m = M.masse(c.typ, 0, 0, 0), laenge = 21, k = laenge / m.L;
-      var modell = R.schiffBauen(m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true });
+      var modell = R.schiffBauen(m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true, extras: c.extras || [] });
       modell.scale.set(k, k, k);
       modell.position.set(CH.x0 + 3 + (i % 4) * 24, -(CH.y0 + 11 + Math.floor(i / 4) * 18), 1.7 - m.tw * m.top * k);   // bis zur Wasserlinie eingetaucht
       g.add(modell);

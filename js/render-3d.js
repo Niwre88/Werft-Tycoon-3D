@@ -634,6 +634,7 @@
 
   function schiffBauen(m, st) {
     var g = new T.Group(), f = m.f, far = st.lackiert ? f.farben : M.ROH, sicht = st.sicht == null ? 1 : st.sicht;
+    if (st.lackiert && (st.extras || []).indexOf('eisklasse') >= 0) far = Object.assign({}, far, { rumpf: '#a3302a', streifen: '#f4f4f0' });   // Eisklasse: roter Rumpf
     function huelle(geo, farbe) { setzen(new T.Mesh(geo, mat(farbe, { side: T.DoubleSide, roughness: 0.6 })), g); }
     huelle(rumpfBand(m, sicht, 0, m.tw, 1), far.boden);
     huelle(rumpfBand(m, sicht, m.tw, 1, 1), far.rumpf);
@@ -709,6 +710,7 @@
         k.position.set(u * m.L, 0, m.top + r * 0.55);
       });
     }
+    if ((st.extras || []).length && (st.fertig || st.stufe > 0.7)) extrasBauen(m, st.extras, g);
     var sch = f.schornstein;
     if (sch && (st.maschine > 0.4 || st.fertig)) {
       var bw = m.B * 0.16, z1 = sch.y1 * m.hd;
@@ -735,10 +737,48 @@
     }
   }
 
+  // Sonderwünsche an Deck, oben auf dem höchsten Aufbau an der Stelle u (0 = Heck, 1 = Bug)
+  function oben(m, u) {
+    var z = m.top, b = M.breite(u, 1) * m.B / 2;
+    m.f.aufbauten.forEach(function (a, i) {
+      if (u >= a.x0 && u <= a.x1 && a.y1 * m.hd > z) { z = a.y1 * m.hd; b = m.B / 2 * Math.max(0.55, 0.9 - i * 0.07); }
+    });
+    return { z: z, b: b };
+  }
+  function extrasBauen(m, ex, g) {
+    var L = m.L, weiss = mat('#f2f2f2'), grau = mat('#4a5058');
+    if (ex.indexOf('pool') >= 0) {
+      var p = oben(m, 0.42), pb = p.b * 0.55;
+      kasten(0.38 * L, -pb - 1, p.z, 0.46 * L, pb + 1, p.z + 0.8, weiss, g);
+      kasten(0.38 * L + 1, -pb, p.z + 0.8, 0.46 * L - 1, pb, p.z + 0.9, mat('#3fb6d9', { roughness: 0.1 }), g);
+    }
+    if (ex.indexOf('glasdach') >= 0) {
+      var d = oben(m, 0.54), db = d.b * 0.6;
+      kasten(0.5 * L, -db, d.z, 0.58 * L, db, d.z + 5, mat('#9fd3ea', { transparent: true, opacity: 0.55, metalness: 0.3, roughness: 0.1 }), g);
+      kasten(0.5 * L, -0.4, d.z + 5, 0.58 * L, 0.4, d.z + 5.6, weiss, g);   // First
+    }
+    if (ex.indexOf('helideck') >= 0) {
+      var h = oben(m, 0.9), hs = m.B * 0.2, hz = h.z + 4, hx = 0.9 * L;
+      walze(hx, 0, h.z, hz, 1.5, mat('#9aa3aa'), g);
+      kasten(hx - hs, -hs, hz, hx + hs, hs, hz + 0.6, grau, g);
+      kasten(hx - hs * 0.75, -hs * 0.75, hz + 0.6, hx + hs * 0.75, hs * 0.75, hz + 0.7, mat('#e0b020'), g);   // gelber Ring
+      kasten(hx - hs * 0.6, -hs * 0.6, hz + 0.7, hx + hs * 0.6, hs * 0.6, hz + 0.8, grau, g);
+      [-1, 1].forEach(function (v) { kasten(hx - hs * 0.35, v * hs * 0.3 - 0.8, hz + 0.8, hx + hs * 0.35, v * hs * 0.3 + 0.8, hz + 0.9, weiss, g); });   // H
+      kasten(hx - 0.8, -hs * 0.3, hz + 0.8, hx + 0.8, hs * 0.3, hz + 0.9, weiss, g);
+    }
+    if (ex.indexOf('rotorsegel') >= 0) {
+      [0.385, 0.725].forEach(function (u) {
+        var r = oben(m, u), rr = m.B * 0.07, rh = L * 0.12;
+        walze(u * L, 0, r.z, r.z + rh, rr, weiss, g);
+        walze(u * L, 0, r.z + rh, r.z + rh + 0.8, rr * 1.5, mat('#2e5d8c'), g);   // Endscheibe
+      });
+    }
+  }
+
   // Zeichnet ein Schiff: Modell aus dem Zwischenspeicher, neu gebaut nur bei sichtbarer Änderung
   function schiffZeigen(id, m, st, kurs, benutzt) {
     var n = f2(st.stufe), schluessel = [m.typ, m.name, st.sicht, st.lackiert, st.fertig, st.naehte, st.flagge, n,
-      st.maschine > 0.4, st.technik > 0.5, st.elektro > 0.4, st.sektionen].join('|');
+      st.maschine > 0.4, st.technik > 0.5, st.elektro > 0.4, st.sektionen, (st.extras || []).join(',')].join('|');
     var e = modelle[id];
     if (!e || e.schluessel !== schluessel) {
       if (e) modellWeg(id);

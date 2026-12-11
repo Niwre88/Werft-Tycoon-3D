@@ -106,6 +106,9 @@
       case 'meister':
         M.aktion(function (s) { return L.meisterEinstellen(s, d.id); });
         break;
+      case 'extra':
+        M.aktion(function (s) { return L.extraUmschalten(s, Number(d.id), d.extra); });
+        break;
       case 'besuch':
         M.aktion(function (s) { return L.besuchen(s, D.kunden[Number(d.id)].name); });
         break;
@@ -312,7 +315,8 @@
       ['Qualität min.', p.minQualitaet + '<small>je Gewerk</small>']
     ];
     return '<div class="titel"><b>' + T.name + ' „' + esc(p.name) + '"</b><span class="klein">' + esc(p.kunde) + kundeMarke(s, p.kunde) + ' · Kunde ' + launeText(p.wankelmut) +
-      (p.prototyp ? ' · <b title="Neue Technik an Bord: Die erste Probefahrt ist schwerer.">Prototyp: ' + esc(p.prototyp) + '</b>' : '') + '</span></div>' +
+      (p.prototyp ? ' · <b title="Neue Technik an Bord: Die erste Probefahrt ist schwerer.">Prototyp: ' + esc(p.prototyp) + '</b>' : '') +
+      ((p.extras || []).length ? ' · <b title="Sonderwünsche: Die erste Probefahrt ist schwerer.">' + p.extras.map(function (id) { return esc(D.extras.liste[id].name); }).join(', ') + '</b>' : '') + '</span></div>' +
       '<div class="vertrag">' + felder.map(function (f) { return '<span><small>' + f[0] + '</small><b>' + f[1] + '</b></span>'; }).join('') + '</div>';
   }
 
@@ -506,9 +510,15 @@
     var html = s.angebote.map(function (a) {
       var T = D.schiffe[a.typ];
       var dockFrei = L.kannAnnehmen(s, a.typ);
-      var laune = launeText(a.wankelmut);
+      var laune = launeText(a.wankelmut), v = L.mitExtras(a), gew = a.gewaehlt || [];
+      var wuensche = (a.extras || []).map(function (id) {
+        var X = D.extras.liste[id], an = gew.indexOf(id) >= 0;
+        return '<button class="extra' + (an ? ' aktiv' : '') + '" data-aktion="extra" data-id="' + a.id + '" data-extra="' + id + '" title="' +
+          esc(X.text + ' Frist +' + X.wochen + ' Wo., mehr Arbeit, erste Probefahrt schwerer.') + '">' + (an ? '✓ ' : '+ ') + esc(X.name) + ' +' + Math.round(X.preis * 100) + ' %</button>';
+      }).join('');
       return '<div class="angebot"><div><b>' + T.name + ' „' + esc(a.name) + '"</b> <span class="klein">· ' + esc(a.kunde) + kundeMarke(s, a.kunde) + '</span>' +
-        '<div class="daten">Preis <b>' + L.euro(a.preis) + '</b> · Frist <b>' + a.fristWochen + ' Wo.</b> · Strafe <b>' + L.euro(a.strafe) + '</b>/Wo · Qualität min. <b>' + a.minQualitaet + '</b></div>' +
+        '<div class="daten">Preis <b>' + L.euro(v.preis) + '</b> · Frist <b>' + v.fristWochen + ' Wo.</b> · Strafe <b>' + L.euro(v.strafe) + '</b>/Wo · Qualität min. <b>' + a.minQualitaet + '</b></div>' +
+        (wuensche ? '<div class="daten">Sonderwünsche: ' + wuensche + '</div>' : '') +
         '<div class="daten">Kunde ' + laune + ' · Angebot gilt bis ' + kw(a.gueltigBis) + '</div></div>' +
         '<button data-aktion="annehmen" data-id="' + a.id + '"' + (dockFrei ? '' : ' disabled title="Fertigungshalle und Docks sind voll verplant"') + '>Annehmen</button></div>';
     }).join('');
