@@ -263,22 +263,30 @@
   /* ---------- Schiffe ----------------------------------------------------- */
   /* Schiffsformen: Bruchteile von Länge (x) und Rumpfhöhe (y, nach oben). Heck links, Bug rechts.
      Aufbauten: fenster = Fensterreihe, bullaugen = runde Fenster, luken = Lüftungsöffnungen in Reihen.
-     breite = Breite im Verhältnis zur Länge (Standard 0,155). */
+     breite = Breite im Verhältnis zur Länge (Standard 0,155).
+     Eigene Entwürfe (keine echten Reedereien): rumpfArt = { profil (halbe Breite von oben), steven (Neigung des Vorstevens),
+     wulst (Größe des Bugwulsts, 0 = keiner), heck (Überhang des runden Hecks), sprung (Deck steigt zum Bug an) },
+     schornstein: einer oder eine Liste, je mit yc (Versatz quer, Anteil der Breite), b (halbe Breite), neig (nach hinten geneigt),
+     emblem (Zeichen auf dem Schornstein: stern, welle, moewe, sonne, raute), schwung = [Höhe am Heck, Höhe am Bug, Dicke]
+     für einen geschwungenen Farbstreifen, rund an Aufbauten: 'vorn' oder 'beide' = runde Stirnseite, farbe: 'rumpf' = in Rumpffarbe. */
   var FORMEN = {
     hafenschlepper: {
-      L: 95, H: 34, tiefgang: 0.5, oben: 3.0, breite: 0.3,
+      L: 95, H: 34, tiefgang: 0.5, oben: 3.0, breite: 0.34, fender: true,
+      rumpfArt: { profil: [[0, 0.5], [0.1, 0.92], [0.25, 1], [0.55, 1], [0.8, 0.78], [0.93, 0.42], [1, 0]], steven: 0.02, wulst: 0, heck: 0.03, sprung: 0.3 },
       rumpf: [[0, 0.95], [0.03, 0.5], [0.1, 0.12], [0.2, 0], [0.78, 0], [0.92, 0.35], [1.0, 1.25]],
       deck: [[0.97, 1.2], [0.7, 1.05], [0.03, 1.0]],
       aufbauten: [
         { x0: 0.46, x1: 0.78, y0: 1.0, y1: 1.55, ab: 0.1, bullaugen: 4 },
         { x0: 0.54, x1: 0.74, y0: 1.55, y1: 2.1, ab: 0.4, fenster: 4 }
       ],
-      schornstein: { x0: 0.36, x1: 0.44, y0: 1.0, y1: 2.0, ab: 0.3 },
+      schornstein: [{ x0: 0.34, x1: 0.43, y0: 1.0, y1: 2.05, yc: -0.22, b: 0.07, neig: 0.15 }, { x0: 0.34, x1: 0.43, y0: 1.0, y1: 2.05, yc: 0.22, b: 0.07, neig: 0.15 }],
+      emblem: 'stern',
       mast: { x: 0.64, y0: 2.1, y1: 2.7 },
-      farben: { rumpf: '#c8402e', boden: '#2b2b2b', aufbau: '#f4f4f0', schornstein: '#d9a42b', streifen: '#f4f4f0' }
+      farben: { rumpf: '#b8322a', boden: '#2b2b2b', aufbau: '#f4f1e8', schornstein: '#f0b429', streifen: '#f4f1e8', emblem: '#b8322a' }
     },
     tiertransporter: {
       L: 290, H: 56, tiefgang: 0.45, oben: 3.1,
+      rumpfArt: { steven: 0.03, wulst: 0.8, sprung: 0.14 },
       rumpf: [[0, 1.05], [0.02, 0.5], [0.06, 0.12], [0.12, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.12]],
       deck: [[0.97, 1.08], [0.9, 1.0], [0.03, 1.0]],
       aufbauten: [
@@ -286,25 +294,30 @@
         { x0: 0.04, x1: 0.2, y0: 1.0, y1: 2.0, ab: 0.3, bullaugen: 3 },
         { x0: 0.05, x1: 0.19, y0: 2.0, y1: 2.45, ab: 0.6, fenster: 3 }
       ],
-      schornstein: { x0: 0.08, x1: 0.13, y0: 2.45, y1: 2.85, ab: 0.6 },
+      schornstein: { x0: 0.075, x1: 0.135, y0: 2.45, y1: 2.95, ab: 0.6 },
+      emblem: 'sonne',
       mast: { x: 0.16, y0: 2.45, y1: 3.0 },
-      farben: { rumpf: '#2d5a3d', boden: '#8f2e22', aufbau: '#f0ede4', schornstein: '#d9a42b', streifen: '#f0ede4' }
+      farben: { rumpf: '#2f5d45', boden: '#8f2e22', aufbau: '#efece2', schornstein: '#efece2', streifen: '#d9a42b', emblem: '#2f5d45' }
     },
     faehre: {
       L: 360, H: 58, tiefgang: 0.4, oben: 3.3,
+      rumpfArt: { profil: [[0, 0.9], [0.04, 0.99], [0.1, 1], [0.72, 1], [0.86, 0.84], [0.95, 0.46], [1, 0]], steven: 0.025, wulst: 0.9, sprung: 0.06 },
+      schwung: [0.5, 0.78, 0.1],
       rumpf: [[0, 1.1], [0.01, 0.45], [0.05, 0.1], [0.1, 0], [0.84, 0], [0.94, 0.25], [1.0, 1.2]],
       deck: [[0.96, 1.12], [0.9, 1.05], [0.02, 1.05]],
       aufbauten: [
         { x0: 0.06, x1: 0.88, y0: 1.05, y1: 1.7, ab: 0.05, reihen: 1, luken: 22 },
         { x0: 0.12, x1: 0.86, y0: 1.7, y1: 2.35, ab: 0.3, fenster: 12 },
-        { x0: 0.5, x1: 0.82, y0: 2.35, y1: 2.8, ab: 0.6, fenster: 6 }
+        { x0: 0.5, x1: 0.82, y0: 2.35, y1: 2.8, ab: 0.6, fenster: 6, rund: 'vorn' }
       ],
-      schornstein: { x0: 0.2, x1: 0.3, y0: 2.35, y1: 3.05, ab: 0.3 },
+      schornstein: [{ x0: 0.16, x1: 0.25, y0: 2.35, y1: 3.1, yc: -0.2, b: 0.075 }, { x0: 0.16, x1: 0.25, y0: 2.35, y1: 3.1, yc: 0.2, b: 0.075 }],
+      emblem: 'welle',
       mast: { x: 0.7, y0: 2.8, y1: 3.25 },
-      farben: { rumpf: '#1f3f6b', boden: '#9e3121', aufbau: '#f6f4ee', schornstein: '#2f8fbf', streifen: '#2f8fbf' }
+      farben: { rumpf: '#f3f1ea', boden: '#1f3f6b', aufbau: '#f6f4ee', schornstein: '#1f5f9f', streifen: '#2f8fbf', emblem: '#f6f4ee' }
     },
     gastanker: {
       L: 400, H: 60, tiefgang: 0.5, oben: 3.1,
+      rumpfArt: { profil: [[0, 0.85], [0.05, 0.98], [0.12, 1], [0.78, 1], [0.9, 0.82], [0.97, 0.45], [1, 0]], steven: 0.03, wulst: 1.25, sprung: 0.1 },
       rumpf: [[0, 1.05], [0.01, 0.5], [0.05, 0.12], [0.1, 0], [0.88, 0], [0.96, 0.3], [1.0, 1.12]],
       deck: [[0.98, 1.08], [0.9, 1.0], [0.02, 1.0]],
       aufbauten: [
@@ -312,49 +325,57 @@
         { x0: 0.04, x1: 0.16, y0: 1.8, y1: 2.5, ab: 0.4, fenster: 3 }
       ],
       kuppeln: [0.3, 0.47, 0.64, 0.81],   // Ladetanks als Kuppeln an Deck
-      schornstein: { x0: 0.05, x1: 0.1, y0: 2.5, y1: 2.95, ab: 0.4 },
+      schornstein: { x0: 0.045, x1: 0.105, y0: 2.5, y1: 3.05, ab: 0.4 },
+      emblem: 'raute',
       mast: { x: 0.13, y0: 2.5, y1: 3.0 },
-      farben: { rumpf: '#3b4752', boden: '#9e3121', aufbau: '#f1ede2', schornstein: '#c8402e', streifen: '#f1ede2', kuppel: '#e9e6dd' }
+      farben: { rumpf: '#33404b', boden: '#9e3121', aufbau: '#f1ede2', schornstein: '#e9e6dd', streifen: '#d0562f', kuppel: '#e9e6dd', emblem: '#d0562f' }
     },
     kreuzfahrtschiff: {
       L: 420, H: 58, tiefgang: 0.45, oben: 4.7, breite: 0.17,
+      rumpfArt: { profil: [[0, 0.5], [0.07, 0.9], [0.17, 1], [0.62, 1], [0.8, 0.84], [0.93, 0.44], [1, 0]], steven: 0.075, wulst: 0.9, heck: 0.03, sprung: 0.05 },
+      schwung: [0.48, 0.8, 0.07],
       rumpf: [[0, 1.15], [0.01, 0.5], [0.05, 0.1], [0.1, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.25]],
       deck: [[0.97, 1.18], [0.9, 1.1], [0.02, 1.1]],
-      aufbauten: [
-        { x0: 0.03, x1: 0.93, y0: 1.1, y1: 1.75, ab: 0.05, reihen: 2, luken: 30 },
-        { x0: 0.05, x1: 0.9, y0: 1.75, y1: 2.45, ab: 0.2, fenster: 26 },
-        { x0: 0.07, x1: 0.88, y0: 2.45, y1: 3.15, ab: 0.35, fenster: 24 },
-        { x0: 0.1, x1: 0.86, y0: 3.15, y1: 3.75, ab: 0.5, fenster: 20 },
-        { x0: 0.62, x1: 0.84, y0: 3.75, y1: 4.15, ab: 0.7, fenster: 6 }
+      aufbauten: [   // achtern Terrassen, vorn runde Stirnseiten
+        { x0: 0.03, x1: 0.92, y0: 1.1, y1: 1.75, ab: 0.05, reihen: 2, luken: 30 },
+        { x0: 0.07, x1: 0.89, y0: 1.75, y1: 2.45, ab: 0.2, fenster: 26, rund: 'beide' },
+        { x0: 0.12, x1: 0.87, y0: 2.45, y1: 3.15, ab: 0.35, fenster: 24, rund: 'beide' },
+        { x0: 0.18, x1: 0.85, y0: 3.15, y1: 3.75, ab: 0.5, fenster: 20, rund: 'beide' },
+        { x0: 0.62, x1: 0.83, y0: 3.75, y1: 4.15, ab: 0.7, fenster: 6, rund: 'vorn' }
       ],
-      schornstein: { x0: 0.26, x1: 0.36, y0: 3.75, y1: 4.45, ab: 0.6 },
+      schornstein: { x0: 0.25, x1: 0.37, y0: 3.75, y1: 4.55, b: 0.13, neig: 0.3 },
+      emblem: 'moewe',
       mast: { x: 0.74, y0: 4.15, y1: 4.6 },
-      farben: { rumpf: '#f4f2ec', boden: '#9e3121', aufbau: '#f8f7f2', schornstein: '#1f6f9f', streifen: '#1f6f9f' }
+      farben: { rumpf: '#f4f2ec', boden: '#7a2a22', aufbau: '#f8f7f2', schornstein: '#178a8a', streifen: '#178a8a', emblem: '#f8f7f2' }
     },
     grosskreuzer: {   // nur im freien Spiel: länger, ein Deck mehr, dunkler Rumpf
       L: 450, H: 66, tiefgang: 0.42, oben: 5.2, breite: 0.17,
+      rumpfArt: { profil: [[0, 0.48], [0.08, 0.9], [0.18, 1], [0.6, 1], [0.79, 0.84], [0.93, 0.42], [1, 0]], steven: 0.085, wulst: 0.9, heck: 0.035, sprung: 0.06 },
       rumpf: [[0, 1.15], [0.01, 0.5], [0.05, 0.1], [0.1, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.25]],
       deck: [[0.97, 1.18], [0.9, 1.1], [0.02, 1.1]],
-      aufbauten: [
-        { x0: 0.03, x1: 0.93, y0: 1.1, y1: 1.7, ab: 0.05, reihen: 2, luken: 32 },
-        { x0: 0.05, x1: 0.91, y0: 1.7, y1: 2.3, ab: 0.2, fenster: 28 },
-        { x0: 0.06, x1: 0.89, y0: 2.3, y1: 2.9, ab: 0.3, fenster: 26 },
-        { x0: 0.08, x1: 0.87, y0: 2.9, y1: 3.5, ab: 0.4, fenster: 24 },
-        { x0: 0.11, x1: 0.85, y0: 3.5, y1: 4.05, ab: 0.5, fenster: 20 },
-        { x0: 0.62, x1: 0.83, y0: 4.05, y1: 4.45, ab: 0.7, fenster: 6 }
+      aufbauten: [   // wie ein klassischer Ozeandampfer: Terrassen achtern, zwei Schornsteine
+        { x0: 0.03, x1: 0.92, y0: 1.1, y1: 1.7, ab: 0.05, reihen: 2, luken: 32, farbe: 'rumpf' },   // hoher dunkler Rumpf
+        { x0: 0.06, x1: 0.9, y0: 1.7, y1: 2.3, ab: 0.2, fenster: 28, rund: 'beide' },
+        { x0: 0.1, x1: 0.88, y0: 2.3, y1: 2.9, ab: 0.3, fenster: 26, rund: 'beide' },
+        { x0: 0.14, x1: 0.86, y0: 2.9, y1: 3.5, ab: 0.4, fenster: 24, rund: 'beide' },
+        { x0: 0.19, x1: 0.84, y0: 3.5, y1: 4.05, ab: 0.5, fenster: 20, rund: 'beide' },
+        { x0: 0.62, x1: 0.82, y0: 4.05, y1: 4.45, ab: 0.7, fenster: 6, rund: 'vorn' }
       ],
-      schornstein: { x0: 0.24, x1: 0.34, y0: 4.05, y1: 4.8, ab: 0.6 },
+      schornstein: [{ x0: 0.24, x1: 0.32, y0: 4.05, y1: 4.95, b: 0.12, neig: 0.25 }, { x0: 0.35, x1: 0.43, y0: 4.05, y1: 4.95, b: 0.12, neig: 0.25 }],
+      emblem: 'stern',
       mast: { x: 0.73, y0: 4.45, y1: 4.95 },
-      farben: { rumpf: '#1f3550', boden: '#9e3121', aufbau: '#f8f7f2', schornstein: '#d9a42b', streifen: '#d9a42b' }
+      farben: { rumpf: '#173d33', boden: '#7a2a22', aufbau: '#f6f3ea', schornstein: '#efe6cf', streifen: '#c08a4a', emblem: '#173d33', kappe: '#173d33' }
     }
   };
   function form(typ) { return FORMEN[typ] || FORMEN.tiertransporter; }
   // Rumpf von oben gesehen: halbe Breite (0..1) entlang der Länge u (0 = Heck, 1 = Bug)
   var PROFIL = [[0, 0.8], [0.05, 0.97], [0.12, 1], [0.7, 1], [0.84, 0.86], [0.94, 0.48], [1, 0]];
-  function breiteOben(u) {
-    for (var i = 1; i < PROFIL.length; i++) {
-      if (u <= PROFIL[i][0]) {
-        var a = PROFIL[i - 1], b = PROFIL[i], q = (u - a[0]) / (b[0] - a[0]);
+  function art(f) { return (f && f.rumpfArt) || {}; }
+  function breiteOben(u, f) {
+    var pr = art(f).profil || PROFIL;
+    for (var i = 1; i < pr.length; i++) {
+      if (u <= pr[i][0]) {
+        var a = pr[i - 1], b = pr[i], q = (u - a[0]) / (b[0] - a[0]);
         q = q * q * (3 - 2 * q);   // weich ineinander übergehen: geschwungene Wasserlinie ohne Knicke
         return a[1] + (b[1] - a[1]) * q;
       }
@@ -363,21 +384,28 @@
   }
   // tau: 0 = Kiel, 1 = Deck. Unten ist der Rumpf schmaler, Heck und Bug laufen zu.
   // Runde Kimm: unten flach, zur Bordwand hin rund (Viertelkreis statt gerader Schräge)
-  function breite(u, tau) {
-    var oben = breiteOben(u);
+  function breite(u, tau, f) {
+    var oben = breiteOben(u, f);
     var unten = oben * 0.72 * I.klemm(u / 0.12, 0, 1) * I.klemm((0.97 - u) / 0.12, 0, 1);
     var b = unten + (oben - unten) * Math.sqrt(Math.sin(Math.min(1, tau * 1.6) * Math.PI / 2));
-    return Math.max(b, wulst(u, tau) * 0.11);
+    return Math.max(b, wulst(u, tau) * 0.11 * (art(f).wulst == null ? 1 : art(f).wulst));
   }
   // Bugwulst: runde Nase unter Wasser, vorn über den Steven hinaus (Anteil an der Höhe tau)
   function wulst(u, tau) {
     var hoehe = Math.exp(-Math.pow((tau - 0.2) / 0.13, 2)), q = (u - 0.9) / 0.1;
     return u < 0.9 ? 0 : hoehe * Math.sqrt(Math.max(0, 1 - q * q * q * q));
   }
-  // Verschiebung nach vorn (Anteil der Länge): geneigter Vorsteven oben, Bugwulst unten
-  function vorbau(u, tau) {
-    var bug = I.klemm((u - 0.84) / 0.16, 0, 1);
-    return bug * bug * (tau * 0.04 + Math.exp(-Math.pow((tau - 0.2) / 0.13, 2)) * 0.035);
+  // Verschiebung nach vorn (Anteil der Länge): geneigter Vorsteven oben, Bugwulst unten, rundes Heck ragt oben nach hinten über
+  function vorbau(u, tau, f) {
+    var a = art(f), bug = I.klemm((u - 0.84) / 0.16, 0, 1), hinten = I.klemm((0.1 - u) / 0.1, 0, 1);
+    var w = a.wulst == null ? 1 : a.wulst, st = a.steven == null ? 0.04 : a.steven;
+    return bug * bug * (tau * st + Math.exp(-Math.pow((tau - 0.2) / 0.13, 2)) * 0.035 * Math.min(1, w)) -
+      hinten * hinten * Math.pow(tau, 1.5) * (a.heck || 0);
+  }
+  // Sprung: das Deck steigt zum Bug hin an (Anteil der Seitenhöhe)
+  function sprung(u, f) {
+    var q = I.klemm((u - 0.55) / 0.45, 0, 1);
+    return (art(f).sprung || 0) * q * q * (3 - 2 * q);
   }
 
   function masse(typ, x, y, zk) {
@@ -446,7 +474,7 @@
       // für Fahrzeuge, Leute und Verkehr (render-3d-leben.js)
       HORIZONT: HORIZONT, STADT: STADT, TOR_BREITE: TOR_BREITE, STAPEL_X: STAPEL_X, PIERWEG: PIERWEG, WEGE: WEGE, GAENGE: GAENGE, GANG_HELM: GANG_HELM, LATERNEN: LATERNEN,
       STADT_WEGE: STADT_WEGE, VORSTADT_WEGE: VORSTADT_WEGE, SCHAFE: SCHAFE, MOEWEN: MOEWEN, BOJEN: BOJEN, VERKEHR: VERKEHR,
-      vorbau: vorbau, BOOTE: BOOTE, AUTO: AUTO, schafHoehe: schafHoehe, wegLaenge: wegLaenge, wegPunkt: wegPunkt, pendel: pendel,
+      vorbau: vorbau, sprung: sprung, BOOTE: BOOTE, AUTO: AUTO, schafHoehe: schafHoehe, wegLaenge: wegLaenge, wegPunkt: wegPunkt, pendel: pendel,
       staplerTeile: staplerTeile, blockwagenTeile: blockwagenTeile, lkwTeile: lkwTeile, pkwTeile: pkwTeile };
   }
 

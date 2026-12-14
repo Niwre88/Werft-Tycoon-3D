@@ -1400,23 +1400,25 @@
 
   /* ---------- Schiffe ------------------------------------------------------ */
   // Rumpf von tau0 bis tau1 (0 = Kiel, 1 = Deck), vom Heck bis zum Anteil sicht
+  // t0 und t1 dürfen Funktionen von u sein (geschwungener Streifen)
   function rumpfBand(m, sicht, t0, t1, weit) {
-    var us = [], ts = [], pos = [];
+    var us = [], pos = [];
     for (var u = 0; u < sicht - 1e-4; u += 0.02) us.push(u);
     us.push(sicht);
-    for (var k = 0; k <= 8; k++) ts.push(t0 + (t1 - t0) * k / 8);
+    function tau(u, k) { var a = typeof t0 === 'function' ? t0(u) : t0, b = typeof t1 === 'function' ? t1(u) : t1; return a + (b - a) * k / 8; }
     for (u = 0.9; u < sicht - 1e-4; u += 0.005) us.push(u);   // Bug feiner: Wulst und Steven
     us.sort(function (a, b) { return a - b; });
     us = us.filter(function (u, i) { return i === 0 || u - us[i - 1] > 1e-3; });
-    function p(u, t, s) { return [(u + M.vorbau(u, t)) * m.L, -s * M.breite(u, t) * m.B / 2 * weit, t * m.top]; }
+    function p(u, t, s) { return [(u + M.vorbau(u, t, m.f)) * m.L, -s * M.breite(u, t, m.f) * m.B / 2 * weit, rumpfZ(m, u, t)]; }
     function w(u, t) { return [u * m.L / 24, t * m.top / 6]; }   // Bildkoordinaten: eine Platte 12 × 3
     var uv = [];
     [1, -1].forEach(function (s) {
       for (var j = 0; j < us.length - 1; j++) {
-        for (var k = 0; k < ts.length - 1; k++) {
-          var a = p(us[j], ts[k], s), b = p(us[j + 1], ts[k], s), c = p(us[j + 1], ts[k + 1], s), d = p(us[j], ts[k + 1], s);
+        for (var k = 0; k < 8; k++) {
+          var ta = tau(us[j], k), tb = tau(us[j + 1], k), tc = tau(us[j + 1], k + 1), td = tau(us[j], k + 1);
+          var a = p(us[j], ta, s), b = p(us[j + 1], tb, s), c = p(us[j + 1], tc, s), d = p(us[j], td, s);
           pos.push.apply(pos, a.concat(b, c, a, c, d));
-          var wa = w(us[j], ts[k]), wb = w(us[j + 1], ts[k]), wc = w(us[j + 1], ts[k + 1]), wd = w(us[j], ts[k + 1]);
+          var wa = w(us[j], ta), wb = w(us[j + 1], tb), wc = w(us[j + 1], tc), wd = w(us[j], td);
           uv.push.apply(uv, wa.concat(wb, wc, wa, wc, wd));
         }
       }
@@ -1427,15 +1429,33 @@
     g.computeVertexNormals();
     return g;
   }
-  // Querschnitt des Rumpfs an der Stelle u (für Heck, Schnittfläche und Blocknähte)
+  // Höhe eines Rumpfpunkts: tau 0 = Kiel, 1 = Deck; zum Bug hin hebt der Sprung das Deck an
+  function rumpfZ(m, u, t) { return (t + t * t * M.sprung(u, m.f)) * m.top; }
+  function deckZ(m, u) { return rumpfZ(m, u, 1); }
+  // Querschnitt des Rumpfs an der Stelle u (für Schnittfläche und Blocknähte)
   function querschnitt(m, u, weit) {
     var oben = [], unten = [];
     for (var k = 0; k <= 6; k++) {
-      var t = k / 6, b = M.breite(u, t) * m.B / 2 * weit;
-      oben.push([b, t * m.top]);
-      unten.unshift([-b, t * m.top]);
+      var t = k / 6, b = M.breite(u, t, m.f) * m.B / 2 * weit;
+      oben.push([b, rumpfZ(m, u, t)]);
+      unten.unshift([-b, rumpfZ(m, u, t)]);
     }
     return oben.concat(unten);
+  }
+  // Heck: Fläche zwischen linker und rechter Hinterkante (folgt auch dem überhängenden runden Heck)
+  function heckFlaeche(m, t0, t1) {
+    var pos = [];
+    for (var k = 0; k < 8; k++) {
+      var ta = t0 + (t1 - t0) * k / 8, tb = t0 + (t1 - t0) * (k + 1) / 8;
+      function pk(t, s) { return [M.vorbau(0, t, m.f) * m.L, -s * M.breite(0, t, m.f) * m.B / 2, rumpfZ(m, 0, t)]; }
+      var a = pk(ta, 1), b = pk(ta, -1), c = pk(tb, -1), d = pk(tb, 1);
+      pos.push.apply(pos, a.concat(b, c, a, c, d));
+    }
+    var g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(pos.map(function () { return 0; }).slice(0, pos.length / 3 * 2), 2));
+    g.computeVertexNormals();
+    return g;
   }
 
   // Stahlplatten: helles Bild mit versetzten Nähten und leichten Laufspuren, eingefärbt mit der Rumpffarbe
@@ -1489,15 +1509,16 @@
     return setzen(k, ziel, false);
   }
   // Reling entlang eines Linienzugs [[x, y], ...] in Höhe z: Handlauf, Mitteldraht, Stützen
+  // Ein dritter Wert je Punkt hebt die Reling dort an (Sprung zum Bug)
   function reling(punkte, z, m, ziel) {
     var rest = 0;
     for (var i = 0; i < punkte.length - 1; i++) {
-      var a = punkte[i], b = punkte[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      stange(a[0], a[1], z + 1.8, b[0], b[1], z + 1.8, 0.35, m, ziel);
-      stange(a[0], a[1], z + 0.9, b[0], b[1], z + 0.9, 0.18, m, ziel);
+      var a = punkte[i], b = punkte[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), za = z + (a[2] || 0), zb = z + (b[2] || 0);
+      stange(a[0], a[1], za + 1.8, b[0], b[1], zb + 1.8, 0.35, m, ziel);
+      stange(a[0], a[1], za + 0.9, b[0], b[1], zb + 0.9, 0.18, m, ziel);
       for (var d = rest; d < l; d += 4) {
-        var q = d / l, x = a[0] + (b[0] - a[0]) * q, y = a[1] + (b[1] - a[1]) * q;
-        kasten(x - 0.15, y - 0.15, z, x + 0.15, y + 0.15, z + 1.8, m, ziel).castShadow = false;
+        var q = d / l, x = a[0] + (b[0] - a[0]) * q, y = a[1] + (b[1] - a[1]) * q, zz = za + (zb - za) * q;
+        kasten(x - 0.15, y - 0.15, zz, x + 0.15, y + 0.15, zz + 1.8, m, ziel).castShadow = false;
       }
       rest = d - l;
     }
@@ -1508,15 +1529,15 @@
   function rumpfDetails(m, us, fein) {
     var weiss = mat('#eeeeea'), glas = mat('#1c2630', { roughness: 0.15, metalness: 0.4 }), rand = mat('#c9ced3', { metalness: 0.5, roughness: 0.4 });
     [1, -1].forEach(function (s) {
-      reling(us.map(function (u) { return [(u + M.vorbau(u, 1)) * m.L, s * (M.breite(u, 1) * m.B / 2 - 0.4)]; }), m.top, weiss, fein);
+      reling(us.map(function (u) { return [(u + M.vorbau(u, 1, m.f)) * m.L, s * (M.breite(u, 1, m.f) * m.B / 2 - 0.4), deckZ(m, u) - m.top]; }), m.top, weiss, fein);
       // Poller paarweise an Bug und Heck, dicht an der Bordwand
       [0.05, 0.11, 0.86, 0.9].forEach(function (u) {
-        var yp = s * (M.breite(u, 1) * m.B / 2 - 2.2);
-        [-1.1, 1.1].forEach(function (d) { walze(u * m.L + d, -yp, m.top, m.top + 1.4, 0.55, mat('#2b2e33', { metalness: 0.5 }), fein); });
+        var yp = s * (M.breite(u, 1, m.f) * m.B / 2 - 2.2);
+        [-1.1, 1.1].forEach(function (d) { walze(u * m.L + d, -yp, deckZ(m, u), deckZ(m, u) + 1.4, 0.55, mat('#2b2e33', { metalness: 0.5 }), fein); });
       });
       var tb = m.tw + (0.84 - m.tw) * 0.55;
       for (var x = m.L * 0.1; x < m.L * 0.86; x += 7) {
-        var u = x / m.L, y = s * (M.breite(u, tb) * m.B / 2 + 0.05), z = tb * m.top;
+        var u = x / m.L, y = s * (M.breite(u, tb, m.f) * m.B / 2 + 0.05), z = tb * m.top;
         if (u > 0.62 && u < 0.86) continue;   // dort steht der Name
         [[1.5, 0.2, rand], [1, 0.35, glas]].forEach(function (b) {
           var bu = new T.Mesh(BULLAUGE, b[2]);
@@ -1525,15 +1546,16 @@
           fein.add(bu);
         });
       }
-      var ya = s * M.breite(0.92, 0.82) * m.B / 2, xa = M.vorbau(0.92, 0.82) * m.L;
+      var ya = s * M.breite(0.92, 0.82, m.f) * m.B / 2, xa = M.vorbau(0.92, 0.82, m.f) * m.L;
       kasten(m.L * 0.92 + xa - 1.8, ya - 0.5, 0.78 * m.top, m.L * 0.92 + xa + 1.8, ya + 0.5, 0.86 * m.top, mat('#1b1d20'), fein);   // Ankertasche
     });
-    reling([[0, -M.breite(0, 1) * m.B / 2 + 0.4], [0, M.breite(0, 1) * m.B / 2 - 0.4]], m.top, weiss, fein);   // am Heck
+    var xh = M.vorbau(0, 1, m.f) * m.L + 0.4;
+    reling([[xh, -M.breite(0, 1, m.f) * m.B / 2 + 0.4], [xh, M.breite(0, 1, m.f) * m.B / 2 - 0.4]], m.top, weiss, fein);   // am Heck
     // Ankerwinden auf dem Vorschiff: Sockel und liegende Kettentrommel
     [-1, 1].forEach(function (s) {
-      var yw = s * m.B * 0.17, xw = m.L * 0.885;
-      kasten(xw - 2.2, yw - 1.6, m.top, xw + 2.2, yw + 1.6, m.top + 1.2, mat('#3d6b4a'), fein);
-      walze(xw, yw, m.top + 0.6, m.top + 3.8, 1.3, mat('#2b2e33', { metalness: 0.5 }), fein).rotation.x = Math.PI / 2;   // liegende Trommel
+      var yw = s * m.B * 0.17, xw = m.L * 0.885, zw = deckZ(m, 0.885);
+      kasten(xw - 2.2, yw - 1.6, zw, xw + 2.2, yw + 1.6, zw + 1.2, mat('#3d6b4a'), fein);
+      walze(xw, yw, zw + 0.6, zw + 3.8, 1.3, mat('#2b2e33', { metalness: 0.5 }), fein).rotation.x = Math.PI / 2;   // liegende Trommel
     });
   }
 
@@ -1568,7 +1590,7 @@
     var s = 0, alt = null;
     rand.forEach(function (r, i) {
       var vor = rand[Math.max(0, i - 1)], nach = rand[Math.min(rand.length - 1, i + 1)];
-      function pt(q) { return [q[0] * m.L, q[1] * M.breite(q[0], tw) * m.B / 2]; }
+      function pt(q) { return [q[0] * m.L, q[1] * M.breite(q[0], tw, m.f) * m.B / 2]; }
       var p = pt(r), a = pt(vor), c = pt(nach), tx = c[0] - a[0], ty = c[1] - a[1], tl = Math.hypot(tx, ty) || 1;
       var nx = ty / tl, ny = -tx / tl;
       if (nx * (p[0] - m.L / 2) + ny * p[1] < 0) { nx = -nx; ny = -ny; }   // nach außen (weg von der Schiffsmitte)
@@ -1633,19 +1655,31 @@
     function huelle(geo, farbe) { setzen(new T.Mesh(geo, rumpfMat(farbe)), g); }
     huelle(rumpfBand(m, sicht, 0, m.tw, 1), far.boden);
     huelle(rumpfBand(m, sicht, m.tw, 1, 1), far.rumpf);
+    huelle(heckFlaeche(m, 0, m.tw), far.boden);
+    huelle(heckFlaeche(m, m.tw, 1), far.rumpf);
     if (st.lackiert) {
-      huelle(rumpfBand(m, sicht, 0.84, 0.88, 1.01), far.streifen);
+      var sw = f.schwung;
+      if (sw) {   // geschwungener Streifen: steigt vom Heck zum Bug an
+        var t0 = function (u) { return sw[0] + (sw[1] - sw[0]) * Math.pow(u, 1.6); };
+        huelle(rumpfBand(m, sicht, t0, function (u) { return Math.min(0.97, t0(u) + sw[2]); }, 1.006), far.streifen);
+        huelle(rumpfBand(m, sicht, 0.9, 0.92, 1.006), far.streifen);   // dünne Linie unter dem Deck
+      } else huelle(rumpfBand(m, sicht, 0.84, 0.88, 1.01), far.streifen);
       huelle(rumpfBand(m, sicht, m.tw, m.tw + 0.03, 1.004), '#2a2d31');   // Wasserpass
+    }
+    if (f.fender) {   // Schlepper: dicker Gummifender rundherum
+      setzen(new T.Mesh(rumpfBand(m, sicht, 0.8, 0.95, 1.08), mat('#1d1f22', { roughness: 0.9 })), g);
     }
     // Deck, Heckspiegel, Schnittfläche des unfertigen Rumpfs, Blocknähte
     var us = [];
     for (var u = 0; u < sicht - 1e-4; u += 0.02) us.push(u);
     us.push(sicht);
-    var rand = us.map(function (u) { return new T.Vector2((u + M.vorbau(u, 1)) * m.L, -M.breite(u, 1) * m.B / 2); })
-      .concat(us.slice().reverse().map(function (u) { return new T.Vector2((u + M.vorbau(u, 1)) * m.L, M.breite(u, 1) * m.B / 2); }));
-    var deck = setzen(new T.Mesh(new T.ShapeGeometry(new T.Shape(rand)), jahresDach(st.lackiert ? '#5b6168' : '#7d6a5e')), g);   // Schnee und Nässe wie Dächer
+    var rand = us.map(function (u) { return new T.Vector2((u + M.vorbau(u, 1, m.f)) * m.L, -M.breite(u, 1, m.f) * m.B / 2); })
+      .concat(us.slice().reverse().map(function (u) { return new T.Vector2((u + M.vorbau(u, 1, m.f)) * m.L, M.breite(u, 1, m.f) * m.B / 2); }));
+    var deckGeo = new T.ShapeGeometry(new T.Shape(rand)), dp = deckGeo.attributes.position;
+    for (var i = 0; i < dp.count; i++) dp.setZ(i, deckZ(m, I.klemm(dp.getX(i) / m.L, 0, 1)) - m.top);   // Sprung zum Bug
+    deckGeo.computeVertexNormals();
+    var deck = setzen(new T.Mesh(deckGeo, jahresDach(st.lackiert ? '#5b6168' : '#7d6a5e')), g);   // Schnee und Nässe wie Dächer
     deck.position.z = m.top;
-    prisma(querschnitt(m, 0.001, 1), 'x', -0.4, 0.3, mat(far.rumpf), g);
     if (sicht < 0.999) prisma(querschnitt(m, sicht, 1), 'x', sicht * m.L - 0.3, sicht * m.L + 0.3, mat('#3b3f44'), g);
     if (!st.lackiert || st.naehte) {
       var N = st.sektionen || 8;
@@ -1661,8 +1695,8 @@
     g.add(zusammenfassen(fein));
     if (st.lackiert && sicht >= 1) schaumBauen(m, g);
     if (st.lackiert && sicht >= 1 && m.name) {
-      var hellerRumpf = far.rumpf === '#f4f2ec', w = m.L * 0.2, yb = M.breite(0.64, 0.6) * m.B / 2 + 0.4;
-      var schild = namensSchild(m.name, hellerRumpf ? '#1f3f6b' : '#f2f2f2');
+      var hell = new T.Color(far.rumpf), w = m.L * 0.2, yb = M.breite(0.64, 0.6, m.f) * m.B / 2 + 0.4;
+      var schild = namensSchild(m.name, hell.r + hell.g + hell.b > 2 ? '#1f3f6b' : '#f2f2f2');
       [1, -1].forEach(function (seite) {
         var n = new T.Mesh(EBENE, schild);
         n.scale.set(w, w / 8, 1);
@@ -1694,6 +1728,19 @@
     });
   }
 
+  // Runde Stirnseite eines Aufbaus: flache Halbellipse mit umlaufendem Glasband (Aussichtssalon)
+  function stirnRund(art, x0, x1, r, z0, z1, farbe, g) {
+    var glas = mat('#3d5868', { roughness: 0.1, metalness: 0.5 }), tief = Math.min(r * 0.5, (x1 - x0) * 0.2), h = z1 - z0;
+    (art === 'beide' ? [x0, x1] : [x1]).forEach(function (x) {
+      var vorn = x === x1, t = vorn ? tief : tief * 0.55;   // achtern flacher und ohne Glasband
+      var k = walze(x, 0, z0, z1, r, mat(farbe), g);
+      k.scale.x = t / r;
+      if (!vorn) return;
+      var b = walze(x, 0, z0 + h * 0.35, z0 + h * 0.7, r + 0.3, glas, g);
+      b.scale.x = (t + 0.3) / (r + 0.3);
+    });
+  }
+
   function aufbautenBauen(m, st, far, g, fein) {
     var f = m.f, n = f.aufbauten.length;
     var zeigen = st.fertig ? n : Math.min(n, Math.ceil(st.stufe * (n + 0.6)));
@@ -1702,14 +1749,15 @@
       var roh = !st.fertig && i === zeigen - 1 && st.stufe < 0.9;   // oberster Teil noch im Rohbau
       var wf = Math.max(0.55, 0.9 - i * 0.07);
       var x0 = a.x0 * m.L, x1 = a.x1 * m.L, y0 = -m.B / 2 * wf, y1 = m.B / 2 * wf, z0 = a.y0 * m.hd, z1 = a.y1 * m.hd;
-      var anzahl = a.fenster || a.luken || a.bullaugen;
+      var anzahl = a.fenster || a.luken || a.bullaugen, wand = a.farbe === 'rumpf' && st.lackiert ? far.rumpf : far.aufbau;
       if (roh) {   // Deck im Bau: Grundierung, Fensteröffnungen ohne Glas, Gerüst außen herum
         if (anzahl) gebaeude([x0, y0, x1, y1], z0, z1 - z0, M.ROH.aufbau, M.ROH.rumpf, anzahl, 0, a.reihen || 1, g, !!a.bullaugen, true);
         else kasten(x0, y0, z0, x1, y1, z1, mat(M.ROH.aufbau), g);
         geruest(x0, y0, x1, y1, z0, z1, fein);
-      } else if (!anzahl) kasten(x0, y0, z0, x1, y1, z1, mat(far.aufbau), g);
-      else gebaeude([x0, y0, x1, y1], z0, z1 - z0, far.aufbau, I.mischenHex(far.aufbau, '#9aa3aa', 0.25), anzahl, 0,
+      } else if (!anzahl) kasten(x0, y0, z0, x1, y1, z1, mat(wand), g);
+      else gebaeude([x0, y0, x1, y1], z0, z1 - z0, wand, I.mischenHex(far.aufbau, '#9aa3aa', 0.25), anzahl, 0,
         a.reihen || 1, g, !!a.bullaugen, !leuchten || !!a.luken);
+      if (!roh && a.rund) stirnRund(a.rund, x0, x1, y1, z0, z1, far.aufbau, g);
       if (!roh && a.fenster && i === n - 1) kasten(x1 - 7, y0 - 3, z1 - 1.6, x1, y1 + 3, z1 - 0.6, mat(far.aufbau), g);   // Brückennock
       if (!roh && i === n - 1 && st.lackiert) schiffsLichter(x1, y0 - (a.fenster ? 3 : 0), y1 + (a.fenster ? 3 : 0), z1, fein);
       if (!roh && st.lackiert) {   // Deckskante mit Reling oben herum
@@ -1731,9 +1779,73 @@
       }
     }
     if (st.fertig && (m.typ === 'kreuzfahrtschiff' || m.typ === 'grosskreuzer')) {
-      var oben = f.aufbauten[3].y1 * m.hd;
+      var oben = obenAuf(m, 0.46).z;
       kasten(m.L * 0.4, -8, oben, m.L * 0.52, 8, oben + 0.4, mat('#47c1e8', { roughness: 0.1 }), g);
     }
+  }
+
+  // Schornstein im Seitenriss: nach hinten geneigt, oben schmaler, mit Kappe, Band und Zeichen der (erfundenen) Reederei
+  function schornsteinBauen(m, sch, far, lackiert, g) {
+    var bw = m.B * (sch.b || 0.16), yc = (sch.yc || 0) * m.B, xa = sch.x0 * m.L, xb = sch.x1 * m.L, za = sch.y0 * m.hd, zb = sch.y1 * m.hd;
+    var h = zb - za, neig = h * (sch.neig == null ? 0.2 : sch.neig), schmal = (xb - xa) * 0.15;
+    function kante(z) { var q = (z - za) / h; return [xa - neig * q, xb - (neig + schmal) * q]; }   // [hinten, vorn] in Höhe z
+    function stueck(z0, z1, rand, farbe) {
+      var u = kante(z0), o = kante(z1);
+      prisma([[u[0], z0], [u[1], z0], [o[1], z1], [o[0], z1]], 'y', yc - bw - rand, yc + bw + rand, mat(farbe), g);
+    }
+    stueck(za, zb - 2.6, 0, far.schornstein);
+    stueck(zb - 2.6, zb, 0.15, lackiert ? far.kappe || '#1b1d20' : '#1b1d20');
+    if (lackiert) {
+      var band = far.streifen === far.schornstein ? '#f4f4f0' : far.streifen, zBand = zb - h * 0.3;
+      stueck(zBand - 1.4, zBand + 1.4, 0.12, band);
+      if (m.f.emblem) {   // Zeichen auf beiden Seiten, mittig zwischen Fuß und Band
+        var zm = za + (zBand - 1.4 - za) * 0.55, km = kante(zm), gr = Math.min((zBand - 1.4 - za) * 0.8, (km[1] - km[0]) * 0.75);
+        [1, -1].forEach(function (seite) {
+          var e = new T.Mesh(EBENE, emblemMat(m.f.emblem, far.emblem || '#f4f4f0'));
+          e.scale.set(gr, gr, 1);
+          e.position.set((km[0] + km[1]) / 2, -(yc + seite * (bw + 0.08)), zm);
+          if (seite > 0) e.rotation.x = Math.PI / 2; else e.rotation.set(Math.PI / 2, 0, Math.PI, 'ZYX');
+          g.add(e);
+        });
+      }
+    }
+    if (!g.userData.rauch) g.userData.rauch = [(kante(zb)[0] + kante(zb)[1]) / 2, zb + 2];
+  }
+  // Zeichen der erfundenen Reedereien als einfache Formen (keine echten Logos)
+  var emblemCache = {};
+  function emblemMat(art, farbe) {
+    var key = art + farbe;
+    if (emblemCache[key]) return emblemCache[key];
+    var c = document.createElement('canvas'), k = c.getContext('2d'), i;
+    c.width = c.height = 128;
+    k.fillStyle = k.strokeStyle = farbe; k.lineCap = k.lineJoin = 'round';
+    k.beginPath();
+    if (art === 'stern') {
+      for (i = 0; i < 10; i++) { var r = i % 2 ? 22 : 56, w = -Math.PI / 2 + i * Math.PI / 5; k.lineTo(64 + Math.cos(w) * r, 66 + Math.sin(w) * r); }
+      k.fill();
+    } else if (art === 'welle') {
+      k.lineWidth = 11;
+      for (i = 0; i < 3; i++) { k.moveTo(12, 36 + i * 28); k.bezierCurveTo(40, 16 + i * 28, 60, 56 + i * 28, 88, 36 + i * 28); k.quadraticCurveTo(104, 26 + i * 28, 116, 36 + i * 28); }
+      k.stroke();
+    } else if (art === 'moewe') {
+      k.lineWidth = 12;
+      k.moveTo(10, 58); k.quadraticCurveTo(36, 26, 64, 70); k.quadraticCurveTo(92, 26, 118, 58);
+      k.stroke();
+      k.beginPath(); k.arc(64, 64, 58, 0.15 * Math.PI, 0.85 * Math.PI); k.lineWidth = 7; k.stroke();
+    } else if (art === 'sonne') {
+      k.arc(64, 84, 30, Math.PI, 0); k.fill();
+      k.lineWidth = 8;
+      for (i = 0; i < 7; i++) { var a = Math.PI + (i + 0.5) * Math.PI / 7; k.moveTo(64 + Math.cos(a) * 40, 84 + Math.sin(a) * 40); k.lineTo(64 + Math.cos(a) * 58, 84 + Math.sin(a) * 58); }
+      k.moveTo(8, 96); k.lineTo(120, 96); k.stroke();
+    } else {   // raute
+      k.moveTo(64, 6); k.lineTo(122, 64); k.lineTo(64, 122); k.lineTo(6, 64); k.closePath(); k.fill();
+      k.globalCompositeOperation = 'destination-out';
+      k.beginPath(); k.moveTo(64, 34); k.lineTo(94, 64); k.lineTo(64, 94); k.lineTo(34, 64); k.closePath(); k.fill();
+    }
+    var t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    t.anisotropy = 4;
+    return (emblemCache[key] = new T.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.4, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }));
   }
 
   function ausstattungBauen(m, st, far, g) {
@@ -1749,16 +1861,8 @@
       });
     }
     if ((st.extras || []).length && (st.fertig || st.stufe > 0.7)) extrasBauen(m, st.extras, g);
-    var sch = f.schornstein;
-    if (sch && (st.maschine > 0.4 || st.fertig)) {
-      var bw = m.B * 0.16, z1 = sch.y1 * m.hd;
-      kasten(sch.x0 * m.L, -bw, sch.y0 * m.hd, sch.x1 * m.L, bw, z1, mat(far.schornstein), g);
-      kasten(sch.x0 * m.L - 0.2, -bw - 0.2, z1 - 2.5, sch.x1 * m.L + 0.2, bw + 0.2, z1, mat('#1b1d20'), g);
-      if (st.lackiert) {   // Reedereiband
-        var band = far.streifen === far.schornstein ? '#f4f4f0' : far.streifen, zb = z1 - (z1 - sch.y0 * m.hd) * 0.32;
-        kasten(sch.x0 * m.L - 0.15, -bw - 0.15, zb - 1.6, sch.x1 * m.L + 0.15, bw + 0.15, zb + 1.6, mat(band), g);
-      }
-      g.userData.rauch = [(sch.x0 + sch.x1) / 2 * m.L, z1 + 2];
+    if (f.schornstein && (st.maschine > 0.4 || st.fertig)) {
+      [].concat(f.schornstein).forEach(function (sch) { schornsteinBauen(m, sch, far, st.lackiert, g); });
     }
     var ma = f.mast;
     if (ma && (st.technik > 0.5 || st.fertig)) {
@@ -1774,7 +1878,7 @@
       dom.scale.set(1.4, 1.4, 1.4); dom.position.set(mx + 2.5, 0, mz1 + 0.4);
       kasten(mx - 0.2, -3.5, mz1 - 6, mx + 0.2, 3.5, mz1 - 5.6, mat('#d8d8d8'), g);
       if (st.flagge || st.fertig) {   // über die Toppen geflaggt
-        var farben = ['#ff4d4d', '#ffd23f', '#3ec1ff', '#ffffff'], top = [mx, mz1], enden = [[0, m.top + 4], [m.L, m.top + 4]];
+        var farben = ['#ff4d4d', '#ffd23f', '#3ec1ff', '#ffffff'], top = [mx, mz1], enden = [[0, m.top + 4], [m.L, deckZ(m, 1) + 4]];
         enden.forEach(function (e) {
           for (var k = 1; k < 9; k++) {
             var q = k / 9, x = e[0] + (top[0] - e[0]) * q, z = e[1] + (top[1] - e[1]) * q - Math.sin(q * Math.PI) * 6;
@@ -1787,12 +1891,13 @@
 
   // Sonderwünsche an Deck, oben auf dem höchsten Aufbau an der Stelle u (0 = Heck, 1 = Bug)
   function oben(m, u) {
-    var z = m.top, b = M.breite(u, 1) * m.B / 2;
+    var z = deckZ(m, u), b = M.breite(u, 1, m.f) * m.B / 2;
     m.f.aufbauten.forEach(function (a, i) {
       if (u >= a.x0 && u <= a.x1 && a.y1 * m.hd > z) { z = a.y1 * m.hd; b = m.B / 2 * Math.max(0.55, 0.9 - i * 0.07); }
     });
     return { z: z, b: b };
   }
+  var obenAuf = function (m, u) { return oben(m, u); };
   function extrasBauen(m, ex, g) {
     var L = m.L, weiss = mat('#f2f2f2'), grau = mat('#4a5058');
     if (ex.indexOf('pool') >= 0) {
@@ -1882,7 +1987,7 @@
       if (e) { welt3.remove(e.g); e.g.traverse(function (o) { if (o.geometry) o.geometry.dispose(); }); }
       var g = new T.Group();
       [[0.04, -28], [0.2, 22], [0.8, -22], [0.95, 30]].forEach(function (l) {   // [Stelle am Schiff, Versatz am Pier]
-        var yb = m.y - M.breite(l[0], 1) * m.B / 2 + 1, xb = m.x + l[0] * m.L;
+        var yb = m.y - M.breite(l[0], 1, m.f) * m.B / 2 + 1, xb = m.x + l[0] * m.L;
         var a3 = new T.Vector3(xb, -yb, m.zk + m.top + 1), b3 = new T.Vector3(xb + l[1], -(P.y1 - 2), 3.2);
         var mitte = a3.clone().lerp(b3, 0.5);
         mitte.z -= a3.distanceTo(b3) * 0.12;   // durchhängen
@@ -2112,7 +2217,7 @@
   function taufeSchritt(gs, m) {
     var tk = gs.taufe, e = modelle['geist' + gs.nr];
     if (!e) return;
-    var u = 0.93, bug = { x: m.x + m.L * u, y: m.y - M.breite(u, 0.8) * m.B / 2, z: m.zk + 0.75 * m.top };
+    var u = 0.93, bug = { x: m.x + m.L * u, y: m.y - M.breite(u, 0.8, m.f) * m.B / 2, z: m.zk + 0.75 * m.top };
     var dreh = { x: bug.x, y: bug.y - 14, z: bug.z + 22 }, laenge = Math.hypot(14, 22), treffWinkel = Math.atan2(14, 22);
     if (!tk.gruppe) {
       tk.t = 0; tk.letzt = zt.animT;
