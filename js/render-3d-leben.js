@@ -9,6 +9,7 @@
   if (!T) return;
 
   var R, I, M;                         // render-3d intern, render.js intern, Maße und Wege
+  var E = WT.Effekte3D, fertigungStufe = 0;   // Rauch und Dampf (render-3d-effekte.js)
   var gruppe = null, zt = null, hell = 1, dA = 0, letzteAnimT = null, leute = 0;
 
   function mat(f) { return R.mat(f); }
@@ -409,13 +410,7 @@
   var boote = [], bojen = [], kielGeo = null, kielMat = null;
   // Kielwasser: Keil mit der Spitze am Heck, nach hinten durchsichtig auslaufend
   function kielBauen() {
-    var c = document.createElement('canvas');
-    c.width = 64; c.height = 4;
-    var g = c.getContext('2d'), v = g.createLinearGradient(0, 0, 64, 0);
-    v.addColorStop(0, 'rgba(255,255,255,0)'); v.addColorStop(1, 'rgba(255,255,255,0.45)');
-    g.fillStyle = v; g.fillRect(0, 0, 64, 4);
-    var t = new T.CanvasTexture(c);
-    kielMat = new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false });
+    kielMat = E.kielMat();
     // Form im Bereich 0..1, damit die Bildkoordinaten passen; Spitze danach auf den Ursprung schieben
     kielGeo = new T.ShapeGeometry(new T.Shape([new T.Vector2(1, 0.5), new T.Vector2(0, 0), new T.Vector2(0, 1)]));
     kielGeo.translate(-1, -0.5, 0);
@@ -453,6 +448,7 @@
         var wellen = s.wetter === 'sturm' ? 1.5 : 0.4;
         stellen(g, b.x, y, M.WZ + R.gezeit() + Math.sin(t * 1.3 + nr) * wellen, b.v > 0 ? Math.PI / 2 : -Math.PI / 2);
         if (hell < 0.5 && b.art !== 'segel') R.lichtPunkt(b.x, y, M.WZ + 26, 9, 'rgba(255,230,170,0.7)');
+        if (b.art !== 'segel' && E && Math.random() < 0.08) E.rauchAus(b.x, y - Math.sign(b.v) * M.BOOTE[b.art].L * 0.3, M.WZ + 24, false, 0.7);
       });
     });
     bojen.forEach(function (e, i) {
@@ -732,6 +728,7 @@
   var ausbauGruppe = null, ausbauStand = '', turmkran = null, ausbauZonen = [];
   function ausbauten(s) {
     var L = WT.Logic, A = L.ausbauStand(s), stufe = function (id) { return L.ausbauStufe(s, id); };
+    fertigungStufe = stufe('fertigung');
     var baut = function (id) { return A[id] && A[id].bauBis != null; };
     var d = A.dockhalle2, A2 = WT.DATA.ausbau.dockhalle2.stufen[0];
     var f = d && d.bauBis != null ? I.klemm(1 - (d.bauBis - s.woche) / A2.wochen, 0, 1) : 0;
@@ -946,6 +943,9 @@
     leute = Object.keys(s.personal).reduce(function (a, g) { return a + s.personal[g].stamm + s.personal[g].leih; }, 0);
     ausbauten(s);
     if (turmkran) turmkran.rotation.z = -zt.animT * 0.15;
+    // Schornstein der Fertigung (Ausbau Stufe 2): Dampf, solange dort gearbeitet wird
+    var F = M.FERTIGUNG;
+    if (E && fertigungStufe >= 2 && zt.funkenTempo > 0 && Math.random() < 0.3) E.rauchAus(F.x1 - 25, (F.y0 + F.y1) / 2, F.h + 30, false, 1.3);
     fahrzeuge(s);
     torWinkel += ((torOffen ? 1 : 0) - torWinkel) * Math.min(1, dt * 3);
     schranke.rotation.x = -torWinkel * 1.35;

@@ -34,7 +34,8 @@
   var imDock = [], amKai = [];               // Schiffe dieses Bilds, für Gerüste und Leute (render-3d-leben.js)
   var nachtMats = [], lampenMats = [], lampen = [], nachtLichter = [];   // Lampen: Orte für den Lichtschein
   // Ebbe und Flut auf der Ems (Spielwerte): Wasserstand schwankt um hub, eine Tide dauert dauer Sekunden Spielzeit
-  var GEZEIT = { hub: 3, dauer: 31 }, wasserFlaeche = null;
+  var GEZEIT = { hub: 3, dauer: 31 }, wasserTeile = [];
+  var E = WT.Effekte3D;                      // render-3d-effekte.js: Spiegelung, Rauch, Lichtkegel, gemeinsame Werte
   function gezeit() { return zt ? Math.sin(zt.animT / GEZEIT.dauer * 2 * Math.PI) * GEZEIT.hub : 0; }
   var winter = false, nass = false, saison = '', hell = 1, zt = null, letzteAnimT = 0, umgebungUhr = 0;
   var markiert = null, marke, warnung, stoerZiel = null;
@@ -53,6 +54,29 @@
     if (!matCache[key]) matCache[key] = new T.MeshStandardMaterial(Object.assign({ color: farbe, roughness: 0.85 }, extra || {}));
     return matCache[key];
   }
+  // Gebrauchsspuren für Stahl und Beton (Hallen, Kräne, Kaimauer, Pier): Rostfahnen laufen senkrecht herab,
+  // unten Schmutz, dazu ungleichmäßige Flecken. Nach Weltkoordinaten, passt also auf jede Größe.
+  function verwittern(m) {
+    var vorher = m.onBeforeCompile;
+    m.onBeforeCompile = function (sh, r) {
+      if (vorher) vorher.call(m, sh, r);
+      sh.uniforms.rostBild = { value: bodenBild('beton') };
+      sh.vertexShader = 'varying vec3 vRost;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nvRost = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'uniform sampler2D rostBild;\nvarying vec3 vRost;\n' + sh.fragmentShader.replace('#include <color_fragment>', [
+        '#include <color_fragment>',
+        'float rSpur = texture2D(rostBild, vec2((vRost.x - vRost.y) * 0.031, vRost.z * 0.0021)).r;',
+        'float rFleck = texture2D(rostBild, vec2(vRost.x * 0.0047 + vRost.z * 0.002, vRost.y * 0.0047 + 0.3)).g;',
+        'float rost = smoothstep(0.58, 0.8, rSpur) * smoothstep(0.35, 0.7, rFleck);',
+        'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.085, 0.035), rost * 0.6);',
+        'diffuseColor.rgb *= 1.0 - 0.25 * smoothstep(7.0, 0.0, vRost.z) * (0.5 + rFleck);',
+        'diffuseColor.rgb *= 0.9 + 0.2 * rFleck;'
+      ].join('\n'));
+    };
+    m.customProgramCacheKey = function () { return 'rost' + (vorher ? '+' : ''); };
+    return m;
+  }
+  function altMat(farbe, extra) { var key = 'alt|' + farbe + JSON.stringify(extra || {}); return matCache[key] || (matCache[key] = verwittern(new T.MeshStandardMaterial(Object.assign({ color: farbe, roughness: 0.85 }, extra || {})))); }
   // Material, das im Winter weiß und bei Nässe dunkler wird. art: Körnung des Bodens (siehe bodenMat)
   var jahresListe = [];
   // glanz: bei Regen nass glänzend (Straßen, Dächer, Decks)
@@ -136,7 +160,10 @@
       '\nfloat trocken = texture2D(kornBild, vWelt / (' + gr + ' * 9.7) + 0.71).g;' +
       '\nfloat satt = texture2D(kornBild, vWelt / (' + gr + ' * 3.1) + 0.13).g;' +
       '\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.1, 0.7), smoothstep(0.48, 0.78, trocken) * 0.75 * gruen);' +
-      '\ndiffuseColor.rgb *= mix(1.0, mix(0.86, 1.07, smoothstep(0.3, 0.7, satt)), gruen);' : ''));
+      '\ndiffuseColor.rgb *= mix(1.0, mix(0.86, 1.07, smoothstep(0.3, 0.7, satt)), gruen);' : '') +
+      (art === 'gras' || art === 'feld' ?   // Windwellen über Wiese und Feld (helle Bahnen, die mit dem Wind wandern)
+      '\nfloat welle = sin(dot(vWelt, vec2(0.021, 0.013)) - weltWerte.y * (0.6 + 0.5 * weltWerte.z) + flecken * 4.0);' +
+      '\ndiffuseColor.rgb *= 1.0 + 0.055 * min(weltWerte.z, 2.0) * welle * clamp((diffuseColor.g - diffuseColor.b) * 6.0, 0.0, 1.0);' : ''));
   }
   function jahreszeit() {
     jahresListe.forEach(function (e) {
@@ -312,6 +339,24 @@
   [['#6f9a45', '#b8772f'], ['#5e8a3e', '#9a5a2a'], ['#86a552', '#c99a3a']].forEach(function (f, i) { KRONEN[i].userData.saison = { fruehling: f[0], herbst: f[1] }; });
   BM.hecke.userData.saison = { herbst: '#7a6a34' };
   BM.wiese.userData.saison = { herbst: '#71784a' };
+  // Wind: Kronen wiegen sich (oben mehr als unten), jeder Baum etwas anders, in Böen stärker
+  function windMat(m) {
+    m.onBeforeCompile = function (sh) {
+      sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', [
+        '#include <begin_vertex>',
+        '#ifdef USE_INSTANCING',
+        '  vec3 mitte = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;',
+        '#else',
+        '  vec3 mitte = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;',
+        '#endif',
+        'float boe = 0.6 + 0.4 * sin(weltWerte.y * 0.37 + mitte.x * 0.004 + mitte.y * 0.003);',
+        'float wiegen = sin(weltWerte.y * 1.3 + mitte.x * 0.031 + mitte.y * 0.021) + 0.35 * sin(weltWerte.y * 3.1 + mitte.y * 0.05);',
+        'transformed.xy += vec2(0.8, 0.5) * wiegen * 0.045 * weltWerte.z * boe * clamp(transformed.z + 0.7, 0.0, 1.7);'
+      ].join('\n'));
+    };
+    m.customProgramCacheKey = function () { return 'wind'; };
+  }
+  KRONEN.concat([BM.nadel, BM.hecke]).forEach(windMat);
   function baum(x, y, gr, ziel) {
     var m = KRONEN[Math.floor(zufall(x * 3.1 + y * 0.7) * 3)];
     walze(x, y, 0, gr * 1.1, gr * 0.1, mat('#5a4636'), ziel);
@@ -597,7 +642,7 @@
     }
     var t = new T.CanvasTexture(c);
     t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; t.repeat.set(anzahl, 1); t.anisotropy = 8;
-    return (matCache[key] = new T.MeshStandardMaterial({ map: t, roughness: 0.6, metalness: 0.2 }));
+    return (matCache[key] = verwittern(new T.MeshStandardMaterial({ map: t, roughness: 0.6, metalness: 0.2 })));
   }
   // Würfel für Gebäude: Bilder an allen vier Seiten aufrecht (oben = z), damit Fenster nicht liegen
   var GEB_GEO = (function () {
@@ -612,8 +657,69 @@
     var t = fensterBild(wand, spalten, reihen, rund);
     var m = new T.MeshStandardMaterial({ map: t[0], roughness: 0.75 });
     if (leuchtet) { m.emissiveMap = t[1]; m.emissive = new T.Color('#ffffff'); m.emissiveIntensity = 0; nachtMats.push(m); }
+    if (!rund) innenRaum(m, spalten, reihen);
     matCache[key] = m;
     return m;
+  }
+  // Fenster mit Tiefe: hinter jeder Scheibe ein Raum (Rückwand, Seitenwände, Boden, Decke). Der Blick hinein
+  // wird je Bildpunkt gerechnet („Interior Mapping“), so verschiebt sich der Raum beim Drehen der Kamera.
+  // Das Fenster liegt in jeder Zelle bei x 0,2–0,8 und y 0,22–0,78 (wie in fensterBild gemalt).
+  function innenRaum(m, spalten, reihen) {
+    m.onBeforeCompile = function (sh) {
+      sh.uniforms.fZellen = { value: new T.Vector2(spalten, reihen) };
+      sh.fragmentShader = 'uniform vec2 fZellen;\n' + sh.fragmentShader.replace('#include <map_fragment>', [
+        '#include <map_fragment>',
+        'float innenLicht = 1.0;',
+        'vec2 zelle = vMapUv * fZellen, zp = fract(zelle), zi = floor(zelle);',
+        'vec2 lokal = vec2((zp.x - 0.5) / 0.3, (zp.y - 0.5) / 0.28);',
+        'if (abs(lokal.x) < 1.0 && abs(lokal.y) < 1.0) {',
+        '  vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);',
+        '  vec2 s0 = dFdx(vMapUv), s1 = dFdy(vMapUv);',
+        '  vec3 N = normalize(vNormal);',
+        '  vec3 q1p = cross(q1, N), q0p = cross(N, q0);',
+        '  vec3 Tg = q1p * s0.x + q0p * s1.x, Bg = q1p * s0.y + q0p * s1.y;',
+        '  float sk = inversesqrt(max(max(dot(Tg, Tg), dot(Bg, Bg)), 1e-12));',
+        '  vec3 v = normalize(vViewPosition);',
+        '  vec3 rd = vec3(dot(-v, Tg * sk), dot(-v, Bg * sk), -max(abs(dot(v, N)), 0.05));',
+        '  rd.xy += sign(rd.xy) * 1e-4;',
+        '  vec3 grenze = vec3(rd.x > 0.0 ? 1.0 : -1.0, rd.y > 0.0 ? 1.0 : -1.0, -2.5);',
+        '  vec3 tt = (grenze - vec3(lokal, 0.0)) / rd;',
+        '  float t = min(min(tt.x, tt.y), tt.z);',
+        '  vec3 treffer = vec3(lokal, 0.0) + rd * t;',
+        '  float zz = fract(sin(dot(zi, vec2(12.9898, 78.233))) * 43758.5);',
+        '  vec3 wand = mix(vec3(0.55, 0.5, 0.42), vec3(0.42, 0.48, 0.52), step(0.5, zz));',
+        '  vec3 raum; float lampe;',
+        '  if (t == tt.z) { raum = wand * 0.85; lampe = 0.9; }',                       // Rückwand
+        '  else if (t == tt.x) { raum = wand * 0.65; lampe = 0.75; }',                 // Seitenwand
+        '  else if (rd.y < 0.0) { raum = vec3(0.24, 0.2, 0.17); lampe = 0.55; }',      // Boden
+        '  else { raum = vec3(0.8, 0.79, 0.76); lampe = 1.35; }',                      // Decke mit Lampe
+        '  if (t == tt.z && abs(treffer.x + 0.3 - zz) < 0.35 && treffer.y < -0.25) raum *= 0.55;',   // Schrank oder Regal an der Rückwand
+        '  float tiefe = clamp(-treffer.z / 2.5, 0.0, 1.0);',
+        '  raum *= 1.0 - 0.35 * tiefe;',
+        '  innenLicht = lampe * (1.0 - 0.3 * tiefe);',
+        '  diffuseColor.rgb = mix(raum * 0.55, diffuseColor.rgb, 0.3);',   // tagsüber ist es drinnen dunkler, das Glas spiegelt etwas
+        '}'
+      ].join('\n')).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= innenLicht;');
+    };
+    m.customProgramCacheKey = function () { return 'fenster-raum'; };
+  }
+  // Fahne, die im Wind flattert: Wellen laufen vom Mast weg, außen schlägt sie stärker aus
+  var FAHNE = new T.PlaneGeometry(1, 1, 14, 2), fahnenMats = {};
+  FAHNE.translate(0.5, 0.5, 0); FAHNE.rotateX(Math.PI / 2);
+  function fahne(x, y, z, l, h, farbe, ziel) {
+    var m = fahnenMats[farbe];
+    if (!m) {
+      m = fahnenMats[farbe] = new T.MeshStandardMaterial({ color: farbe, roughness: 0.8, side: T.DoubleSide });
+      m.onBeforeCompile = function (sh) {
+        sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' +
+          'transformed.y += sin(transformed.x * 7.0 - weltWerte.y * 6.5) * 0.35 * transformed.x * min(weltWerte.z, 2.5);\n' +
+          'transformed.z -= transformed.x * transformed.x * 0.08 * max(0.0, 1.6 - weltWerte.z);');   // bei wenig Wind hängt sie etwas
+      };
+      m.customProgramCacheKey = function () { return 'fahne'; };
+    }
+    var f = new T.Mesh(FAHNE, m);
+    f.position.copy(V(x, y, z)); f.scale.set(l, 1, h);
+    return setzen(f, ziel);
   }
   // Kasten mit Fenstern: lang = Anzahl an den y-Seiten, kurz = an den x-Seiten; dunkel = leuchten nachts nicht
   function gebaeude(r, z0, h, wand, dach, lang, kurz, reihen, ziel, rund, dunkel) {
@@ -690,10 +796,20 @@
         'vec3 mapN2 = texture2D(normalMap, q).xyz * 2.0 - 1.0;\n' +
         'mapN2.xy *= normalScale * 0.6;\n' +
         'normal = normalize(normal + tbn * vec3(mapN2.xy, 0.0));');
+      if (E) E.wasserShader(sh, { kai: K, ufer: M.UFER, pier: [M.PIER.x0, -M.PIER.y1, M.PIER.x1, -M.PIER.y0],
+        bojen: M.BOJEN.map(function (b) { return [b.x, -b.y]; }) });
     };
-    var wasser = wasserFlaeche = new T.Mesh(new T.PlaneGeometry(M.UFER - K + 20, 12000), wasserMat);
-    wasser.position.set((K + M.UFER) / 2, 0, M.WZ);
-    setzen(wasser, g, false);
+    wasserMat.defines = { OHNE_SCHNEE: '' };
+    // Wasserfläche in drei Teilen: in der Mitte fein unterteilt (dort heben und senken Wellen die Fläche), außen glatt
+    var wb = M.UFER - K + 20;
+    wasserTeile = [[-6000, -2000, 1], [-2000, 2000, 10], [2000, 6000, 0]].map(function (t) {
+      var lang = t[1] - t[0], fein = t[2] === 10, geo = new T.PlaneGeometry(wb, lang, fein ? Math.round(wb / 10) : 1, fein ? Math.round(lang / 10) : 1);
+      var uv = geo.attributes.uv, pos = geo.attributes.position;
+      for (var i = 0; i < uv.count; i++) uv.setY(i, (pos.getY(i) + (t[0] + t[1]) / 2 + 6000) / 12000);   // Bildkoordinaten wie bei einer Fläche
+      var w = new T.Mesh(geo, wasserMat);
+      w.position.set((K + M.UFER) / 2, (t[0] + t[1]) / 2, M.WZ);
+      return setzen(w, g, false);
+    });
     // Nasser, dunkler Streifen mit Algen an Kaimauer und Ufer: bei Ebbe sichtbar
     kasten(M.UFER - 0.1, -6000, M.WZ - GEZEIT.hub, M.UFER + 0.3, 6000, M.WZ + GEZEIT.hub * 0.8, mat('#4a4636'), g);
     kasten(K - 30, -6000, -60, M.UFER + 30, 6000, M.WZ - 25, mat('#2a3a40'), g);   // Flussbett
@@ -705,7 +821,7 @@
     M.HALLEN.forEach(function (h) { kanten.push(h.g.y0, h.g.y1); });
     kanten.push(6000);
     for (var k = 0; k < kanten.length; k += 2) {
-      kasten(K - 3, kanten[k], M.WZ - 25, K, kanten[k + 1], 0.2, mat('#5d636a'), g);
+      kasten(K - 3, kanten[k], M.WZ - 25, K, kanten[k + 1], 0.2, altMat('#5d636a'), g);
       kasten(K - 3.4, kanten[k], M.WZ - GEZEIT.hub, K - 3, kanten[k + 1], M.WZ + GEZEIT.hub * 0.8, mat('#2c3328'), g);   // nasser Streifen
     }
     // Deich und Felder hinter dem Ort, Fehnkanal
@@ -744,7 +860,7 @@
     ['#2e5d8c', '#e9e5da', '#b03a2e'].forEach(function (farbe, i) {
       var fx = RE.x0 + 12 + i * 14;
       walze(fx, RE.y0 - 6, 0, 30, 0.5, mat('#d9d9d9'), g);
-      kasten(fx + 0.5, RE.y0 - 6.3, 22, fx + 10, RE.y0 - 5.7, 29, mat(farbe), g);
+      fahne(fx + 0.5, RE.y0 - 6, 22, 9.5, 7, farbe, g);
     });
     tanne(RE.x1 - 14, RE.y0 - 14, 0, 24, g);   // großer Weihnachtsbaum vor dem Haus (nur im Advent)
     zone(z, 'reedereien', RE.x0, RE.y0, 0, RE.x1, RE.y1, RE.h + 16);
@@ -772,7 +888,7 @@
     }
     // Pier mit Kranschienen, Pollern und Laternen
     var P = M.PIER;
-    kasten(K - 2, P.y0, -9, P.x1, P.y1, 2, mat('#8d9298'), g);
+    kasten(K - 2, P.y0, -9, P.x1, P.y1, 2, altMat('#8d9298'), g);
     [P.y0 + 4, P.y0 + 20].forEach(function (y) { kasten(P.x0, y - 0.6, 2, P.x1, y + 0.6, 2.6, mat('#3c4046', { metalness: 0.6 }), g); });
     for (var bx = P.x0 + 10; bx < P.x1; bx += 40) {
       walze(bx + 2, P.y1 - 3, 2, 6, 1.6, mat('#26292d'), g);
@@ -951,13 +1067,13 @@
       var gr = h.g, cy = (gr.y0 + gr.y1) / 2;
       if (i >= s.docks.length) {   // Bauplatz: Grube abgedeckt, Kies, ein paar Stapel
         platte(h.x0, h.y0, K, h.y1, 0.6, BM.erde, g);
-        kasten(K - 3, gr.y0, M.WZ - 25, K, gr.y1, 0.6, mat('#5d636a'), g);   // Kaimauer vor der künftigen Grube
-        for (var b = 0; b < 4; b++) kasten(h.x0 + 40 + b * 90, h.y0 + 30, 0, h.x0 + 70 + b * 90, h.y0 + 50, 6 + b * 2, mat('#8b7262'), g);
+        kasten(K - 3, gr.y0, M.WZ - 25, K, gr.y1, 0.6, altMat('#5d636a'), g);   // Kaimauer vor der künftigen Grube
+        for (var b = 0; b < 4; b++) kasten(h.x0 + 40 + b * 90, h.y0 + 30, 0, h.x0 + 70 + b * 90, h.y0 + 50, 6 + b * 2, mat(M.ROH.rumpf), g);
         zone(z, 'bauplatz', h.x0, h.y0, 0, h.x1, h.y1, 30);
         hallen.push(null);
         return;
       }
-      var grau = mat('#6b7075'), weiss = mat('#ecebe6'), stahl = mat('#5f666d', { metalness: 0.5, roughness: 0.5 });
+      var grau = altMat('#6b7075'), weiss = mat('#ecebe6'), stahl = altMat('#5f666d', { metalness: 0.5, roughness: 0.5 });
       // Dockgrube mit Sohle, Wänden und Pallen
       kasten(gr.x0 - 3, gr.y0 - 3, -gr.t - 2, K, gr.y1 + 3, -gr.t, mat('#4f555b'), g);
       kasten(gr.x0 - 3, gr.y0 - 3, -gr.t, gr.x0, gr.y1 + 3, 0, grau, g);
@@ -1001,7 +1117,7 @@
       seiten.y1.push(rolltor, kasten(h.x0 + TB - 1, h.y1 - 2.6, 0, h.x0 + TB + 2, h.y1 + 0.6, sockel, stahl, g),
         kasten(h.x0, h.y1 - 2.6, sockel - 3, h.x0 + TB + 2, h.y1 + 0.6, sockel, blechMat('#e0a526', 6), g));
       var stapel = [0, 1, 2].map(function (n) {
-        return kasten(M.STAPEL_X - 9.5, cy - 16, n * 12, M.STAPEL_X + 9.5, cy + 16, n * 12 + 11.6, mat('#8b7262'), g);
+        return kasten(M.STAPEL_X - 9.5, cy - 16, n * 12, M.STAPEL_X + 9.5, cy + 16, n * 12 + 11.6, mat(M.ROH.rumpf), g);
       });
       var docktor = kasten(K - 4, gr.y0, -gr.t, K - 0.5, gr.y1, 0, mat('#3d4248'), g);
       var flut = platte(gr.x0, gr.y0, K - 0.5, gr.y1, -gr.t, wasserMat, g);
@@ -1014,11 +1130,11 @@
       }
       if (dockStufe >= 2) for (var kx = h.x0 + 40; kx < K - 40; kx += 90) kasten(kx, cy - 6, h.h + 13, kx + 20, cy + 6, h.h + 20, mat('#c9ccd0'), g);
       // Brückenkran unter dem Dach
-      var kran = new T.Group(), gelb = mat('#e0a526');
+      var kran = new T.Group(), gelb = altMat('#e0a526');
       kasten(-3, h.y0 + 2, h.h - 16, 3, h.y1 - 2, h.h - 9, gelb, kran);
       var katze = kasten(-5, -6, h.h - 19, 5, 6, h.h - 9, mat('#3d4248'), kran);
       var seil = kasten(-0.3, -0.3, 0, 0.3, 0.3, 1, mat('#222222'), kran);
-      var last = kasten(-9.5, -16, 0, 9.5, 16, 12, mat('#8b7262'), kran);   // Block quer zum Schiff, wie auf dem Stapel
+      var last = kasten(-9.5, -16, 0, 9.5, 16, 12, mat(M.ROH.rumpf), kran);   // Block quer zum Schiff, wie auf dem Stapel
       g.add(kran);
       hallen.push({ h: h, seiten: seiten, tor: tor, docktor: docktor, flut: flut, kran: kran, katze: katze, seil: seil, last: last,
         rolltor: rolltor, sockel: sockel, auf: 0, stapel: stapel, animT: null });
@@ -1026,7 +1142,7 @@
     });
     // Pierkräne: der zweite kommt mit der zweiten Dockhalle
     kraene = M.kraeneVon(s).map(function (k) {
-      var farbe = mat(k.farbe), dunkel = mat(k.dunkel);
+      var farbe = altMat(k.farbe), dunkel = altMat(k.dunkel);
       kasten(k.x - 11, k.y - 9, 2, k.x + 11, k.y + 9, 9, dunkel, g);
       kasten(k.x - 6, k.y - 6, 9, k.x + 6, k.y + 6, k.h, farbe, g);
       for (var zz = 20; zz < k.h; zz += 22) kasten(k.x - 6.5, k.y - 6.5, zz, k.x + 6.5, k.y + 6.5, zz + 1.5, dunkel, g);
@@ -1059,7 +1175,10 @@
       kasten(-5.5, 4.4, 3, 5.5, 4.7, 5.5, mat('#3b5566'), teile.innenausbau);
       dreh.add(last);
       fluter = fluter || lampenMat('#fff3d6');   // Flutlichter unter dem Ausleger, nachts an
-      [0.45, 0.8].forEach(function (a) { kasten(reich * a - 2.5, -2.5, zk - 3, reich * a + 2.5, 2.5, zk - 1, fluter, dreh); });
+      [0.45, 0.8].forEach(function (a) {
+        kasten(reich * a - 2.5, -2.5, zk - 3, reich * a + 2.5, 2.5, zk - 1, fluter, dreh);
+        kegel(reich * a, 0, zk - 3, 15, zk + 5, dreh);
+      });
       var warn = new T.MeshStandardMaterial({ color: '#5a1a10', emissive: '#ff3c28', emissiveIntensity: 0 });
       kasten(-1.5, -1.5, zk + 26, 1.5, 1.5, zk + 28, warn, dreh);
       g.add(dreh);
@@ -1223,7 +1342,7 @@
     var Lg = M.LAGER;
     for (var i = 0; i < n; i++) {
       var x = Lg.x0 + (i % 5) * 31, y = Lg.y0 + Math.floor(i / 5) % 2 * 30, z = Math.floor(i / 10) * 15;
-      kasten(x, y, z, x + 27, y + 26, z + 14, mat('#8b7262'), lagerGruppe);
+      kasten(x, y, z, x + 27, y + 26, z + 14, mat(M.ROH.rumpf), lagerGruppe);
     }
     welt3.add(lagerGruppe);
   }
@@ -1266,9 +1385,9 @@
   }
 
   // Stahlplatten: helles Bild mit versetzten Nähten und leichten Laufspuren, eingefärbt mit der Rumpffarbe
-  var plattenBild = null;
+  var plattenBild = null, nahtBild = null;
   function rumpfMat(farbe) {
-    var key = 'rumpf|' + farbe;
+    var key = 'rumpf|' + farbe, roh = Object.keys(M.ROH).some(function (k) { return M.ROH[k] === farbe; });
     if (matCache[key]) return matCache[key];
     if (!plattenBild) {
       var c = document.createElement('canvas');
@@ -1288,8 +1407,21 @@
       plattenBild.colorSpace = T.SRGBColorSpace;
       plattenBild.wrapS = plattenBild.wrapT = T.RepeatWrapping;
       plattenBild.anisotropy = 8;
+      // Rohbau in Grundierung: blanke, helle Schweißnähte mit Raupen auf denselben Stößen (eigenes Bild)
+      var c2 = document.createElement('canvas');
+      c2.width = c2.height = 128;
+      g = c2.getContext('2d');
+      g.drawImage(c, 0, 0);
+      g.fillStyle = 'rgba(232,230,222,0.75)';
+      g.fillRect(0, 0, 128, 1.2); g.fillRect(0, 64, 128, 1.2); g.fillRect(0, 0, 1.2, 64); g.fillRect(64, 64, 1.2, 64);
+      g.fillStyle = 'rgba(255,255,250,0.5)';
+      for (i = 0; i < 128; i += 3) { g.fillRect(i, 0.2, 1.4, 0.8); g.fillRect(i, 64.2, 1.4, 0.8); }
+      nahtBild = new T.CanvasTexture(c2);
+      nahtBild.colorSpace = T.SRGBColorSpace;
+      nahtBild.wrapS = nahtBild.wrapT = T.RepeatWrapping;
+      nahtBild.anisotropy = 8;
     }
-    return (matCache[key] = new T.MeshStandardMaterial({ color: farbe, map: plattenBild, roughness: 0.45, metalness: 0.2, side: T.DoubleSide }));
+    return (matCache[key] = new T.MeshStandardMaterial({ color: farbe, map: roh ? nahtBild : plattenBild, roughness: roh ? 0.7 : 0.45, metalness: roh ? 0.05 : 0.2, side: T.DoubleSide }));
   }
   // Stab von Punkt zu Punkt (Weltkoordinaten), d = Dicke
   var X_ACHSE = new T.Vector3(1, 0, 0);
@@ -1341,7 +1473,7 @@
   }
 
   // Schaum rund ums Schiff an der Wasserlinie, vorn breiter. Dazu eine Bugwelle, die nur in Fahrt sichtbar ist.
-  var schaumBild = null, schaumMat = null;
+  var schaumBild = null, schaumMat = null, KIEL_GEO = null;
   function schaumBauen(m, g) {
     if (!schaumMat) {
       var c = document.createElement('canvas');
@@ -1400,9 +1532,19 @@
       st.rotation.z = seite * 0.32;
       welle.add(st);
     });
+    // Kielwasser hinter dem Heck (Spitze am Heck, läuft nach hinten breit und durchsichtig aus)
+    var kiel = null;
+    if (E) {
+      if (!KIEL_GEO) { KIEL_GEO = new T.ShapeGeometry(new T.Shape([new T.Vector2(1, 0.5), new T.Vector2(0, 0), new T.Vector2(0, 1)])); KIEL_GEO.translate(-1, -0.5, 0); KIEL_GEO.userData.geteilt = true; }
+      kiel = new T.Mesh(KIEL_GEO, E.kielMat());
+      kiel.position.set(0, 0, z + 0.1);
+      kiel.renderOrder = 1;
+      kiel.visible = false;
+      g.add(kiel);
+    }
     welle.visible = false;
     g.add(ring, welle);
-    g.userData.schaum = { ring: ring, welle: welle, hoehe: tw * m.top };
+    g.userData.schaum = { ring: ring, welle: welle, kiel: kiel, hoehe: tw * m.top, L: m.L, B: m.B };
   }
 
   var namenCache = {};
@@ -1632,11 +1774,12 @@
       sm.ring.visible = Math.abs(m.zk + sm.hoehe - M.WZ - gezeit()) < 1.5;
       sm.welle.visible = sm.ring.visible && e.fahrt > 0.05;
       sm.welle.scale.set(0.4 + e.fahrt * 0.6, 0.6 + e.fahrt * 0.6, 1);
+      if (sm.kiel) { sm.kiel.visible = sm.welle.visible; sm.kiel.scale.set(sm.L * (0.6 + e.fahrt * 1.2), sm.B * (1.6 + e.fahrt), 1); }
     }
     if (g.userData.radar) g.userData.radar.rotation.z = zt.echtT * 2.5;
-    if (st.rauch && g.userData.rauch && Math.random() < 0.35) {
-      var r = g.userData.rauch, q = bild(m.x + Math.cos(h) * r[0], m.y + Math.sin(h) * r[0], m.zk + r[1]);
-      if (q) I.rauch(q[0], q[1], st.rauchDunkel);
+    if (st.rauch && g.userData.rauch && Math.random() < 0.3) {
+      var r = g.userData.rauch;
+      if (E) E.rauchAus(m.x + Math.cos(h) * r[0], m.y + Math.sin(h) * r[0], m.zk + r[1], st.rauchDunkel, I.klemm(m.B / 25, 0.7, 1.6));
     }
     if (st.schweissen && zt.funkenTempo > 0 && Math.random() < 0.3) {
       var sp = bild(m.x + m.L * st.schweissen, m.y + m.B / 2, m.zk + m.top * Math.random());
@@ -1665,6 +1808,7 @@
     s.visible = true;
     s.position.set(x, -y, M.WZ + gezeit() + Math.sin(zt.echtT * 2 + nr) * 0.6);
     s.rotation.z = -h;
+    if (E && Math.random() < 0.25) E.rauchAus(x - Math.cos(h) * 5.5, y - Math.sin(h) * 5.5, M.WZ + gezeit() + 14, true, 0.6);   // Schlepper arbeiten mit Volldampf
   }
 
   // Lotsenboot: schwarzer Rumpf, weißes Steuerhaus, rote Kennung
@@ -1922,16 +2066,43 @@
   /* ---------- Himmel, Licht, Wetter ---------------------------------------- */
   function himmelBauen() {
     himmel.mat = new T.ShaderMaterial({
-      uniforms: { oben: { value: new T.Color() }, unten: { value: new T.Color() }, glanz: { value: new T.Color() }, sonneDir: { value: new T.Vector3(0, 0, 1) } },
+      uniforms: { oben: { value: new T.Color() }, unten: { value: new T.Color() }, glanz: { value: new T.Color() }, sonneDir: { value: new T.Vector3(0, 0, 1) },
+        klar: { value: 0 }, trueb: { value: 3 }, physHell: { value: 1 } },
       vertexShader: 'varying vec3 vR;\nvoid main() { vR = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      // Verlauf von unten nach oben, heller Dunst am Horizont, Schein um die Sonne
-      fragmentShader: 'uniform vec3 oben;\nuniform vec3 unten;\nuniform vec3 glanz;\nuniform vec3 sonneDir;\nvarying vec3 vR;\n' +
-        'void main() { vec3 r = normalize(vR); float h = clamp(r.z, 0.0, 1.0);\n' +
-        'vec3 c = mix(unten, oben, pow(h, 0.55));\n' +
-        'c = mix(c, unten * 1.1, (1.0 - smoothstep(0.0, 0.15, h)) * 0.45);\n' +
-        'float s = max(dot(r, sonneDir), 0.0);\n' +
-        'c += glanz * (pow(s, 5.0) * 0.3 + pow(s, 48.0) * 0.5);\n' +
-        'gl_FragColor = vec4(c, 1.0);\n#include <colorspace_fragment>\n}',
+      // Klarer Himmel: Licht wird in der Luft gestreut (blau oben, Abendrot, heller Hof um die Sonne; Preetham-Modell wie
+      // in Three.js' Sky). Bei Wolken und nachts der alte Verlauf. Am Horizont geht beides in die Nebelfarbe über.
+      fragmentShader: [
+        'uniform vec3 oben;', 'uniform vec3 unten;', 'uniform vec3 glanz;', 'uniform vec3 sonneDir;', 'uniform float klar;', 'uniform float trueb;',
+        'uniform float physHell;', 'varying vec3 vR;',
+        'const vec3 RAYLEIGH = vec3(5.804542996261093E-6, 1.3562911419845635E-5, 3.0265902468824876E-5);',
+        'const vec3 MIE = vec3(1.8399918514433978E14, 2.7798023919660528E14, 4.0790479543861094E14);',
+        'vec3 streuung(vec3 dir, vec3 sonne) {',
+        '  float sonneE = 1000.0 * max(0.0, 1.0 - exp(-((1.6110731556870734 - acos(clamp(sonne.z, -1.0, 1.0))) / 1.5)));',
+        '  float fade = 1.0 - clamp(1.0 - exp(sonne.z * 0.889), 0.0, 1.0);',
+        '  vec3 bR = RAYLEIGH * (2.0 - (1.0 - fade));',
+        '  vec3 bM = 0.434 * (0.2 * trueb) * 10E-18 * MIE * 0.005;',
+        '  float zenit = acos(max(0.0, dir.z));',
+        '  float inv = 1.0 / (cos(zenit) + 0.15 * pow(93.885 - zenit * 57.29578, -1.253));',
+        '  vec3 Fex = exp(-(bR * 8.4E3 * inv + bM * 1.25E3 * inv));',
+        '  float c = dot(dir, sonne);',
+        '  vec3 bRT = bR * 0.0596831 * (1.0 + pow(c * 0.5 + 0.5, 2.0));',
+        '  float g2 = 0.64; vec3 bMT = bM * 0.0795775 * (1.0 - g2) / pow(1.0 - 1.6 * c + g2, 1.5);',
+        '  vec3 Lin = pow(sonneE * ((bRT + bMT) / (bR + bM)) * (1.0 - Fex), vec3(1.5));',
+        '  Lin *= mix(vec3(1.0), pow(sonneE * ((bRT + bMT) / (bR + bM)) * Fex, vec3(0.5)), clamp(pow(1.0 - sonne.z, 5.0), 0.0, 1.0));',
+        '  vec3 farbe = (Lin + vec3(0.1) * Fex) * 0.04 + vec3(0.0, 0.0003, 0.00075);',
+        '  return pow(farbe, vec3(1.0 / (1.2 + 1.2 * fade)));',
+        '}',
+        'void main() { vec3 r = normalize(vR); float h = clamp(r.z, 0.0, 1.0);',
+        '  vec3 c = mix(unten, oben, pow(h, 0.55));',
+        // etwas höher ansetzen: so bleibt der Himmel über dem Horizont blau statt weiß
+        '  if (klar > 0.01) c = mix(c, streuung(normalize(vec3(r.xy, max(r.z, 0.0) + 0.1)), sonneDir) * physHell, klar);',
+        '  c = mix(c, unten * 1.05, (1.0 - smoothstep(0.0, 0.08, h)) * 0.5);',   // Horizontdunst = Nebelfarbe
+        '  c = mix(c, unten, 1.0 - smoothstep(-0.02, 0.03, r.z));',
+        '  float s = max(dot(r, sonneDir), 0.0);',
+        '  c += glanz * (pow(s, 5.0) * 0.3 + pow(s, 48.0) * 0.5);',
+        '  gl_FragColor = vec4(c, 1.0);',
+        '  #include <colorspace_fragment>',
+        '}'].join('\n'),
       side: T.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false
     });
     himmel.gruppe = new T.Group();
@@ -1988,10 +2159,20 @@
     licht.sonne.shadow.normalBias = 0.6;
     licht.sonne.shadow.radius = 3;   // weiche Schattenkanten
     licht.sonne.target.position.copy(V(330, 150, 0));
+    // Ultra: zweite, grobe Schattenkarte für die Ferne (leuchtet nicht selbst, siehe Kaskaden in render-3d-effekte.js)
+    licht.fern = new T.DirectionalLight('#ffffff', 0);
+    licht.fern.castShadow = false;
+    licht.fern.shadow.mapSize.set(4096, 4096);
+    var fc = licht.fern.shadow.camera;
+    fc.left = -1500; fc.right = 1500; fc.top = 1500; fc.bottom = -1500; fc.near = 10; fc.far = 7000;
+    licht.fern.shadow.bias = -0.0004;
+    licht.fern.shadow.normalBias = 0.8;
+    licht.fern.shadow.radius = 3;
+    licht.fern.target.position.copy(V(330, 150, 0));
     licht.mond = new T.DirectionalLight('#9fb4d8', 0);
     licht.mond.target = licht.sonne.target;
     licht.himmel = new T.HemisphereLight('#bcd8ef', '#5a6b4a', 0.8);
-    welt3.add(licht.sonne, licht.sonne.target, licht.mond, licht.himmel);
+    welt3.add(licht.sonne, licht.sonne.target, licht.fern, licht.fern.target, licht.mond, licht.himmel);
     // Schweißlicht je Dockhalle: feste Anzahl Lichter (sonst müssten alle Shader neu übersetzt werden), aus = Stärke 0
     licht.schweissen = M.HALLEN.map(function () {
       var l = new T.PointLight('#8fc0ff', 0, 230, 1);
@@ -2001,11 +2182,22 @@
   }
 
   // Schattenbereich folgt der Kamera: nah herangezoomt werden die Schatten schärfer
+  // Ultra: die feine Karte deckt nur die Gegend um den Blickpunkt ab (zur Kamera hin verschoben), die grobe den Rest.
   function schattenNachfuehren() {
-    var hs = Math.round(I.klemm(kam.ab * 0.85, 260, 1300) / 20) * 20, sc = licht.sonne.shadow.camera;
-    var raster = hs / 256;   // in groben Schritten verschieben, sonst flimmern die Schattenkanten
-    licht.sonne.target.position.set(Math.round(kam.x / raster) * raster, Math.round(-kam.y / raster) * raster, 0);
-    licht.sonne.target.updateMatrixWorld();
+    var kaskade = grafik === 3, hs = Math.round(I.klemm(kam.ab * 0.85, 260, 1300) / 20) * 20;
+    var mx = kam.x, my = kam.y;
+    if (kaskade) {
+      schattenFeld(licht.fern, Math.round(I.klemm(kam.ab * 1.1, 400, 1700) / 20) * 20, kam.x, kam.y);
+      hs = Math.round(I.klemm(kam.ab * 0.3, 90, 460) / 10) * 10;
+      mx += Math.cos(kam.az) * hs * 0.45; my -= Math.sin(kam.az) * hs * 0.45;
+    }
+    licht.sonne.shadow.normalBias = kaskade ? 0.3 : 0.6;
+    schattenFeld(licht.sonne, hs, mx, my);
+  }
+  function schattenFeld(l, hs, x, y) {
+    var sc = l.shadow.camera, raster = hs / 256;   // in groben Schritten verschieben, sonst flimmern die Schattenkanten
+    l.target.position.set(Math.round(x / raster) * raster, Math.round(-y / raster) * raster, 0);
+    l.target.updateMatrixWorld();
     if (sc.right !== hs) { sc.left = -hs; sc.right = hs; sc.top = hs; sc.bottom = -hs; sc.updateProjectionMatrix(); }
   }
 
@@ -2016,6 +2208,10 @@
     himmel.gruppe.position.copy(kamera.position);
     var sonnenDir = richtung(z.phase, z.hoehe);
     himmel.mat.uniforms.sonneDir.value.copy(sonnenDir);
+    var hu = himmel.mat.uniforms;
+    // Streuhimmel vor allem bei tiefer Sonne (Morgen- und Abendrot über blauem Himmel); mittags wirkt er zu blass
+    hu.klar.value = (1 - wetter.wolken * 0.9) * I.klemm((z.hoehe + 0.06) * 6, 0, 1) * (1 - 0.65 * I.klemm((z.hoehe - 0.2) / 0.4, 0, 1));
+    hu.trueb.value = s.wetter === 'nebel' ? 9 : 2.6 + wetter.wolken * 4;
     himmel.mat.uniforms.glanz.value.set(I.mischenHex('#ff9a4a', '#fff1d0', I.klemm(z.hoehe / 0.35, 0, 1)))
       .multiplyScalar(I.klemm((z.hoehe + 0.08) * 6, 0, 1) * (1 - wetter.wolken * 0.8));
     var mphase = (z.phase + 0.5) % 1, mh = Math.sin(2 * Math.PI * (mphase - 0.25)), mondDir = richtung(mphase, mh);
@@ -2030,7 +2226,9 @@
     licht.sonne.intensity = 3.6 * I.klemm(z.hoehe * 4, 0, 1) * (1 - wetter.wolken * 0.6);
     schattenNachfuehren();
     licht.sonne.position.copy(licht.sonne.target.position).addScaledVector(sonnenDir, 3000);
-    licht.sonne.castShadow = licht.sonne.intensity > 0.2;
+    licht.sonne.castShadow = grafik > 0 && licht.sonne.intensity > 0.2;
+    licht.fern.castShadow = licht.sonne.castShadow && grafik === 3;
+    licht.fern.position.copy(licht.fern.target.position).addScaledVector(sonnenDir, 3000);
     licht.mond.intensity = 0.7 * I.klemm(mh * 4, 0, 1) * (1 - wetter.wolken * 0.5) * (1 - z.hell);
     licht.mond.position.copy(licht.sonne.target.position).addScaledVector(mondDir, 3000);
     licht.himmel.color.set(I.mischenHex('#4a5d82', I.mischenHex(f.oben, '#fff3e2', 0.45), z.hell));   // nachts bleibt ein bläulicher Schimmer
@@ -2048,7 +2246,7 @@
     var nacht = 1 - z.hell;
     nachtMats.forEach(function (m) { m.emissiveIntensity = nacht * 1.4; });
     var an = nacht > 0.35;
-    lampenMats.forEach(function (m) { m.emissiveIntensity = an ? 3 : 0; });
+    lampenMats.forEach(function (m) { m.emissiveIntensity = an ? 2.2 : 0; });
     nachtLichter.forEach(function (l) { l.intensity = an ? 1.6 * Math.min(1, (nacht - 0.35) * 4) : 0; });
     if (an) lampen.forEach(function (p) { lichtPunkt(p[0], p[1], p[2], 36, 'rgba(255,230,170,0.45)'); });
     wasserMat.color.set(s.wetter === 'sturm' ? '#3a4d52' : I.mischenHex('#1d3139', '#41686f', z.hell));
@@ -2057,6 +2255,7 @@
     wellenZeit.value += dt * wind;
     if (schaumBild) schaumBild.offset.x -= dt * 0.03;
     wasserMat.normalScale.set(0.35 * wind, 0.35 * wind);
+    effekteSchritt(z, wetter, s, dt, sonnenDir, abend);
     // Spiegelungen: Himmel ab und zu neu einfangen (kostet etwas Zeit)
     umgebungUhr -= dt;
     if (umgebungUhr <= 0) {
@@ -2067,6 +2266,103 @@
       wasserMat.envMap = himmel.ziel.texture;   // eigene Spiegelung, damit envMapIntensity des Wassers gilt
       if (alt) alt.dispose();
     }
+  }
+
+  // Gemeinsame Werte (Schnee, Zeit, Wind), Wellen und Regen auf dem Wasser, Rauch, Farbstimmung, Lichtstrahlen der Sonne
+  var stimmung = { gain: [1.03, 1, 0.94], lift: [0, 0, 0], saett: 1.04 }, strahlen = { staerke: 0, x: 0.5, y: 0.5, farbe: new T.Color() };
+  var WIND = { sonnig: 1, wolkig: 1.3, regen: 1.9, nebel: 0.5, schnee: 1.4, sturm: 3.2 };
+  function effekteSchritt(z, wetter, s, dt, sonnenDir, abend) {
+    if (!E) return;
+    var W = E.welt, a = Math.min(1, (dt || 0) * 0.4), wind = WIND[s.wetter] || 1;
+    W.x += ((winter ? 1 : 0) - W.x) * a;   // Schnee bleibt liegen und taut langsam
+    W.y = zt.echtT; W.z += (wind - W.z) * a; W.w = z.hell;
+    var nassJetzt = s.wetter === 'regen' || s.wetter === 'sturm';
+    E.wasserU.regen.value += ((nassJetzt ? 1 : 0) - E.wasserU.regen.value) * a;
+    E.wasserU.wellenHub.value += (({ sturm: 1.2, regen: 0.45, schnee: 0.35, wolkig: 0.28 }[s.wetter] || 0.2) - E.wasserU.wellenHub.value) * a;
+    var rl = new T.Color('#363e4d').lerp(new T.Color('#f1efe9'), z.hell);
+    if (abend > 0) rl.lerp(new T.Color('#ffc08a'), abend * 0.5);
+    var b = renderer.getDrawingBufferSize(new T.Vector2());
+    E.rauchSchritt(welt3, dt || 0, { x: 4 + wind * 4, y: -2 - wind }, rl, b.y);
+    lichtKegel(z, s, wetter, sonnenDir);
+    // Farbstimmung: abends warm und kräftig, nachts kühl und blasser, bei Regen und Nebel grauer, im Schnee kühler
+    var nachtA = I.klemm(1 - z.hell * 1.6, 0, 1), grau = { regen: 1, sturm: 1, nebel: 0.8 }[s.wetter] || 0;
+    stimmung.gain = [1.03 + 0.07 * abend - 0.1 * nachtA - 0.02 * grau, 1 - 0.02 * abend - 0.02 * nachtA,
+      0.94 - 0.1 * abend + 0.14 * nachtA + 0.07 * grau + (winter ? 0.05 : 0)];
+    stimmung.lift = [0, 0.004 * nachtA, 0.014 * nachtA];
+    stimmung.saett = 1.04 + 0.1 * abend - 0.15 * nachtA - 0.16 * grau;
+    // Lichtstrahlen: nur wenn die Sonne im Bild oder knapp daneben steht, am stärksten bei tiefer Sonne
+    var p = kamera.position.clone().addScaledVector(sonnenDir, 8000), vorn = new T.Vector3();
+    kamera.getWorldDirection(vorn);
+    p.project(kamera);
+    var rand = Math.max(Math.abs(p.x), Math.abs(p.y));
+    strahlen.x = p.x * 0.5 + 0.5; strahlen.y = p.y * 0.5 + 0.5;
+    strahlen.staerke = vorn.dot(sonnenDir) > 0.05 ? I.klemm((z.hoehe + 0.02) * 8, 0, 1) * (1 - I.klemm(z.hoehe / 0.7, 0, 1) * 0.6) *
+      (1 - wetter.wolken) * I.klemm(1.8 - rand, 0, 1) * (s.wetter === 'nebel' ? 1.6 : 1) : 0;
+    strahlen.farbe.copy(licht.sonne.color);
+  }
+
+  // Lichtkegel nachts unter Pierlampen und Flutlichtern (kräftiger bei Dunst, Regen, Nebel, Schnee),
+  // tagsüber Sonnenstrahlen durch das Glasdach der Dockhallen
+  var KEGEL = new T.ConeGeometry(1, 1, 18, 1, true), STRAHL = new T.PlaneGeometry(1, 1);
+  KEGEL.rotateX(Math.PI / 2); KEGEL.translate(0, 0, -0.5);   // Spitze oben im Ursprung, Boden bei z = -1
+  STRAHL.rotateX(Math.PI / 2); STRAHL.translate(0, 0, -0.5);
+  var kegelM = null, strahlM = null, lampenKegel = null, kegelAnzahl = -1, hallenStrahlen = null, strahlStand = '';
+  function kegelMat() {
+    if (!kegelM && E) { kegelM = E.strahlMat('#ffe2b0', 0); strahlM = E.strahlMat('#fff1d6', 0, true); }
+    return kegelM;
+  }
+  function kegel(x, y, z, r, h, ziel) {   // einzelner Kegel (Flutlichter an den Kränen)
+    if (!kegelMat()) return;
+    var k = new T.Mesh(KEGEL, kegelM);
+    k.position.copy(V(x, y, z)); k.scale.set(r, r, h);
+    k.renderOrder = 3;
+    ziel.add(k);
+  }
+  function lichtKegel(z, s, wetter, sonnenDir) {
+    if (!kegelMat()) return;
+    var dunst = { nebel: 1, regen: 0.7, sturm: 0.6, schnee: 0.8 }[s.wetter] || 0.25;
+    kegelM.uniforms.staerke.value = grafik >= 2 ? (0.05 + 0.12 * dunst) * I.klemm((0.62 - z.hell) * 4, 0, 1) : 0;
+    if (lampen.length !== kegelAnzahl) {
+      if (lampenKegel) welt3.remove(lampenKegel);
+      kegelAnzahl = lampen.length;
+      lampenKegel = new T.InstancedMesh(KEGEL, kegelM, kegelAnzahl);
+      var m4 = new T.Matrix4(), q = new T.Quaternion();
+      lampen.forEach(function (p, i) { lampenKegel.setMatrixAt(i, m4.compose(V(p[0], p[1], p[2] - 1), q, new T.Vector3(p[2] * 0.45, p[2] * 0.45, p[2] - 1))); });
+      lampenKegel.frustumCulled = false;
+      lampenKegel.renderOrder = 3;
+      welt3.add(lampenKegel);
+    }
+    lampenKegel.visible = kegelM.uniforms.staerke.value > 0.001;
+    // Sonnenstrahlen in den Hallen: zwei gekreuzte Flächen je Strahl, schräg wie das Sonnenlicht
+    if (hallenStand !== strahlStand) {
+      strahlStand = hallenStand;
+      if (hallenStrahlen) welt3.remove(hallenStrahlen);
+      var orte = [];
+      M.HALLEN.slice(0, s.docks.length).forEach(function (h) {
+        var cy = (h.y0 + h.y1) / 2, b = h.y1 - h.y0;
+        for (var x = h.x0 + 35, n = 0; x < M.KAI - 30; x += 58, n++) orte.push({ x: x, y: cy + (n % 2 ? 0.18 : -0.22) * b, z: h.h + 6, w: 9, d: b * 0.2 });
+      });
+      hallenStrahlen = new T.InstancedMesh(STRAHL, strahlM, orte.length * 2);
+      hallenStrahlen.userData.orte = orte;
+      hallenStrahlen.frustumCulled = false;
+      hallenStrahlen.renderOrder = 3;
+      welt3.add(hallenStrahlen);
+    }
+    var st = grafik >= 2 ? 0.05 * I.klemm((sonnenDir.z - 0.12) * 5, 0, 1) * (1 - wetter.wolken) : 0;
+    strahlM.uniforms.staerke.value = st;
+    strahlM.uniforms.farbe.value.copy(licht.sonne.color);
+    hallenStrahlen.visible = st > 0.001;
+    if (!hallenStrahlen.visible) return;
+    var m = new T.Matrix4(), sd = sonnenDir;
+    hallenStrahlen.userData.orte.forEach(function (o, i) {
+      var L = o.z / Math.max(0.15, sd.z), c2 = sd.clone().multiplyScalar(L);
+      [[o.w, 0, 0], [0, o.d, 0]].forEach(function (c0, k) {
+        var a = new T.Vector3(c0[0], c0[1], 0), n = new T.Vector3().crossVectors(sd, a).normalize(), p = V(o.x, o.y, o.z);
+        m.set(a.x, n.x, c2.x, p.x, a.y, n.y, c2.y, p.y, a.z, n.z, c2.z, p.z, 0, 0, 0, 1);
+        hallenStrahlen.setMatrixAt(i * 2 + k, m);
+      });
+    });
+    hallenStrahlen.instanceMatrix.needsUpdate = true;
   }
 
   /* ---------- Kamera: drehen, kippen, zoomen, verschieben ------------------ */
@@ -2255,6 +2551,7 @@
     renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;   // Schatten einmal je Bild (bildZeichnen), nicht noch einmal für die Spiegelung
     renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     welt3 = new T.Scene();
@@ -2309,7 +2606,7 @@
       welt3.add(ortGruppe);
     }
     rotoren.forEach(function (r) { r.rotation.x += dt * 1.1; });
-    if (wasserFlaeche) wasserFlaeche.position.z = M.WZ + gezeit();
+    wasserTeile.forEach(function (w) { w.position.z = M.WZ + gezeit(); });
     grafikStufe();
     groesseAnpassen();
     var aus = ausdocken(s, dt);
@@ -2334,17 +2631,19 @@
   // Mit Nachbearbeitung (render-3d-nach.js: Umgebungsverdeckung, Farben). Klappt sie auf einem Gerät
   // nicht, wird ab dann einfach direkt gezeichnet.
   var nachAus = false;
-  // Grafikstufe aus den Einstellungen (0 niedrig, 1 mittel, 2 hoch): Auflösung, Schatten, Nachbearbeitung
+  // Grafikstufe aus den Einstellungen (0 niedrig, 1 mittel, 2 hoch, 3 ultra): Auflösung, Schatten, Nachbearbeitung.
+  // Ultra nur am PC (auf Handys gilt dort Hoch): Spiegelung im Wasser, Kaskaden-Schatten, Kantenglättung, mehr Bildpunkte.
   var grafik = -1;
   function grafikStufe() {
-    var e = WT.Main && WT.Main.einstellungen && WT.Main.einstellungen(), g = e && e.grafik != null ? e.grafik : 2;
+    var e = WT.Main && WT.Main.einstellungen && WT.Main.einstellungen(), g = e && e.grafik != null ? e.grafik : 3;
+    var fein = renderer.capabilities.maxTextureSize >= 8192 && !(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
+    if (g === 3 && !fein) g = 2;
     if (g === grafik) return;
     grafik = g;
     var dpr = root.devicePixelRatio || 1;
-    renderer.setPixelRatio(Math.min(dpr, [1, 1.25, 1.5][g]));
+    renderer.setPixelRatio(g === 3 ? Math.min(2, dpr * 1.35) : Math.min(dpr, [1, 1.25, 1.5][g]));
     breite = 0;   // groesseAnpassen rechnet die Bildgröße neu
-    var fein = renderer.capabilities.maxTextureSize >= 8192 && !(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
-    var gr = g === 2 && fein ? 4096 : g === 1 ? 2048 : 1024;
+    var gr = g >= 2 && fein ? 4096 : g === 1 ? 2048 : 1024;
     licht.sonne.castShadow = g > 0;
     if (licht.sonne.shadow.mapSize.x !== gr) {
       licht.sonne.shadow.mapSize.set(gr, gr);
@@ -2352,11 +2651,14 @@
     }
   }
   function bildZeichnen() {
+    renderer.shadowMap.needsUpdate = true;
+    if (E) E.spiegeln(renderer, welt3, kamera, wasserTeile, M.WZ + gezeit(), grafik === 3 ? 0.5 : 0);
     if (WT.Nach3D && !nachAus && grafik > 0) {
       try {
-        WT.Nach3D.zeichnen(renderer, welt3, kamera, { ao: grafik === 2, staerke: 1.4, radius: I.klemm(kam.ab * 0.012, 4, 30),
+        WT.Nach3D.zeichnen(renderer, welt3, kamera, { ao: grafik >= 2, staerke: 1.4, radius: I.klemm(kam.ab * 0.012, 4, 30),
           nebelNah: welt3.fog.near * 0.6, nebelFern: welt3.fog.far * 0.7,
-          glanz: 0.1 + 0.3 * (1 - hell), schwelle: 0.8 + 0.6 * hell });   // nachts leuchten Lampen stärker
+          glanz: 0.1 + 0.3 * (1 - hell), schwelle: 0.8 + 0.6 * hell,   // nachts leuchten Lampen stärker
+          fxaa: grafik === 3, belichtung: renderer.toneMappingExposure, farbe: stimmung, strahlen: strahlen });
         return;
       } catch (e) {
         nachAus = true;

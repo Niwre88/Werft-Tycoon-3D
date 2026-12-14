@@ -45,7 +45,7 @@
   var PIER = { x0: 640, x1: 1060, y0: -150, y1: -126 };
   var PIER_X = 670;           // Heck der Schiffe am Pier
   var AUSSER = 2600;          // so weit fahren Schiffe zur Probefahrt hinaus
-  var ROH = { rumpf: '#8b7262', boden: '#7a5f52', aufbau: '#a29384', schornstein: '#8b7262', streifen: '#8b7262', kuppel: '#a29384' };
+  var ROH = { rumpf: '#8c4a35', boden: '#7a3d2b', aufbau: '#95563f', schornstein: '#8c4a35', streifen: '#8c4a35', kuppel: '#95563f' };   // rotbraune Grundierung
   var AUTO = ['#b03a2e', '#2e5d8c', '#d9d9d9', '#2b2b2b', '#c9a227', '#4f7f4a', '#7a7f85', '#f2f2f2', '#6b3e8c'];
 
   // Straßen, Wege und Parkplätze als Rechtecke [x0, y0, x1, y1] (auch für die 3D-Ansicht)

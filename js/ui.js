@@ -761,7 +761,7 @@
       '<label><input type="checkbox" data-einst="stoerfaelle"' + (E.stoerfaelle ? ' checked' : '') + '>Störfälle im Werftbild (rechtzeitig anklicken, sonst kostet es)</label></div>' +
       '<h3>Bild</h3><div class="einst">' +
       '<label><input type="checkbox" data-einst="kino"' + (E.kino ? ' checked' : '') + '>Kino-Kamera: fährt bei Ausdocken, Taufe und Probefahrt selbst mit</label>' +
-      '<label>Grafik <select data-einst="grafik">' + ['Niedrig (schwache Geräte)', 'Mittel', 'Hoch'].map(function (t, i) {
+      '<label>Grafik <select data-einst="grafik">' + ['Niedrig (schwache Geräte)', 'Mittel', 'Hoch', 'Ultra (nur PC: Spiegelung im Wasser, schärfere Schatten, Kantenglättung)'].map(function (t, i) {
         return '<option value="' + i + '"' + (E.grafik === i ? ' selected' : '') + '>' + t + '</option>';
       }).join('') + '</select></label>' +
       '<label><input type="checkbox" data-einst="farbenblind"' + (E.farbenblind ? ' checked' : '') + '>Farbenblind-Modus: Blau, Gelb, Orange statt Grün, Gelb, Rot, dazu ✓ ! ✗</label></div>' +

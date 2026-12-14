@@ -27,6 +27,9 @@
         });
         else if (typeof gespeichert[k] === typeof standard[k]) standard[k] = gespeichert[k];
       });
+      // Einmalig: wer noch die alte Höchststufe „Hoch“ hatte, bekommt die neue Stufe Ultra (Handys bleiben bei Hoch)
+      if (gespeichert.grafik === 2 && !gespeichert.ultraNeu) standard.grafik = 3;
+      standard.ultraNeu = true;
     } catch (e) { /* nicht lesbar: Standard nehmen */ }
     return standard;
   }

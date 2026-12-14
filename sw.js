@@ -1,8 +1,8 @@
 /* Service Worker: macht das Spiel offline startbar („Aufs Handy legen“).
    Erst aus dem Netz laden (dann gibt es immer die neueste Fassung), ohne Netz aus dem Zwischenspeicher. */
-var SPEICHER = 'fehnwerft-v1';
+var SPEICHER = 'fehnwerft-v2';
 var DATEIEN = ['./', 'index.html', 'manifest.json', 'css/style.css', 'lib/three.js',
-  'js/data.js', 'js/sound.js', 'js/musik.js', 'js/logic.js', 'js/render.js', 'js/werftplan.js', 'js/render-3d-nach.js',
+  'js/data.js', 'js/sound.js', 'js/musik.js', 'js/logic.js', 'js/render.js', 'js/werftplan.js', 'js/render-3d-nach.js', 'js/render-3d-effekte.js',
   'js/render-3d.js', 'js/render-3d-leben.js', 'js/emsfahrt.js', 'js/emsfahrt-3d.js', 'js/finanzen.js', 'js/ui.js', 'js/main.js',
   'bilder/symbol-192.png', 'bilder/symbol-512.png', 'bilder/symbol-180.png'];
 

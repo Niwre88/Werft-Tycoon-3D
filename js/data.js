@@ -29,7 +29,7 @@
       eilen: true,            // ruhige Wochen schneller laufen lassen (zeit.eilFaktor)
       stoerfaelle: true,      // Störfälle im Werftbild (stoerfall), die man anklicken muss
       kino: true,             // Kamera fährt bei Ausdocken, Taufe und Probefahrt selbst mit
-      grafik: 2,              // Grafikstufe: 0 niedrig, 1 mittel, 2 hoch (render-3d.js, render-3d-nach.js)
+      grafik: 3,              // Grafikstufe: 0 niedrig, 1 mittel, 2 hoch, 3 ultra (nur PC, sonst hoch; render-3d.js, render-3d-nach.js)
       farbenblind: false,     // Ampelfarben Blau/Orange statt Grün/Rot, zusätzlich Zeichen
       pause: {
         ausdocken: true,
