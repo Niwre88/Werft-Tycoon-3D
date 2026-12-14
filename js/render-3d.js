@@ -33,7 +33,10 @@
   var schiffe = {}, geister = [], modelle = {}, schlepperPool = [];
   var imDock = [], amKai = [];               // Schiffe dieses Bilds, für Gerüste und Leute (render-3d-leben.js)
   var nachtMats = [], lampenMats = [], lampen = [], nachtLichter = [];   // Lampen: Orte für den Lichtschein
-  var winter = false, nass = false, hell = 1, zt = null, letzteAnimT = 0, umgebungUhr = 0;
+  // Ebbe und Flut auf der Ems (Spielwerte): Wasserstand schwankt um hub, eine Tide dauert dauer Sekunden Spielzeit
+  var GEZEIT = { hub: 3, dauer: 31 }, wasserFlaeche = null;
+  function gezeit() { return zt ? Math.sin(zt.animT / GEZEIT.dauer * 2 * Math.PI) * GEZEIT.hub : 0; }
+  var winter = false, nass = false, saison = '', hell = 1, zt = null, letzteAnimT = 0, umgebungUhr = 0;
   var markiert = null, marke, warnung, stoerZiel = null;
 
   /* ---------- Bausteine ---------------------------------------------------- */
@@ -52,9 +55,10 @@
   }
   // Material, das im Winter weiß und bei Nässe dunkler wird. art: Körnung des Bodens (siehe bodenMat)
   var jahresListe = [];
-  function jahresMat(sommer, schnee, regen, art) {
+  // glanz: bei Regen nass glänzend (Straßen, Dächer, Decks)
+  function jahresMat(sommer, schnee, regen, art, glanz) {
     var m = new T.MeshStandardMaterial({ color: sommer, roughness: 0.95, side: T.DoubleSide });
-    jahresListe.push({ m: m, f: [sommer, schnee || '#e6ecef', regen] });
+    jahresListe.push({ m: m, f: [sommer, schnee || '#e6ecef', regen], glanz: glanz });
     if (art) bodenMat(m, art);
     return m;
   }
@@ -135,11 +139,15 @@
       '\ndiffuseColor.rgb *= mix(1.0, mix(0.86, 1.07, smoothstep(0.3, 0.7, satt)), gruen);' : ''));
   }
   function jahreszeit() {
-    jahresListe.forEach(function (e) { e.m.color.set(winter ? e.f[1] : (nass && e.f[2]) || e.f[0]); });
+    jahresListe.forEach(function (e) {
+      var sf = e.m.userData.saison && e.m.userData.saison[saison];
+      e.m.color.set(winter ? e.f[1] : (nass && e.f[2]) || sf || e.f[0]);
+      if (e.glanz) e.m.roughness = nass && !winter ? 0.32 : 0.95;
+    });
   }
   var BM = {
-    wiese: jahresMat('#6a8150', '#dfe6ea', null, 'gras'), beton: jahresMat('#9a9b98', '#dde3e7', '#767876', 'beton'),
-    teer: jahresMat('#55585b', '#c3cad0', '#3f4245', 'teer'), rasen: jahresMat('#708a4f', '#e8eef1', null, 'rasen'),
+    wiese: jahresMat('#6a8150', '#dfe6ea', null, 'gras'), beton: jahresMat('#9a9b98', '#dde3e7', '#767876', 'beton', true),
+    teer: jahresMat('#55585b', '#c3cad0', '#3f4245', 'teer', true), rasen: jahresMat('#708a4f', '#e8eef1', null, 'rasen'),
     acker: jahresMat('#86754d', '#e3e8eb', null, 'acker'), garten: jahresMat('#68844a', '#e8eef1', null, 'gras'),
     deich: jahresMat('#6a844c', '#e3e9ec', null, 'gras'),
     hecke: jahresMat('#3f6236', '#e8eef1'), krone: jahresMat('#557a3e', '#e3e9ec'), nadel: jahresMat('#2f4a32', '#d5dde0'),
@@ -301,6 +309,9 @@
   }
   // Laubbaum aus drei Kronenballen (Farbe je Baum etwas anders)
   var KRONEN = [BM.krone, jahresMat('#47693a', '#e3e9ec'), jahresMat('#6d8946', '#e3e9ec')];
+  [['#6f9a45', '#b8772f'], ['#5e8a3e', '#9a5a2a'], ['#86a552', '#c99a3a']].forEach(function (f, i) { KRONEN[i].userData.saison = { fruehling: f[0], herbst: f[1] }; });
+  BM.hecke.userData.saison = { herbst: '#7a6a34' };
+  BM.wiese.userData.saison = { herbst: '#71784a' };
   function baum(x, y, gr, ziel) {
     var m = KRONEN[Math.floor(zufall(x * 3.1 + y * 0.7) * 3)];
     walze(x, y, 0, gr * 1.1, gr * 0.1, mat('#5a4636'), ziel);
@@ -313,8 +324,25 @@
 
   /* ---------- Landschaft rund um Werft und Ort: Felder, Hecken, Wäldchen ----- */
   var feldMats = {};
-  function feldMat(farbe) { return feldMats[farbe] || (feldMats[farbe] = jahresMat(farbe, '#e3e8eb', null, 'feld')); }
+  function feldMat(farbe) {
+    if (!feldMats[farbe]) {
+      feldMats[farbe] = jahresMat(farbe, '#e3e8eb', null, 'feld');
+      feldMats[farbe].userData.saison = FELD_SAISON[farbe];
+    }
+    return feldMats[farbe];
+  }
   var feldFarben = ['#7d9452', '#a19c58', '#86704b', '#6c8a4b', '#ad9f62', '#748c48'];
+  // Jahreszeiten (KW aus dem Spielkalender, Schnee kommt vom Wetter): Raps blüht im Frühling, im Herbst
+  // sind die Felder abgeerntet und gepflügt und das Laub färbt sich
+  var SAISON = { fruehling: [16, 21], herbst: [40, 47] };
+  var FELD_SAISON = {
+    '#a19c58': { fruehling: '#e8d12a', herbst: '#7a6446' }, '#ad9f62': { fruehling: '#9bb35a', herbst: '#a88a52' },
+    '#7d9452': { herbst: '#8a7a4c' }, '#748c48': { fruehling: '#dcc62c', herbst: '#6f5c40' }
+  };
+  function saisonVon(s) {
+    var kw = WT.Logic.kalender(s.woche).kw;
+    return Object.keys(SAISON).filter(function (k) { return kw >= SAISON[k][0] && kw <= SAISON[k][1]; })[0] || '';
+  }
   // Viele Bäume auf einmal: je Kachel von 1200 × 1200 ein Körper für Stämme, Kronen und Nadelbäume.
   // Die Kacheln sorgen dafür, dass nur Bäume im Bild (und im Schattenbereich) gezeichnet werden.
   var BAUM_GEO = null;
@@ -509,7 +537,7 @@
   function gebaeude(r, z0, h, wand, dach, lang, kurz, reihen, ziel, rund, dunkel) {
     var seiteL = lang ? fensterMat(wand, lang, reihen, rund, !dunkel) : mat(wand);
     var seiteK = kurz ? fensterMat(wand, kurz, reihen, rund, !dunkel) : mat(wand);
-    var k = new T.Mesh(rundForm(r[2] - r[0], r[3] - r[1], h, true), [seiteK, seiteK, seiteL, seiteL, mat(dach), mat(dach)]);
+    var k = new T.Mesh(rundForm(r[2] - r[0], r[3] - r[1], h, true), [seiteK, seiteK, seiteL, seiteL, jahresDach(dach), mat(dach)]);
     k.scale.set(r[2] - r[0], r[3] - r[1], h);
     k.position.set((r[0] + r[2]) / 2, -(r[1] + r[3]) / 2, z0 + h / 2);
     return setzen(k, ziel);
@@ -581,9 +609,11 @@
         'mapN2.xy *= normalScale * 0.6;\n' +
         'normal = normalize(normal + tbn * vec3(mapN2.xy, 0.0));');
     };
-    var wasser = new T.Mesh(new T.PlaneGeometry(M.UFER - K + 20, 12000), wasserMat);
+    var wasser = wasserFlaeche = new T.Mesh(new T.PlaneGeometry(M.UFER - K + 20, 12000), wasserMat);
     wasser.position.set((K + M.UFER) / 2, 0, M.WZ);
     setzen(wasser, g, false);
+    // Nasser, dunkler Streifen mit Algen an Kaimauer und Ufer: bei Ebbe sichtbar
+    kasten(M.UFER - 0.1, -6000, M.WZ - GEZEIT.hub, M.UFER + 0.3, 6000, M.WZ + GEZEIT.hub * 0.8, mat('#4a4636'), g);
     kasten(K - 30, -6000, -60, M.UFER + 30, 6000, M.WZ - 25, mat('#2a3a40'), g);   // Flussbett
     flaeche(M.UFER, -6000, 9000, 6000, [], 0, BM.wiese, g);
     kasten(M.UFER - 3, -6000, M.WZ - 20, M.UFER, 6000, 0.2, mat('#6e6a5e'), g);
@@ -592,7 +622,10 @@
     var kanten = [-6000];
     M.HALLEN.forEach(function (h) { kanten.push(h.g.y0, h.g.y1); });
     kanten.push(6000);
-    for (var k = 0; k < kanten.length; k += 2) kasten(K - 3, kanten[k], M.WZ - 25, K, kanten[k + 1], 0.2, mat('#5d636a'), g);
+    for (var k = 0; k < kanten.length; k += 2) {
+      kasten(K - 3, kanten[k], M.WZ - 25, K, kanten[k + 1], 0.2, mat('#5d636a'), g);
+      kasten(K - 3.4, kanten[k], M.WZ - GEZEIT.hub, K - 3, kanten[k + 1], M.WZ + GEZEIT.hub * 0.8, mat('#2c3328'), g);   // nasser Streifen
+    }
     // Deich und Felder hinter dem Ort, Fehnkanal
     var D = M.DEICH;
     prisma([[D.x0, 0], [D.k0, D.h], [D.k1, D.h], [D.x1, 0]], 'y', -6000, D.y, BM.deich, g);
@@ -624,7 +657,7 @@
     // Haus der Reedereien: Backstein-Kontorhaus mit Satteldach und drei Fahnen an der Straße
     var RE = M.REEDEREIEN, ry = (RE.y0 + RE.y1) / 2;
     gebaeude([RE.x0, RE.y0, RE.x1, RE.y1], 0, RE.h, '#8e4a38', '#3f4a52', 9, 5, 2, g);
-    prisma([[RE.y0 - 2, RE.h], [RE.y1 + 2, RE.h], [ry, RE.h + 16]], 'x', RE.x0 - 2, RE.x1 + 2, mat('#3f4a52'), g);
+    prisma([[RE.y0 - 2, RE.h], [RE.y1 + 2, RE.h], [ry, RE.h + 16]], 'x', RE.x0 - 2, RE.x1 + 2, jahresDach('#3f4a52'), g);
     kasten(RE.x0 + 45, RE.y0 - 8, 9, RE.x0 + 70, RE.y0, 10, mat('#3f4a52'), g);   // Vordach
     ['#2e5d8c', '#e9e5da', '#b03a2e'].forEach(function (farbe, i) {
       var fx = RE.x0 + 12 + i * 14;
@@ -640,7 +673,7 @@
     zone(z, 'sozial', SO.x0, SO.y0, 0, SO.x1, SO.y1, SO.h);
     var F = M.FERTIGUNG, fy = (F.y0 + F.y1) / 2;
     gebaeude([F.x0, F.y0, F.x1, F.y1], 0, F.h - 12, '#9fb0bd', '#7d8a94', 14, 0, 1, g);
-    prisma([[F.y0 - 1, F.h - 12], [F.y1 + 1, F.h - 12], [fy, F.h]], 'x', F.x0 - 1, F.x1 + 1, mat('#6f7c86'), g);
+    prisma([[F.y0 - 1, F.h - 12], [F.y1 + 1, F.h - 12], [fy, F.h]], 'x', F.x0 - 1, F.x1 + 1, jahresDach('#6f7c86'), g);
     kasten(F.x1, fy - 18, 0, F.x1 + 0.6, fy + 18, 30, mat('#3d4248'), g);   // großes Tor
     zone(z, 'fertigung', F.x0, F.y0, 0, F.x1, F.y1, F.h);
     var S = M.STAHL;
@@ -802,7 +835,9 @@
     return g;
   }
   var dachCache = {};
-  function jahresDach(farbe) { return dachCache[farbe] || (dachCache[farbe] = jahresMat(farbe, '#eef2f4')); }
+  function jahresDach(farbe) {
+    return dachCache[farbe] || (dachCache[farbe] = jahresMat(farbe, '#eef2f4', '#' + new T.Color(farbe).multiplyScalar(0.72).getHexString(), null, true));
+  }
 
   function haus(h, g) {
     var x0 = h.x, y0 = h.y, x1 = h.x + h.w, y1 = h.y + h.d;
@@ -920,19 +955,30 @@
       kasten(-52, -7, zk - 10, -38, 7, zk + 4, mat('#6b6f73'), dreh);       // Gegengewicht
       kasten(-1.5, -1.5, zk + 4, 1.5, 1.5, zk + 26, farbe, dreh);
       var seil = kasten(-0.3, -0.3, 0, 0.3, 0.3, 1, mat('#222222'), dreh);
-      // Last am Haken: Ausrüstungsteil (Kiste oder Maschine) unter einer gelben Traverse mit Anschlagseilen
-      var last = new T.Group();
-      kasten(-6, -5, 0, 6, 5, 8, mat(k.kai ? '#8a6d3b' : '#3f7f6a'), last);
-      kasten(-6.5, -5.5, 0, 6.5, 5.5, 1.2, mat('#3d4248'), last);   // Sockel
+      // Last am Haken: je Gewerk ein anderes Ausrüstungsteil unter einer gelben Traverse mit Anschlagseilen
+      var last = new T.Group(), teile = {};
       kasten(-7, -0.8, 11.5, 7, 0.8, 12.7, mat('#e0a526'), last);   // Traverse
       [-5, 5].forEach(function (x) { kasten(x - 0.2, -0.2, 8, x + 0.2, 0.2, 11.5, mat('#222222'), last); });
+      AUSRUEST_TEILE.forEach(function (g) { teile[g] = new T.Group(); last.add(teile[g]); });
+      kasten(-6.5, -5, 0, 6.5, 5, 1.2, mat('#3d4248'), teile.maschine);    // Motor auf Grundrahmen
+      kasten(-6, -4, 1.2, 6, 4, 6.5, mat('#4f6b5a'), teile.maschine);
+      kasten(-4, -2.5, 6.5, 3, 2.5, 8, mat('#6d747a'), teile.maschine);
+      kasten(3.5, -3, 1.2, 6.5, 3, 5, mat('#b03a2e'), teile.maschine);
+      [-3.4, 3.4].forEach(function (x) {                                // zwei Kabeltrommeln
+        walze(x, -2.5, 0, 7, 3.2, mat('#8a6d3b'), teile.elektro);
+        walze(x, -2.5, 1, 6, 3.35, mat('#2b2f33'), teile.elektro);
+      });
+      kasten(-6, -3, 0, 6, 3, 8.5, mat('#a3abb3'), teile.technik);      // Schaltschrank-Reihe
+      [-3, 0, 3].forEach(function (x) { kasten(x - 1.3, 3, 1.5, x + 1.3, 3.2, 7.5, mat('#2f6fb0'), teile.technik); });
+      kasten(-6.5, -4.5, 0, 6.5, 4.5, 7.5, mat('#ecebe6'), teile.innenausbau);   // Kabinenmodul mit Fensterband
+      kasten(-5.5, 4.4, 3, 5.5, 4.7, 5.5, mat('#3b5566'), teile.innenausbau);
       dreh.add(last);
       fluter = fluter || lampenMat('#fff3d6');   // Flutlichter unter dem Ausleger, nachts an
       [0.45, 0.8].forEach(function (a) { kasten(reich * a - 2.5, -2.5, zk - 3, reich * a + 2.5, 2.5, zk - 1, fluter, dreh); });
       var warn = new T.MeshStandardMaterial({ color: '#5a1a10', emissive: '#ff3c28', emissiveIntensity: 0 });
       kasten(-1.5, -1.5, zk + 26, 1.5, 1.5, zk + 28, warn, dreh);
       g.add(dreh);
-      return { k: k, dreh: dreh, seil: seil, last: last, reich: reich, zk: zk, warn: warn };
+      return { k: k, dreh: dreh, seil: seil, last: last, teile: teile, reich: reich, zk: zk, warn: warn };
     });
     hallenZonen = z;
     return g;
@@ -1006,25 +1052,75 @@
     return { x: x, haken: haken == null ? oben : haken, last: traegt, stapel: Math.min(3, rest) - (traegt ? 1 : 0) };
   }
 
+  // Pierkran im Takt: am Pier anschlagen, heben, zum Schiff schwenken, an Deck absetzen, zurück.
+  // Das Teil passt zum Gewerk, das gerade am Schiff arbeitet (reihum, wenn mehrere arbeiten).
+  var AUSRUEST_TEILE = ['maschine', 'elektro', 'technik', 'innenausbau'];
+  var PIER_TAKT = [['anschlagen', 1.2], ['heben', 1.6], ['hin', 0], ['senken', 1.4], ['loesen', 1], ['auf', 1.2], ['zurueck', 0]];
+  function kraneZiel(s, e) {
+    var k = e.k, ziel = null;
+    amKai.forEach(function (a) {
+      var p = a.p;
+      if (!a.liegt || p.gestoppt || (p.phase !== 'ausruestung' && p.phase !== 'nachbesserung')) return;
+      if (s.docks.length > 1 && (p.kai || 0) !== k.kai) return;
+      var gewerke = AUSRUEST_TEILE.filter(function (g) { return p.arbeit[g] && I.anteil(p, g) < 1; });
+      if (!gewerke.length) gewerke = ['technik'];   // Nachbesserung: Ersatzteile
+      ziel = { m: a.m, gewerke: gewerke };
+    });
+    return ziel;
+  }
   function kraeneAnimieren(s) {
+    var dA = Math.max(0, Math.min(1, zt.animT - (kraeneAnimieren.t == null ? zt.animT : kraeneAnimieren.t)));
+    kraeneAnimieren.t = zt.animT;
     kraene.forEach(function (e) {
-      var k = e.k;
-      var arbeit = s.projekte.some(function (p) {
-        return (p.phase === 'ausruestung' || p.phase === 'nachbesserung') && !p.gestoppt && (s.docks.length < 2 || (p.kai || 0) === k.kai);
-      });
-      var w = k.w0 + Math.sin(zt.animT * 0.12 + k.kai * 2) * (arbeit ? 0.45 : 0.05);
+      var k = e.k, ziel = kraneZiel(s, e), tk = e.takt;
+      var ruheW = k.w0 + Math.sin(zt.animT * 0.12 + k.kai * 2) * 0.05, ruheR = e.reich - 20;
+      var w = ruheW, r = ruheR, haken = e.zk - 30, traegt = false;
+      if (ziel || tk) {
+        if (!tk) {   // neuer Takt: Teil am Pier (landseitig neben dem Kran), Ziel an Deck nahe beim Kran
+          var m = ziel.m, n = (e.zaehler = (e.zaehler || 0) + 1);
+          var tx = Math.max(m.x + 15, Math.min(m.x + m.L - 15, k.x + ((n * 37) % 80) - 40));
+          var ty = m.y + ((n * 13) % 3 - 1) * m.B * 0.2, ax = k.x - 38, ay = k.y;
+          tk = e.takt = { schritt: 0, t: 0, teil: ziel.gewerke[n % ziel.gewerke.length],
+            w0: Math.atan2(ay - k.y, ax - k.x), r0: Math.hypot(ax - k.x, ay - k.y),
+            w1: Math.atan2(ty - k.y, tx - k.x), r1: Math.min(e.reich - 4, Math.hypot(tx - k.x, ty - k.y)),
+            z1: m.zk + m.top + 1 };
+          tk.weg = Math.max(1.5, Math.abs(winkelDiff(tk.w1, tk.w0)) * 2.2);
+        }
+        tk.t += dA;
+        var schritt = PIER_TAKT[tk.schritt], dauer = schritt[1] || tk.weg;
+        if (tk.t >= dauer) {
+          tk.t -= dauer; tk.schritt++;
+          if (tk.schritt >= PIER_TAKT.length) { e.takt = null; tk.schritt = PIER_TAKT.length - 1; tk.t = dauer; }
+        }
+        var name = PIER_TAKT[tk.schritt][0], f = Math.min(1, tk.t / (PIER_TAKT[tk.schritt][1] || tk.weg));
+        var glatt = f * f * (3 - 2 * f), oben = Math.min(e.zk - 30, 125), unten = 3;
+        var beiPier = name === 'anschlagen' || name === 'heben';
+        if (name === 'hin' || name === 'zurueck') {
+          var von = name === 'hin' ? 0 : 1, nach = 1 - von;
+          w = [tk.w0, tk.w1][von] + winkelDiff([tk.w1, tk.w0][von], [tk.w0, tk.w1][von]) * glatt;
+          r = [tk.r0, tk.r1][von] + ([tk.r0, tk.r1][nach] - [tk.r0, tk.r1][von]) * glatt;
+          haken = oben;
+        } else {
+          w = beiPier ? tk.w0 : tk.w1; r = beiPier ? tk.r0 : tk.r1;
+          haken = { anschlagen: unten, heben: unten + (oben - unten) * glatt, senken: oben + (tk.z1 - oben) * glatt,
+            loesen: tk.z1, auf: tk.z1 + (oben - tk.z1) * glatt }[name];
+        }
+        traegt = name === 'heben' || name === 'hin' || name === 'senken' || (name === 'anschlagen' && f > 0.5) || (name === 'loesen' && f < 0.5);
+        if (!ziel && !traegt && (name === 'anschlagen' || name === 'zurueck')) e.takt = null;   // Arbeit vorbei: Takt endet ohne Last
+        AUSRUEST_TEILE.forEach(function (g) { e.teile[g].visible = g === tk.teil; });
+      }
       e.dreh.rotation.z = -w;
-      var haken = arbeit ? 70 + Math.sin(zt.animT * 0.5 + k.kai) * 40 : e.zk - 30;
-      seilSetzen(e.seil, e.reich - 20, 0, e.zk, haken + 12);
-      e.last.visible = arbeit;
-      e.last.position.set(e.reich - 20, 0, haken + 6);
+      seilSetzen(e.seil, r, 0, e.zk, haken + 12);
+      e.last.visible = traegt;
+      e.last.position.set(r, 0, haken);
       e.warn.emissiveIntensity = hell < 0.55 && Math.sin(zt.echtT * 3 + 1 + k.kai) > 0 ? 3 : 0;
       if (hell < 0.45) [0.45, 0.8].forEach(function (a) {   // Lichtschein der Flutlichter (Ausleger dreht um -w)
-        var r = e.reich * a;
-        lichtPunkt(k.x + Math.cos(w) * r, k.y + Math.sin(w) * r, e.zk - 3, 22, 'rgba(255,240,205,0.5)');
+        var rr = e.reich * a;
+        lichtPunkt(k.x + Math.cos(w) * rr, k.y + Math.sin(w) * rr, e.zk - 3, 22, 'rgba(255,240,205,0.5)');
       });
     });
   }
+  function winkelDiff(nach, von) { return Math.atan2(Math.sin(nach - von), Math.cos(nach - von)); }
 
   // Blocklager: fertige Blöcke warten auf die Montage im Dock
   function blocklager(s) {
@@ -1255,7 +1351,7 @@
     us.push(sicht);
     var rand = us.map(function (u) { return new T.Vector2(u * m.L, -M.breite(u, 1) * m.B / 2); })
       .concat(us.slice().reverse().map(function (u) { return new T.Vector2(u * m.L, M.breite(u, 1) * m.B / 2); }));
-    var deck = setzen(new T.Mesh(new T.ShapeGeometry(new T.Shape(rand)), mat(st.lackiert ? '#5b6168' : '#7d6a5e', { side: T.DoubleSide })), g);
+    var deck = setzen(new T.Mesh(new T.ShapeGeometry(new T.Shape(rand)), jahresDach(st.lackiert ? '#5b6168' : '#7d6a5e')), g);   // Schnee und Nässe wie Dächer
     deck.position.z = m.top;
     prisma(querschnitt(m, 0.001, 1), 'x', -0.4, 0.3, mat(far.rumpf), g);
     if (sicht < 0.999) prisma(querschnitt(m, sicht, 1), 'x', sicht * m.L - 0.3, sicht * m.L + 0.3, mat('#3b3f44'), g);
@@ -1448,7 +1544,7 @@
       var t = zt.echtT, v = e.t != null && t > e.t ? Math.hypot(m.x - e.px, m.y - e.py) / (t - e.t) : 0;
       e.fahrt = (e.fahrt || 0) + (I.klemm(v / 25, 0, 1) - (e.fahrt || 0)) * 0.1;
       e.px = m.x; e.py = m.y; e.t = t;
-      sm.ring.visible = Math.abs(m.zk + sm.hoehe - M.WZ) < 1.5;
+      sm.ring.visible = Math.abs(m.zk + sm.hoehe - M.WZ - gezeit()) < 1.5;
       sm.welle.visible = sm.ring.visible && e.fahrt > 0.05;
       sm.welle.scale.set(0.4 + e.fahrt * 0.6, 0.6 + e.fahrt * 0.6, 1);
     }
@@ -1482,7 +1578,7 @@
       welt3.add(s);
     }
     s.visible = true;
-    s.position.set(x, -y, M.WZ + Math.sin(zt.echtT * 2 + nr) * 0.6);
+    s.position.set(x, -y, M.WZ + gezeit() + Math.sin(zt.echtT * 2 + nr) * 0.6);
     s.rotation.z = -h;
   }
 
@@ -1586,6 +1682,14 @@
       schiffZeigen('dock' + i + ':' + e.p.id, e.m, e.st, 0, benutzt);
       imDock.push({ i: i, p: e.p, m: e.m, st: e.st });
     });
+    // Blaues Flackern an der Schweißstelle, nachts kräftiger; steht das Spiel, ruht auch der Schweißer
+    licht.schweissen.forEach(function (l, i) {
+      var e = imDock.filter(function (d) { return d.i === i; })[0], st = e && e.st;
+      if (!st || !st.schweissen || !zt.funkenTempo || Math.random() < 0.25) { l.intensity = 0; return; }
+      var m = e.m;
+      l.position.copy(V(m.x + m.L * st.schweissen, m.y + m.B / 2 + 4, m.zk + m.top * (0.4 + 0.4 * Math.random())));
+      l.intensity = (0.5 + Math.random()) * (10 + 40 * (1 - hell));
+    });
     if (aus) {
       var a = aus;
       schiffZeigen('aus:' + (a.p ? a.p.id : 0), a.m, a.st, 0, benutzt);
@@ -1602,7 +1706,7 @@
       else if (Math.abs(ziel - r.d) > 1) { r.d += I.klemm(ziel - r.d, -v, v); faehrt = true; }
       if (r.d > WEG_ENDE - 5) return;
       var h = aufWeg(m, r.y, r.d);
-      m.zk = M.kielSchwimmend(m) + Math.sin(zt.echtT * 1.6 + p.id) * (s.wetter === 'sturm' ? 2.2 : 0.8);
+      m.zk = M.kielSchwimmend(m) + gezeit() + Math.sin(zt.echtT * 1.6 + p.id) * (s.wetter === 'sturm' ? 2.2 : 0.8);
       m.name = p.name;
       var st = I.zustandFuer(p, z);
       st.rauch = faehrt || p.phase === 'probefahrt';
@@ -1613,16 +1717,82 @@
       if (faehrt) mitSchleppern(m, h);
     });
     geister = geister.filter(function (gs, k) {
-      gs.d += 150 * dt;
+      if (!gs.taufe) gs.d += 150 * dt;
       var m = M.masse(gs.typ, 0, 0, 0), h = aufWeg(m, gs.y, gs.d);
-      m.zk = M.kielSchwimmend(m);
+      m.zk = M.kielSchwimmend(m) + gezeit();
       schiffZeigen('geist' + gs.nr, m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true, flagge: true, rauch: true }, h, benutzt);
+      if (gs.taufe) taufeSchritt(gs, m);
       mitSchleppern(m, h);
       return gs.d < WEG_ENDE;
     });
     Object.keys(modelle).forEach(function (id) { if (!benutzt[id]) modellWeg(id); });
     for (var n = schlepperNr; n < schlepperPool.length; n++) schlepperPool[n].visible = false;
     return dynZonen;
+  }
+
+  /* ---------- Schiffstaufe bei der Ablieferung ------------------------------
+     Das Schiff bleibt am Pier, bis die Taufe vorbei ist: Wimpelkette über Bug, Mast und Heck,
+     Flasche am Seil schwingt gegen den Bug und zerschellt, dann Horn und Ablegen.
+     Läuft in Spielzeit: Während der Ablieferungsbericht offen ist, wartet die Taufe. */
+  var TAUFE = { warten: 1.5, schwung: 1, nachher: 2.5 };
+  var WIMPEL = ['#d23b2e', '#f2c230', '#2f6fb0', '#f4f2ec', '#3f9a54'];
+  function taufeSchritt(gs, m) {
+    var tk = gs.taufe, e = modelle['geist' + gs.nr];
+    if (!e) return;
+    var u = 0.93, bug = { x: m.x + m.L * u, y: m.y - M.breite(u, 0.8) * m.B / 2, z: m.zk + 0.75 * m.top };
+    var dreh = { x: bug.x, y: bug.y - 14, z: bug.z + 22 }, laenge = Math.hypot(14, 22), treffWinkel = Math.atan2(14, 22);
+    if (!tk.gruppe) {
+      tk.t = 0; tk.letzt = zt.animT;
+      // Wimpelkette am Schiffsmodell, fährt danach mit hinaus
+      var w = new T.Group(), pkt = [[m.L, m.top + 2], [m.L * 0.82, oben(m, 0.82).z + 10], [m.L * 0.2, oben(m, 0.2).z + 10], [0, m.top + 2]];
+      for (var a = 0; a < 3; a++) {
+        var n = Math.max(6, Math.round(Math.abs(pkt[a + 1][0] - pkt[a][0]) / 4));
+        for (var i = 0; i < n; i++) {
+          var q = i / n, x = pkt[a][0] + (pkt[a + 1][0] - pkt[a][0]) * q, z = pkt[a][1] + (pkt[a + 1][1] - pkt[a][1]) * q - Math.sin(q * Math.PI) * 3;
+          kasten(x - 1.2, -0.15, z - 3, x + 1.2, 0.15, z, mat(WIMPEL[(a * 7 + i) % WIMPEL.length]), w);
+        }
+      }
+      e.gruppe.add(w);
+      // Taufgalgen auf dem Pier mit Flasche am Seil
+      tk.gruppe = new T.Group();
+      kasten(dreh.x - 0.8, dreh.y - 0.8, 2, dreh.x + 0.8, dreh.y + 0.8, dreh.z + 1, mat('#e9e5da'), tk.gruppe);
+      tk.seil = kasten(-0.12, -0.12, 0, 0.12, 0.12, 1, mat('#222222'), tk.gruppe);
+      tk.flasche = new T.Group();
+      walze(0, 0, -3.2, 0, 0.9, mat('#2e6b3a', { roughness: 0.15 }), tk.flasche);
+      walze(0, 0, 0, 1.4, 0.35, mat('#2e6b3a', { roughness: 0.15 }), tk.flasche);
+      walze(0, 0, -2.4, -1.2, 0.95, mat('#f4f2ec'), tk.flasche);   // Etikett
+      tk.flasche.scale.setScalar(2);
+      tk.gruppe.add(tk.flasche);
+      welt3.add(tk.gruppe);
+    }
+    tk.t += Math.max(0, Math.min(0.5, zt.animT - tk.letzt)); tk.letzt = zt.animT;
+    var t = tk.t - TAUFE.warten, f = I.klemm(t / TAUFE.schwung, 0, 1);
+    var winkel = t < 0 ? -0.55 + Math.sin(zt.echtT * 1.3) * 0.05 : -0.55 + (treffWinkel + 0.55) * f * f;
+    var fy = dreh.y + Math.sin(winkel) * laenge, fz = dreh.z - Math.cos(winkel) * laenge;
+    tk.flasche.position.set(bug.x, -fy, fz);
+    tk.flasche.rotation.x = -winkel;
+    tk.flasche.visible = f < 1;
+    tk.seil.visible = f < 1;
+    if (f < 1) { tk.seil.position.set(bug.x, -(dreh.y + fy) / 2, (dreh.z + fz) / 2); tk.seil.scale.set(0.24, 0.24, laenge); tk.seil.rotation.x = -winkel; }
+    if (f >= 1 && !tk.zerschellt) {
+      tk.zerschellt = true;
+      var b = bild(bug.x, bug.y, bug.z);
+      if (b) { I.funken(b[0], b[1], 30); I.konfetti(b[0], b[1] - 30, 120); }
+      I.klang('klonk'); I.klang('jubel');
+    }
+    if (tk.t > TAUFE.warten + TAUFE.schwung + 0.6 && !tk.horn) { tk.horn = true; I.klang('horn'); }
+    if (tk.t > TAUFE.warten + TAUFE.schwung + TAUFE.nachher) {
+      welt3.remove(tk.gruppe);
+      tk.gruppe.traverse(function (o) { if (o.geometry && !o.geometry.userData.geteilt) o.geometry.dispose(); });
+      gs.taufe = null;
+    }
+  }
+  function taufeOrt() {
+    var g = geister.filter(function (gs) { return gs.taufe; })[0];
+    if (!g) return null;
+    var m = M.masse(g.typ, 0, 0, 0);
+    aufWeg(m, g.y, g.d);
+    return { x: m.x + m.L * 0.93, y: M.PIER.y0 + 4, L: m.L, xs: m.x };
   }
 
   /* ---------- Himmel, Licht, Wetter ---------------------------------------- */
@@ -1698,6 +1868,12 @@
     licht.mond.target = licht.sonne.target;
     licht.himmel = new T.HemisphereLight('#bcd8ef', '#5a6b4a', 0.8);
     welt3.add(licht.sonne, licht.sonne.target, licht.mond, licht.himmel);
+    // Schweißlicht je Dockhalle: feste Anzahl Lichter (sonst müssten alle Shader neu übersetzt werden), aus = Stärke 0
+    licht.schweissen = M.HALLEN.map(function () {
+      var l = new T.PointLight('#8fc0ff', 0, 230, 1);
+      welt3.add(l);
+      return l;
+    });
   }
 
   // Schattenbereich folgt der Kamera: nah herangezoomt werden die Schatten schärfer
@@ -1831,13 +2007,29 @@
   // Kamera auf einen Weltpunkt (x, y) mit Abstand ab richten (Testwerkzeuge)
   function blick(x, y, ab) { if (kam.soll) { kam.soll.x = x; kam.soll.y = y; kam.soll.ab = ab; selbst(); } }
   // Beim Ausdocken fährt die Kamera mit dem Schiff mit, danach zurück (außer der Spieler steuert selbst)
-  function kameraAusdocken(aus) {
-    if (aus && !kam.vorher) { kam.vorher = Object.assign({}, kam.soll); kam.selbst = false; }
-    if (aus && !kam.selbst) {
-      kam.soll.x = aus.m.x + aus.m.L / 2; kam.soll.y = aus.m.y;
-      kam.soll.ab = Math.min(kam.vorher.ab, kam.start.ab * 0.7);
+  // Kino-Kamera: beim Ausdocken immer, bei Taufe und Probefahrt nach Einstellung („kino“).
+  // Fährt nur, solange du die Kamera nicht selbst bewegst; danach geht sie zurück, wo sie war.
+  function kinoAn() { var e = WT.Main && WT.Main.einstellungen && WT.Main.einstellungen(); return !e || e.kino !== false; }
+  function kinoZiel(aus) {
+    if (aus) return { x: aus.m.x + aus.m.L / 2, y: aus.m.y, ab: 0.7 };
+    if (!kinoAn()) return null;
+    var t = taufeOrt();
+    if (t) return { x: t.x - 25, y: t.y + 25, ab: 0.32, az: 1.05, el: -0.12 };
+    var f = amKai.filter(function (a) { return a.p.phase === 'probefahrt' && !a.liegt; })[0];
+    if (f) return { x: f.m.x + f.m.L / 2, y: f.m.y, ab: 0.55, el: -0.08, dreh: 0.05 };
+    return null;
+  }
+  function kameraKino(aus, dt) {
+    var z = kinoZiel(aus);
+    if (z && !kam.vorher) { kam.vorher = Object.assign({}, kam.soll); kam.selbst = false; }
+    if (z && !kam.selbst) {
+      kam.soll.x = z.x; kam.soll.y = z.y;
+      kam.soll.ab = Math.min(kam.vorher.ab, kam.start.ab * z.ab);
+      if (z.az != null) kam.soll.az = kam.az + winkelDiff(z.az, kam.az);
+      if (z.dreh) kam.soll.az += z.dreh * dt;
+      if (z.el) kam.soll.el = Math.max(0.35, kam.vorher.el + z.el);
     }
-    if (!aus && kam.vorher) {
+    if (!z && kam.vorher) {
       if (!kam.selbst) kam.soll = kam.vorher;
       kam.vorher = null;
     }
@@ -1967,8 +2159,8 @@
     if (!bereit()) return false;
     zt = I.zeit(); hell = z.hell;
     letzteAnimT = zt.animT;
-    var w = s.wetter === 'schnee', n = wetter.draussen < 0.9 && !w;
-    if (w !== winter || n !== nass) { winter = w; nass = n; jahreszeit(); }
+    var w = s.wetter === 'schnee', n = wetter.draussen < 0.9 && !w, sz = saisonVon(s);
+    if (w !== winter || n !== nass || sz !== saison) { winter = w; nass = n; saison = sz; jahreszeit(); }
     var stand = [s.docks.length, WT.Logic.ausbauStufe(s, 'pier'), WT.Logic.ausbauStufe(s, 'docks')].join('|');
     if (stand !== hallenStand) {
       if (hallenGruppe) welt3.remove(hallenGruppe);
@@ -1986,15 +2178,17 @@
       welt3.add(ortGruppe);
     }
     rotoren.forEach(function (r) { r.rotation.x += dt * 1.1; });
+    if (wasserFlaeche) wasserFlaeche.position.z = M.WZ + gezeit();
+    grafikStufe();
     groesseAnpassen();
     var aus = ausdocken(s, dt);
-    kameraAusdocken(aus);
+    kameraKino(aus, dt);
     kameraBewegen(dt);
     himmelUndLicht(z, wetter, s, dt);
     hallenAnimieren(s, aus);
-    kraeneAnimieren(s);
     blocklager(s);
     var dyn = schiffeZeichnen(s, dt, tempo, aus, z);
+    kraeneAnimieren(s);
     var leben = WT.Leben3D ? WT.Leben3D.schritt(s, dt, z, wetter, aus) : [];   // Fahrzeuge, Leute, Tiere, Verkehr
     zonen = festeZonen.concat(hallenZonen, ortZonen, dyn, leben);
     fertigungFunken(s);
@@ -2006,10 +2200,27 @@
   // Mit Nachbearbeitung (render-3d-nach.js: Umgebungsverdeckung, Farben). Klappt sie auf einem Gerät
   // nicht, wird ab dann einfach direkt gezeichnet.
   var nachAus = false;
+  // Grafikstufe aus den Einstellungen (0 niedrig, 1 mittel, 2 hoch): Auflösung, Schatten, Nachbearbeitung
+  var grafik = -1;
+  function grafikStufe() {
+    var e = WT.Main && WT.Main.einstellungen && WT.Main.einstellungen(), g = e && e.grafik != null ? e.grafik : 2;
+    if (g === grafik) return;
+    grafik = g;
+    var dpr = root.devicePixelRatio || 1;
+    renderer.setPixelRatio(Math.min(dpr, [1, 1.25, 1.5][g]));
+    breite = 0;   // groesseAnpassen rechnet die Bildgröße neu
+    var fein = renderer.capabilities.maxTextureSize >= 8192 && !(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
+    var gr = g === 2 && fein ? 4096 : g === 1 ? 2048 : 1024;
+    licht.sonne.castShadow = g > 0;
+    if (licht.sonne.shadow.mapSize.x !== gr) {
+      licht.sonne.shadow.mapSize.set(gr, gr);
+      if (licht.sonne.shadow.map) { licht.sonne.shadow.map.dispose(); licht.sonne.shadow.map = null; }
+    }
+  }
   function bildZeichnen() {
-    if (WT.Nach3D && !nachAus) {
+    if (WT.Nach3D && !nachAus && grafik > 0) {
       try {
-        WT.Nach3D.zeichnen(renderer, welt3, kamera, { ao: true, staerke: 1.4, radius: I.klemm(kam.ab * 0.012, 4, 30),
+        WT.Nach3D.zeichnen(renderer, welt3, kamera, { ao: grafik === 2, staerke: 1.4, radius: I.klemm(kam.ab * 0.012, 4, 30),
           nebelNah: welt3.fog.near * 0.6, nebelFern: welt3.fog.far * 0.7,
           glanz: 0.1 + 0.3 * (1 - hell), schwelle: 0.8 + 0.6 * hell });   // nachts leuchten Lampen stärker
         return;
@@ -2039,7 +2250,7 @@
   function signal(sig, s) {
     if (sig.typ !== 'ablieferung' || !M) return;
     var r = schiffe[sig.projekt], p = WT.Logic.projekt(s, sig.projekt);
-    geister.push({ nr: geistNr++, typ: sig.typSchiff, d: r ? r.d : 0, y: r ? r.y : M.PIER.y1 + 40 });
+    geister.push({ nr: geistNr++, typ: sig.typSchiff, d: r ? r.d : 0, y: r ? r.y : M.PIER.y1 + 40, taufe: r && r.d < 1 ? {} : null });
     delete schiffe[sig.projekt];
     if (p) delete schiffe[p.id];
   }
@@ -2054,5 +2265,5 @@
       EINHEIT: EINHEIT, KUGEL: KUGEL, rundForm: rundForm, glaetten: glaetten, lampenMat: lampenMat, fensterMat: fensterMat, gebaeude: gebaeude, zufall: zufall,
       zone: zone, bild: bild, lichtPunkt: lichtPunkt, schiffBauen: schiffBauen, wellenKarte: wellenKarte,
       welt3: function () { return welt3; }, lampen: function () { return lampen; },
-      imDock: function () { return imDock; }, amKai: function () { return amKai; } } };
+      imDock: function () { return imDock; }, amKai: function () { return amKai; }, taufeOrt: taufeOrt, gezeit: gezeit, kraene: function () { return kraene; } } };
 })(typeof window !== 'undefined' ? window : globalThis);

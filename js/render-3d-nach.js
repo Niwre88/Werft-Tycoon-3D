@@ -166,9 +166,11 @@
     bild = new T.WebGLRenderTarget(w, h, { type: hdr ? T.HalfFloatType : T.UnsignedByteType, samples: 4 });
     bild.depthTexture = new T.DepthTexture(w, h, T.FloatType);
     aoBild = new T.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { depthBuffer: false });
+    aoWeiss = false;
   }
 
   // Zeichnet die Szene mit Nachbearbeitung. opt: { ao: true/false, radius, nebelNah, nebelFern }
+  var aoWeiss = false;
   function zeichnen(renderer, szene, kamera, opt) {
     if (!aoMat) aufbauen();
     renderer.getDrawingBufferSize(groesse);
@@ -188,7 +190,14 @@
       quad.material = aoMat;
       renderer.setRenderTarget(aoBild);
       renderer.render(quadSzene, quadKamera);
+    } else if (!aoWeiss) {   // ohne Umgebungsverdeckung: Bild einmal weiß füllen (= nichts verdeckt)
+      var alt = renderer.getClearColor(new T.Color()), alpha = renderer.getClearAlpha();
+      renderer.setRenderTarget(aoBild);
+      renderer.setClearColor(0xffffff, 1);
+      renderer.clear(true, false, false);
+      renderer.setClearColor(alt, alpha);
     }
+    aoWeiss = !opt.ao;
     var z = zusammenMat.uniforms;
     if (opt.glanz) leuchten(renderer, opt.schwelle || 1.2);
     z.glanzNah.value = glanz[0].texture;

@@ -175,6 +175,10 @@
   // Beim Ausdocken: Zuschauer auf dem Deich, mit Besucherzentrum viele
   var JACKEN = ['#b03a2e', '#2e5d8c', '#e0b020', '#4f7f4a', '#f2f2f2', '#6b3e8c', '#d9772b'];
   function zuschauer(s) {
+    var t = R.taufeOrt();   // Taufe: Gäste auf dem Pier hinter dem Taufgalgen
+    if (t && hell >= 0.3) for (var k = 0; k < 16; k++) {
+      figur(t.x - 70 + (k % 8) * 7 + (k < 8 ? 0 : 3), t.y + (k < 8 ? 0 : 6), 2, Math.PI / 2, JACKEN[k % JACKEN.length], k % 5 ? null : I.HELM.stahl, 'stehen', k);
+    }
     if (!I.stapellauf() || hell < 0.3) return;
     var D = M.DEICH, n = WT.Logic.ausbauStufe(s, 'besucher') ? 40 : 10;
     for (var i = 0; i < n; i++) {
@@ -382,13 +386,13 @@
         var nr = i * 2 + k, g = boote[nr] || (boote[nr] = bootBauen(b.art));
         var y = EMS.von + ((((b.y + k * lang / 2 + b.v * t - EMS.von) % lang) + lang) % lang);
         var wellen = s.wetter === 'sturm' ? 1.5 : 0.4;
-        stellen(g, b.x, y, M.WZ + Math.sin(t * 1.3 + nr) * wellen, b.v > 0 ? Math.PI / 2 : -Math.PI / 2);
+        stellen(g, b.x, y, M.WZ + R.gezeit() + Math.sin(t * 1.3 + nr) * wellen, b.v > 0 ? Math.PI / 2 : -Math.PI / 2);
         if (hell < 0.5 && b.art !== 'segel') R.lichtPunkt(b.x, y, M.WZ + 26, 9, 'rgba(255,230,170,0.7)');
       });
     });
     bojen.forEach(function (e, i) {
       var b = M.BOJEN[i];
-      e.g.position.z = M.WZ + Math.sin(t * 1.6 + i) * 0.6;
+      e.g.position.z = M.WZ + R.gezeit() + Math.sin(t * 1.6 + i) * 0.6;
       var an = hell < 0.5 && Math.sin(t * 2.2 + i * 1.3) > 0.6;
       e.licht.emissiveIntensity = an ? 3 : 0;
       if (an) R.lichtPunkt(b.x, b.y, M.WZ + 9, 7, b.gruen ? 'rgba(80,255,120,0.9)' : 'rgba(255,70,50,0.9)');
@@ -564,9 +568,48 @@
     });
     parkplaetze.push({ meshes: meshes, teiler: teiler, min: min, max: max });
   }
+  // Schichtwechsel: tagsüber ist die ganze Belegschaft da, nachts nur die Nachtschicht (ein Viertel).
+  // Morgens fahren Autos über die Hauptstraße auf den Parkplatz und die Leute gehen zum Sozialgebäude,
+  // abends umgekehrt. Zeiten als Tagesphase (0.25 = Sonnenaufgang, 0.75 = Sonnenuntergang).
+  var SCHICHT = { kommen: [0.22, 0.31], gehen: [0.84, 0.93], nacht: 0.25 };
+  var SCHICHT_FAHRT = [[-1000, 365], [-340, 365], [-340, 420]];
+  var schichtAutos = [];
+  function schichtAnteil() {
+    var ph = WT.Render.tageszeit().phase, an = I.weich((ph - SCHICHT.kommen[0]) / 0.07), ab = I.weich((ph - SCHICHT.gehen[0]) / 0.07);
+    return SCHICHT.nacht + (1 - SCHICHT.nacht) * an * (1 - ab);
+  }
+  function schichtwechsel() {
+    var ph = WT.Render.tageszeit().phase, benutzt = 0;
+    ['kommen', 'gehen'].forEach(function (art) {
+      var z = SCHICHT[art], f = (ph - z[0]) / (z[1] - z[0]);
+      if (f < 0 || f > 1 || leute < 5) return;
+      var n = Math.min(8, Math.ceil(leute / 25)), L = M.wegLaenge(SCHICHT_FAHRT), G = M.wegLaenge(gang());
+      for (var i = 0; i < n; i++) {
+        var t = f * 1.5 - i * 0.06;
+        if (t > 0 && t < 1) {   // Auto: morgens zum Parkplatz, abends weg
+          var weg = art === 'kommen' ? SCHICHT_FAHRT : SCHICHT_FAHRT.slice().reverse();
+          var q = M.wegPunkt(weg, t * L);
+          var g = schichtAutos[benutzt] || (schichtAutos[benutzt] = teileBauen(M.pkwTeile(M.AUTO[(benutzt * 5 + 2) % M.AUTO.length], false), neueGruppe()));
+          g.visible = true; benutzt++;
+          stellen(g, q.x, q.y, 0, kurs(q));
+          if (hell < 0.55) R.lichtPunkt(q.x + Math.cos(kurs(q)) * 10, q.y + Math.sin(kurs(q)) * 10, 3.5, 12, 'rgba(255,240,200,0.7)');
+        }
+        for (var k = 0; k < 2; k++) {   // je Auto zwei Leute zu Fuß
+          var u = (art === 'kommen' ? f * 1.5 - 0.35 : f * 1.5) - i * 0.06 - k * 0.025;
+          if (u <= 0 || u >= 1) continue;
+          var gw = art === 'kommen' ? gang() : gang().slice().reverse(), r = M.wegPunkt(gw, u * G);
+          figur(r.x + k * 3, r.y, 0, kurs(r), JACKEN[(i * 2 + k) % JACKEN.length], null, 'gehen', zt.echtT + i + k);
+        }
+      }
+    });
+    for (var j = benutzt; j < schichtAutos.length; j++) schichtAutos[j].visible = false;
+  }
+  // Fußweg vom Parkplatz zum Sozialgebäude (hinter dem Werkstor über die Gasse)
+  function gang() { return [[-330, 420], [-330, 380], [-262, 380], [-262, 344], [M.GASSE - 12, 344], [M.GASSE - 12, 296], [122, 296]]; }
   function parkenZeigen() {
+    var anteil = schichtAnteil();
     parkplaetze.forEach(function (p) {
-      var autos = Math.round(I.klemm(leute / p.teiler, p.min, p.max));
+      var autos = Math.round(I.klemm(leute * anteil / p.teiler, p.min * anteil, p.max));
       p.meshes.forEach(function (m) { m.count = autos; });
     });
   }
@@ -854,6 +897,7 @@
     kanalVerkehr(dt);
     wolkenZeigen(s, wetter, dt);
     parkenZeigen();
+    schichtwechsel();
     return ausbauZonen;
   }
 

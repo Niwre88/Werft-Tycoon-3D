@@ -28,6 +28,8 @@
       musikLaut: 0.5,
       eilen: true,            // ruhige Wochen schneller laufen lassen (zeit.eilFaktor)
       stoerfaelle: true,      // Störfälle im Werftbild (stoerfall), die man anklicken muss
+      kino: true,             // Kamera fährt bei Ausdocken, Taufe und Probefahrt selbst mit
+      grafik: 2,              // Grafikstufe: 0 niedrig, 1 mittel, 2 hoch (render-3d.js, render-3d-nach.js)
       pause: {
         ausdocken: true,
         geld: true,

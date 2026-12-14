@@ -702,6 +702,11 @@
       '<h3>Tempo</h3><div class="einst">' +
       '<label><input type="checkbox" data-einst="eilen"' + (E.eilen ? ' checked' : '') + '>Ruhige Wochen schneller (wenn keine Anfrage annehmbar ist, » am Tempoknopf)</label>' +
       '<label><input type="checkbox" data-einst="stoerfaelle"' + (E.stoerfaelle ? ' checked' : '') + '>Störfälle im Werftbild (rechtzeitig anklicken, sonst kostet es)</label></div>' +
+      '<h3>Bild</h3><div class="einst">' +
+      '<label><input type="checkbox" data-einst="kino"' + (E.kino ? ' checked' : '') + '>Kino-Kamera: fährt bei Ausdocken, Taufe und Probefahrt selbst mit</label>' +
+      '<label>Grafik <select data-einst="grafik">' + ['Niedrig (schwache Geräte)', 'Mittel', 'Hoch'].map(function (t, i) {
+        return '<option value="' + i + '"' + (E.grafik === i ? ' selected' : '') + '>' + t + '</option>';
+      }).join('') + '</select></label></div>' +
       '<h3>Ton</h3><div class="einst">' +
       '<label><input type="checkbox" data-einst="ton"' + (E.ton ? ' checked' : '') + '>Töne an (Horn, Kasse, Warnungen)</label>' +
       '<label><input type="checkbox" data-einst="geraeusche"' + (E.geraeusche ? ' checked' : '') + '>Leise Werftgeräusche (Schweißen, Möwen)</label>' +

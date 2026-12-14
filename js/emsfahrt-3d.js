@@ -86,6 +86,32 @@
   }
 
   /* ---------- Landschaft --------------------------------------------------- */
+  // Tageszeit der Werft übernehmen: Abendrot in der goldenen Stunde, dunkler Himmel nachts
+  // (Emsüberführungen laufen oft nachts). dunkel: 0 = Tag, 1 = Nacht
+  function tageszeitWetter(basis) {
+    var Rn = WT.Render, tz = Rn && Rn.tageszeit ? Rn.tageszeit() : { hell: 1 }, abend = Rn && Rn.daemmerung ? Rn.daemmerung(tz) : 0;
+    var dunkel = 1 - tz.hell, c = new T.Color(), mix = function (a, b, f) { return '#' + c.set(a).lerp(new T.Color(b), f).getHexString(); };
+    var w = Object.assign({}, basis, { dunkel: dunkel });
+    w.oben = mix(mix(basis.oben, '#4a4a86', abend * 0.7), '#0b1426', dunkel * 0.9);
+    w.himmel = mix(mix(basis.himmel, '#f2a05a', abend * 0.8), '#1c2740', dunkel * 0.85);
+    w.sonne = basis.sonne * (1 - 0.8 * dunkel);
+    w.sonnenFarbe = mix(mix('#fff3dc', '#ffb070', abend), '#9fb4d8', dunkel);
+    return w;
+  }
+  // Leuchtende Teile am Schiffsmodell (Positionslichter, Topplicht, Fenster) für Nacht und Dämmerung
+  var schiffsLichter = [];
+  function lichterSammeln() {
+    var gesehen = {};
+    schiffsLichter = [];
+    schiff.traverse(function (o) {
+      var m = o.material;
+      if (!m || !m.emissive || gesehen[m.uuid] || (m.emissive.getHex() === 0 && !m.emissiveMap)) return;
+      gesehen[m.uuid] = true;
+      m.userData.fenster = !!m.emissiveMap;
+      schiffsLichter.push(m);
+    });
+  }
+
   function himmelBild() {
     var c = document.createElement('canvas'); c.width = 2; c.height = 256;
     var g = c.getContext('2d'), v = g.createLinearGradient(0, 0, 0, 256);
@@ -498,7 +524,7 @@
     cv = canvas; breite = hoehe = 0; cache = {}; eigen = [];
     schlepper = []; leinen = []; tonnen = []; rotoren = []; zuschauer = []; spur = []; rauch = []; schlamm = [];
     uhr = 0; endeT = 0; kontaktVorher = 0; kam = null;
-    wet = WETTER[w.werte.wetter] || WETTER.wolkig;
+    wet = tageszeitWetter(WETTER[w.werte.wetter] || WETTER.wolkig);
     renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
@@ -508,8 +534,8 @@
     szene.fog = new T.Fog(wet.himmel, 1000, 5000);
     kamera = new T.PerspectiveCamera(50, 1, 2, 9000);
     kamera.up.set(0, 0, 1);
-    szene.add(new T.HemisphereLight(wet.himmel, winter('#55663f', '#b8c0c6'), 1.3));
-    sonne = new T.DirectionalLight('#fff3dc', wet.sonne);
+    szene.add(new T.HemisphereLight(wet.himmel, winter('#55663f', '#b8c0c6'), 1.3 * (1 - 0.7 * wet.dunkel)));
+    sonne = new T.DirectionalLight(wet.sonnenFarbe, wet.sonne);
     sonne.castShadow = true;
     sonne.shadow.mapSize.set(2048, 2048);
     var ab = w.werte.laenge * 0.7 + 70, sc = sonne.shadow.camera;
@@ -525,6 +551,7 @@
     sperrwerkBauen(w);
     zuschauerBauen(w, r);
     schiffBauen(w);
+    lichterSammeln();
     kielBauen();
     rauchUndSchlammBauen();
     return true;
@@ -549,8 +576,10 @@
     rauchZeigen(dt, info.wind || 0);
     schlammZeigen(w, z, dt);
     wellen.offset.set(uhr * 0.004 + (info.wind || 0) * uhr * 0.01, -uhr * 0.02);
+    // Positionslichter und Kabinenfenster leuchten in der Dämmerung und nachts
+    schiffsLichter.forEach(function (m) { m.emissiveIntensity = wet.dunkel > 0.35 ? (m.userData.fenster ? 1.2 : 3) : 0; });
     // Tonnen schaukeln und blinken
-    var an = Math.sin(uhr * 3) > 0.55 ? 2.5 : 0;
+    var an = Math.sin(uhr * 3) > 0.55 ? 2.5 + wet.dunkel * 2 : 0;
     tonnen.lichter[0].emissiveIntensity = an;
     tonnen.lichter[1].emissiveIntensity = Math.sin(uhr * 3 + 1.6) > 0.55 ? 2.5 : 0;
     tonnen.forEach(function (t) { t.rotation.x = Math.sin(uhr * 1.7 + t.userData.p) * 0.08; t.position.z = Math.sin(uhr * 1.3 + t.userData.p) * 0.3 - 0.5; });
