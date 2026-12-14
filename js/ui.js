@@ -25,6 +25,7 @@
     zahnrad: kreis(12, 12, 3) + kreis(12, 12, 6.5) + 'M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
     haken: 'M5 12.5l4.5 4.5L19 7',
     pause: 'M9 6v12M15 6v12',
+    kamera: 'M3.5 8h3.5l2-3h6l2 3h3.5v11h-17z' + kreis(12, 13, 3.6),
     play: 'M8 5l11 7-11 7z',
     vor: 'M3 6l8 6-8 6zM12 6l8 6-8 6z',
     vorvor: 'M1.5 7l6.5 5-6.5 5zM8.75 7l6.5 5-6.5 5zM16 7l6.5 5-6.5 5z',
@@ -177,6 +178,17 @@
         break;
       case 'werft-zu':
         tippZeigen(null);
+        break;
+      case 'foto':
+        fotomodus(!fotoAn);
+        break;
+      case 'foto-rundflug':
+        rundflug = !rundflug;
+        document.querySelector('[data-aktion=foto-rundflug]').classList.toggle('an', rundflug);
+        if (rundflug) rundflugSchritt();
+        break;
+      case 'foto-speichern':
+        fotoSpeichern();
         break;
       case 'zoom':
         if (!bild3d()) break;
@@ -714,6 +726,54 @@
     root.claude.use('downloads').then(function (d) { artefaktSpeicher = d; }, function () { /* bleibt null */ });
   }
 
+  /* ---------- Fotomodus: Werft bildschirmfüllend, Spiel steht, Tageszeit wählbar, Bild als PNG ---------- */
+  var fotoAn = false, rundflug = false, rundflugZeit = 0;
+  function fotomodus(an) {
+    if (!bild3d() || an === fotoAn) return;
+    fotoAn = an;
+    document.body.classList.toggle('fotomodus', an);
+    $('foto-leiste').classList.toggle('versteckt', !an);
+    tippZeigen(null);
+    if (an) $('foto-zeit').value = WT.Render.tageszeit().phase;
+    else { WT.Render.zeitSetzen(null); rundflug = false; document.querySelector('[data-aktion=foto-rundflug]').classList.remove('an'); }
+    WT.Render.groesse();
+    kameraGeaendert();
+  }
+  // Kamera kreist langsam um die Werft, solange der Rundflug an ist
+  function rundflugSchritt(t) {
+    if (!rundflug || !fotoAn) { rundflugZeit = 0; return; }
+    if (rundflugZeit && t) kam().drehen(-(t - rundflugZeit) / 1000 * 0.08, 0);
+    rundflugZeit = t || 0;
+    root.requestAnimationFrame(rundflugSchritt);
+  }
+  // 3D-Bild und 2D-Fläche (Rauch, Funken, Lichtschein) zu einem Bild zusammensetzen. Direkt nach dem Zeichnen lesen,
+  // sonst ist das WebGL-Bild schon wieder leer.
+  function fotoSpeichern() {
+    var c2 = $('werft'), c3 = $('werft3d'), bild = document.createElement('canvas');
+    WT.Render.zeichne(WT.Main.stand(), 16, 0);
+    bild.width = c2.width; bild.height = c2.height;
+    var g = bild.getContext('2d');
+    if (c3) g.drawImage(c3, 0, 0, bild.width, bild.height);
+    g.drawImage(c2, 0, 0);
+    var k = L.kalender(WT.Main.stand().woche), name = 'fehnwerft-foto-' + k.jahr + '-KW' + (k.kw < 10 ? '0' : '') + k.kw + '.png';
+    bild.toBlob(function (blob) {
+      if (!blob) { WT.Main.toast('Das Bild ließ sich hier nicht erstellen.'); return; }
+      if (artefaktSpeicher) {
+        artefaktSpeicher.save({ filename: name, data: blob }).then(function () { WT.Main.toast('Bild gespeichert'); }, function (e) {
+          if (e && e.code !== 'declined') WT.Main.toast('Speichern ging hier nicht.');
+        });
+        return;
+      }
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      WT.Main.toast('Bild gespeichert');
+    }, 'image/png');
+  }
+
   // Spielstand als Datei herunterladen (Name mit Kalenderwoche, damit mehrere Stände unterscheidbar sind)
   function spielstandSichern() {
     var s = WT.Main.stand(), k = L.kalender(s.woche);
@@ -912,7 +972,7 @@
       'Personal: Jedes Gewerk hat Stammkräfte (günstiger pro Woche, aber teuer zu entlassen) und Leiharbeiter (teurer, jederzeit weg, etwas langsamer und schlampiger). ' +
       'Die Spalte „Lage“ sagt dir, ob Leute fehlen (rot), ob es passt (grün) oder ob welche ohne Arbeit herumstehen (gelb). Wie viele gleichzeitig arbeiten können, hängt vom Bauabschnitt ab: Im Dock gibt es mehr Platz als in der Technik.\n\n' +
       'Pausen: Bei Entscheidungen hält das Spiel an. Mit „Fenster einklappen“ siehst du dir vorher in Ruhe die Zahlen an. Außerdem hält das Spiel bei Ablieferung, Ausdocken und Geldproblemen automatisch an. Das stellst du über das Zahnrad oben rechts ein, ebenso den Ton.\n\n' +
-      'Tasten: Leertaste = Pause, 1/2/4 = Tempo.</p>' +
+      'Tasten: Leertaste = Pause, 1/2/4 = Tempo, Q/E drehen, +/− zoomen, F = Fotomodus (Tageszeit wählen, Bild speichern).</p>' +
       '<div class="optionen"><button class="aktiv" data-aktion="hilfe-zu">Verstanden</button>' +
       '<button data-aktion="tutorial-neu">Tutorial neu starten (Führung und Erklärungen)</button></div>';
   }
@@ -1017,7 +1077,7 @@
       if (!finger || !bild3d()) return;
       var neu = fingerStand(ev);
       if (neu.n !== finger.n) { finger = neu; return; }
-      if (neu.n === 1 && kam().zoom() <= 1.01) return;   // ungezoomt scrollt ein Finger die Seite
+      if (neu.n === 1 && kam().zoom() <= 1.01 && !fotoAn) return;   // ungezoomt scrollt ein Finger die Seite (außer im Fotomodus)
       ev.preventDefault();
       if (neu.n === 2 && finger.d > 0) {
         var p = WT.Render.punkt({ clientX: neu.x, clientY: neu.y });
@@ -1043,8 +1103,19 @@
       '<button data-aktion="zoom" data-wert="rechts" class="dreh" title="Nach rechts drehen (Taste E)">⟳</button>' +
       '<button data-aktion="zoom" data-wert="rein" title="Vergrößern (Taste +, Mausrad)">+</button>' +
       '<button data-aktion="zoom" data-wert="raus" title="Verkleinern (Taste −)">−</button>' +
-      '<button data-aktion="zoom" data-wert="ganz" title="Ganze Werft (Taste 0)">⤢</button>';
+      '<button data-aktion="zoom" data-wert="ganz" title="Ganze Werft (Taste 0)">⤢</button>' +
+      '<button data-aktion="foto" title="Fotomodus (Taste F)">' + sym('kamera') + '</button>';
     $('buehne').appendChild(knoepfe);
+    // Leiste des Fotomodus: Tageszeit, Rundflug, Bild speichern
+    var leiste = document.createElement('div');
+    leiste.id = 'foto-leiste';
+    leiste.className = 'versteckt';
+    leiste.innerHTML = '<label>Tageszeit <input type="range" id="foto-zeit" min="0.2" max="0.85" step="0.002"></label>' +
+      '<button data-aktion="foto-rundflug">Rundflug</button>' +
+      '<button class="aktiv" data-aktion="foto-speichern">Bild speichern</button>' +
+      '<button data-aktion="foto" title="Fotomodus beenden (Esc)">Schließen</button>';
+    $('buehne').appendChild(leiste);
+    $('foto-zeit').addEventListener('input', function (e) { WT.Render.zeitSetzen(Number(e.target.value)); });
   }
   // 3D-Bild da? (ohne WebGL gibt es kein Werftbild, das Spiel läuft trotzdem über die Spalten)
   function bild3d() { return !!(WT.Render3D && WT.Render3D.moeglich()); }
@@ -1056,7 +1127,7 @@
   }
   // Ungezoomt darf ein Finger die Seite scrollen, gezoomt verschiebt er das Bild
   function kameraGeaendert() {
-    $('werft').style.touchAction = bild3d() && kam().zoom() > 1.01 ? 'none' : 'pan-y';
+    $('werft').style.touchAction = bild3d() && (fotoAn || kam().zoom() > 1.01) ? 'none' : 'pan-y';
   }
 
   function tippZeigen(neu) {
@@ -1503,5 +1574,6 @@
   function hilfeZeigen() { hilfeOffen = true; modalSchluessel = null; aktualisieren(WT.Main.stand()); }
   function modalOffen() { return !el.modal.classList.contains('versteckt'); }
 
-  WT.UI = { init: init, aktualisieren: aktualisieren, tempoAnzeigen: tempoAnzeigen, stoerfallAnzeigen: stoerfallAnzeigen, hilfeZeigen: hilfeZeigen, neustartFragen: neustartFragen, einstellungenZeigen: einstellungenZeigen, modalOffen: modalOffen, tutorialOffen: tutorialOffen, bereichVon: bereichVon };
+  WT.UI = { init: init, aktualisieren: aktualisieren, tempoAnzeigen: tempoAnzeigen, stoerfallAnzeigen: stoerfallAnzeigen, hilfeZeigen: hilfeZeigen, neustartFragen: neustartFragen, einstellungenZeigen: einstellungenZeigen, modalOffen: modalOffen, tutorialOffen: tutorialOffen, bereichVon: bereichVon,
+    fotomodus: fotomodus, fotoOffen: function () { return fotoAn; } };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -120,17 +120,27 @@
   }
 
   /* ---------- Himmel und Hintergrund ------------------------------------ */
+  // Fotomodus: feste Tageszeit (0..1, 0,25 = Sonnenaufgang, 0,5 = Mittag, 0,75 = Sonnenuntergang), null = läuft normal
+  var zeitFest = null;
+  function zeitSetzen(phase) { zeitFest = phase; }
   function tageszeit() {
-    var phase = (animT / TAGESLAENGE + 0.32) % 1;
+    var phase = zeitFest != null ? zeitFest : (animT / TAGESLAENGE + 0.32) % 1;
     var hoehe = Math.sin(2 * Math.PI * (phase - 0.25));
     return { phase: phase, hoehe: hoehe, hell: klemm((hoehe + 0.2) / 0.55, 0, 1) };
   }
 
+  // Goldene Stunde: 0 am Tag und in der Nacht, bis 0,9 kurz vor Sonnenuntergang. Hält über dem Horizont länger
+  // als darunter (danach nur noch ein kurzes Nachglühen).
+  function daemmerung(z) {
+    var a = z.hoehe >= 0 ? 1 - z.hoehe / 0.5 : 1 + z.hoehe / 0.16;
+    return Math.pow(klemm(a, 0, 1), 1.1);
+  }
+
   // Himmelsfarbe oben und am Horizont, je nach Tageszeit und Wetter (auch für die 3D-Ansicht)
   function himmelFarben(z, wetter) {
-    var dammer = Math.max(0, 1 - Math.abs(z.hoehe) / 0.3) * 0.7;
-    var oben = mischenHex(mischenHex('#07101f', '#4f9fd6', z.hell), '#3d3f6e', dammer);
-    var unten = mischenHex(mischenHex('#1b2a48', '#cfe6f2', z.hell), '#f2a25c', dammer);
+    var dammer = daemmerung(z);
+    var oben = mischenHex(mischenHex('#07101f', '#4f9fd6', z.hell), '#4a4a86', dammer * 0.75);
+    var unten = mischenHex(mischenHex('#1b2a48', '#cfe6f2', z.hell), mischenHex('#ff8c4a', '#f7c27c', klemm(z.hoehe / 0.3, 0, 1)), dammer);
     var grau = wetter.wolken * 0.65;
     var duester = wetter.draussen <= 0.5 ? 0.85 : (wetter.draussen < 0.9 ? 0.35 : 0);   // Sturm, Regen, Schnee
     oben = mischenHex(oben, z.hell > 0.5 ? mischenHex('#7d878f', '#3c434b', duester) : '#1f242a', grau + duester * 0.25);
@@ -399,12 +409,12 @@
 
   function blockiert() { return !!stapellauf; }
 
-  WT.Render = { init: init, zeichne: zeichne, tageszeit: tageszeit, signale: signale, blockiert: blockiert, groesse: groesse,
+  WT.Render = { init: init, zeichne: zeichne, tageszeit: tageszeit, daemmerung: daemmerung, zeitSetzen: zeitSetzen, signale: signale, blockiert: blockiert, groesse: groesse,
     // Mausposition in Bild-Koordinaten (wie beim Zeichnen)
     punkt: function (ev) { var r = cv.getBoundingClientRect(); return { x: LI + (ev.clientX - r.left) / r.width * W, y: (ev.clientY - r.top) / r.height * H }; } };
 
   // Hilfen für die 3D-Ansicht (render-3d.js, render-3d-leben.js) und die Werftmaße (werftplan.js)
-  WT.Render.intern = {
+  WT.Render.intern = { daemmerung: daemmerung,
     rahmen: function () { return { W: W, H: H, LI: LI, RE: RE }; },
     zeit: function () { return { animT: animT, echtT: echtT, funkenTempo: funkenTempo }; },
     mischenHex: mischenHex, himmelFarben: himmelFarben, klemm: klemm, weich: weich, zz: zz, klang: klang,

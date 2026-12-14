@@ -20,6 +20,8 @@
     { x0: 150, x1: KAI, y0: 200, y1: 340, h: 135, g: { x0: 170, x1: KAI - 4, y0: 218, y1: 322, t: 22 } }
   ];
   var STRASSE = [160, 360];   // y der Fahrwege: zwischen den Hallen und Hauptstraße vor Halle 2
+  var TOR_BREITE = 30;        // Einfahrt am landseitigen Ende jeder Dockhalle (Straßenseite)
+  var STAPEL_X = 162.5;       // dort stehen die Blöcke für den Brückenkran bereit (vor der Dockgrube)
   var GASSE = 140;            // x des Wegs zwischen Sozialgebäude und Hallen
   var HINTEN = -30;           // y des Wegs hinter Halle 1 zum Pier
   var PIERWEG = 612;          // x des Wegs vom Wohngebiet zum Pier
@@ -377,8 +379,9 @@
     pier: [[HORIZONT - 355 + 2, 355], [GASSE, 355], [GASSE, HINTEN], [PIERWEG, HINTEN], [PIERWEG, -112]],
     stapler: [[-115, 505], [155, 505], [155, 440]],
     pierStapler: [[570, -140], [845, -140]],
-    block0: [[230, 472], [230, 366], [GASSE, 366], [GASSE, 160], [190, 160], [190, 140]],
-    block1: [[300, 472], [300, 366], [190, 366]]
+    // Blocktransporter: vom Blocklager durch die Einfahrt an der Straßenseite in die Dockhalle
+    block0: [[205, 384], [205, 366], [GASSE, 366], [GASSE, 160], [150 + TOR_BREITE / 2, 160], [150 + TOR_BREITE / 2, 128]],
+    block1: [[300, 384], [300, 366], [150 + TOR_BREITE / 2, 366], [150 + TOR_BREITE / 2, 334]]
   };
   var GAENGE = [
     [[125, 262], [GASSE, 262], [GASSE, 168], [330, 168]],
@@ -428,7 +431,7 @@
       PARKPLATZ: PARKPLATZ, ROH: ROH, haeuser: haeuser, ORT_BAUTEN: ORT_BAUTEN, AUTO_FARBEN: AUTO, ortFlaechen: ortFlaechen, strassen: strassen(), masse: masse, breite: breite, kielSchwimmend: kielSchwimmend,
       liegeY: liegeY, amPier: amPier, kraeneVon: kraeneVon,
       // für Fahrzeuge, Leute und Verkehr (render-3d-leben.js)
-      HORIZONT: HORIZONT, STADT: STADT, PIERWEG: PIERWEG, WEGE: WEGE, GAENGE: GAENGE, GANG_HELM: GANG_HELM, LATERNEN: LATERNEN,
+      HORIZONT: HORIZONT, STADT: STADT, TOR_BREITE: TOR_BREITE, STAPEL_X: STAPEL_X, PIERWEG: PIERWEG, WEGE: WEGE, GAENGE: GAENGE, GANG_HELM: GANG_HELM, LATERNEN: LATERNEN,
       STADT_WEGE: STADT_WEGE, VORSTADT_WEGE: VORSTADT_WEGE, SCHAFE: SCHAFE, MOEWEN: MOEWEN, BOJEN: BOJEN, VERKEHR: VERKEHR,
       BOOTE: BOOTE, AUTO: AUTO, schafHoehe: schafHoehe, wegLaenge: wegLaenge, wegPunkt: wegPunkt, pendel: pendel,
       staplerTeile: staplerTeile, blockwagenTeile: blockwagenTeile, lkwTeile: lkwTeile, pkwTeile: pkwTeile };

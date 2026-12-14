@@ -68,14 +68,16 @@
   // Lastwagen kommen von weit her (im Werftplan endet die Straße am Horizont)
   function vonWeiter(weg) { var w = weg.slice(); w[0] = [Math.min(w[0][0], -1300), w[0][1]]; return w; }
 
-  var torOffen = false, schranke = null, torWinkel = 0;
+  var torOffen = false, schranke = null, torWinkel = 0, blockwagen = [];   // blockwagen: Lage je Halle, für das Rolltor
   function fahrzeuge(s) {
     var W = M.WEGE;
     var stahlArbeit = s.projekte.some(function (p) { return (p.phase === 'paneele' || p.phase === 'sektionen') && !p.gestoppt; });
     var ausr = s.projekte.filter(function (p) { return (p.phase === 'ausruestung' || p.phase === 'nachbesserung') && !p.gestoppt; });
     torOffen = false;
-    function zeigen(name, weg, v, pausen, aktiv, teile, rundumZ, z) {
+    function zeigen(name, weg, v, pausen, aktiv, teile, rundumZ, z, abladen) {
       var q = fahrt(name, weg, v, pausen, aktiv), voll = !!q.hin;
+      // abladen: Ladung verschwindet mitten in der Pause am Ziel (der Brückenkran übernimmt sie)
+      if (abladen && voll && fahrten[name].t % (2 * M.wegLaenge(weg) / v + pausen[0] + pausen[1]) > M.wegLaenge(weg) / v + pausen[1] * 0.5) voll = false;
       var g = modell(name, voll ? 'voll' : 'leer', function () {
         var neu = teileBauen(teile(voll));
         return rundumZ ? rundum(neu, rundumZ) : neu;
@@ -91,6 +93,7 @@
         R.lichtPunkt(q.x + c * vorn, q.y + sn * vorn, (z || 0) + 4, 14, 'rgba(255,240,200,0.7)');
       }
       if ((name === 'stahl' || name === 'pier') && Math.abs(q.x - M.TOR_X) < 70 && q.y > 340) torOffen = true;
+      return q;
     }
     zeigen('stahl', vonWeiter(W.stahl), 45, [30, 8], stahlArbeit, function (v) { return M.lkwTeile('#2e5d8c', v ? 'stahl' : null); }, 17);
     zeigen('pier', vonWeiter(W.pier), 50, [40, 10], ausr.length > 0, function (v) { return M.lkwTeile('#c8402e', v ? 'container' : null); });
@@ -100,8 +103,8 @@
     [0, 1].forEach(function (i) {
       var p = s.projekte.filter(function (x) { return x.phase === 'dock' && x.dock === i; })[0];
       var arbeit = !!p && !p.gestoppt && I.aktiv(p, 'dock') && I.anteil(p, 'dock') < 0.97;
-      if (i >= s.docks.length) { verstecken('block' + i); return; }
-      zeigen('block' + i, W['block' + i], 20, [6, 6], arbeit, function (v) { return M.blockwagenTeile(v); }, 12);
+      if (i >= s.docks.length) { verstecken('block' + i); blockwagen[i] = null; return; }
+      blockwagen[i] = zeigen('block' + i, W['block' + i], 40, [4, 6], arbeit, function (v) { return M.blockwagenTeile(v); }, 12, 0, true);
     });
   }
 
@@ -507,7 +510,8 @@
   var schattenWolken = [], SCHATTEN = { x0: -900, x1: 1700, y0: -1100, y1: 1200 };
   function wolkenZeigen(s, wetter, dt) {
     var anzahl = Math.round(5 + wetter.wolken * 17), wind = s.wetter === 'sturm' ? 40 : 8;
-    wolkenMat.color.set(I.mischenHex('#ffffff', '#8d969e', wetter.wolken * 0.8));
+    var abend = WT.Render.daemmerung(WT.Render.tageszeit());   // Wolken färben sich abends rosa-orange
+    wolkenMat.color.set(I.mischenHex(I.mischenHex('#ffffff', '#ffb08a', abend), '#8d969e', wetter.wolken * 0.8));
     wolkenMat.emissiveIntensity = hell;   // Aufhellung der Unterseite nur tagsüber
     wolken.forEach(function (w, i) {
       w.g.visible = i < anzahl;
@@ -853,5 +857,5 @@
     return ausbauZonen;
   }
 
-  WT.Leben3D = { schritt: schritt };
+  WT.Leben3D = { schritt: schritt, blockwagen: blockwagen };
 })(typeof window !== 'undefined' ? window : globalThis);

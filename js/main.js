@@ -111,7 +111,7 @@
   }
 
   function pausiert() {
-    return tempo === 0 || !!stand.entscheidung || stand.status !== 'laeuft' || WT.UI.modalOffen() || WT.UI.tutorialOffen() || WT.Emsfahrt.offen();
+    return tempo === 0 || !!stand.entscheidung || stand.status !== 'laeuft' || WT.UI.modalOffen() || WT.UI.tutorialOffen() || WT.UI.fotoOffen() || WT.Emsfahrt.offen();
   }
 
   // Jede Spieleraktion läuft hier durch: Logik ausführen, speichern, Anzeige neu.
@@ -324,6 +324,8 @@
       if (e.key === '1') tempoSetzen(1);
       if (e.key === '2') tempoSetzen(2);
       if (e.key === '4') tempoSetzen(4);
+      if (e.key === 'f' || e.key === 'F') WT.UI.fotomodus(!WT.UI.fotoOffen());
+      if (e.key === 'Escape' && WT.UI.fotoOffen()) WT.UI.fotomodus(false);
       var zoom = { '+': 'rein', '-': 'raus', '0': 'ganz', q: 'links', Q: 'links', e: 'rechts', E: 'rechts' }[e.key];
       if (zoom) { var z = document.querySelector('[data-aktion=zoom][data-wert=' + zoom + ']'); if (z) z.click(); }
     });
@@ -339,7 +341,7 @@
     aktion: aktion, stand: function () { return stand; }, neustart: neustart, tempo: function () { return tempo; },
     weiter: function () { tempoSetzen(vorPause); },
     einstellungen: function () { return einst; }, einstellungSetzen: einstellungSetzen, stoerfallBeheben: stoerfallBeheben,
-    spielstandText: spielstandText, spielstandLesen: spielstandLesen, spielstandSetzen: spielstandSetzen
+    spielstandText: spielstandText, spielstandLesen: spielstandLesen, spielstandSetzen: spielstandSetzen, toast: toast
   };
   window.addEventListener('DOMContentLoaded', start);
 })(typeof window !== 'undefined' ? window : globalThis);
