@@ -45,8 +45,9 @@
     return cache[key];
   }
   function klotz(xa, ya, za, xb, yb, zb, m, ziel) {
-    var k = new T.Mesh(KASTEN, m);
-    k.scale.set(Math.abs(xb - xa), Math.abs(yb - ya), Math.abs(zb - za));
+    var sx = Math.abs(xb - xa), sy = Math.abs(yb - ya), sz = Math.abs(zb - za), R = WT.Render3D && WT.Render3D.intern;
+    var k = new T.Mesh(R ? R.rundForm(Math.max(sx, 0.05), Math.max(sy, 0.05), Math.max(sz, 0.05)) : KASTEN, m);   // runde Kanten wie in der Werft
+    k.scale.set(sx, sy, sz);
     k.position.set((xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2);
     k.castShadow = k.receiveShadow = true;
     (ziel || szene).add(k);

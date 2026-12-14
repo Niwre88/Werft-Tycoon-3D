@@ -25,7 +25,7 @@
   KUGEL_GLATT.rotateX(Math.PI / 2);
   KUGEL_GLATT.userData.geteilt = true;
   [EINHEIT, EBENE, KUGEL].forEach(function (g) { g.userData.geteilt = true; });   // werden nie freigegeben
-  var licht = {}, himmel = {}, wasserMat, wellen;
+  var licht = {}, himmel = {}, wasserMat, wellen, wellenZeit = { value: 0 };
   var hallenGruppe = null, hallenStand = '', hallen = [], kraene = [], lagerGruppe = null, lagerStand = -1;
   var festeZonen = [], hallenZonen = [], zonen = [];
   var ortGruppe = null, ortStand = -1, ortZonen = [], rotoren = [];
@@ -125,7 +125,13 @@
     weltKorn(m, function () { return bodenBild(art === 'feld' ? 'acker' : art); }, 'boden-' + art,
       'float korn = texture2D(kornBild, vWelt / ' + gr + ').r;\n' +
       'float flecken = texture2D(kornBild, vWelt / (' + gr + ' * 29.3) + 0.37).g;\n' +
-      'diffuseColor.rgb *= (0.62 + 0.76 * korn) * (0.8 + 0.4 * flecken);');
+      'diffuseColor.rgb *= (0.62 + 0.76 * korn) * (0.8 + 0.4 * flecken);' + (art === 'gras' || art === 'rasen' ?
+      // Wiese: trockene, gelbliche Stellen und sattere Mulden (nur wenn sie grün ist, also nicht bei Schnee)
+      '\nfloat gruen = clamp((diffuseColor.g - diffuseColor.b) * 5.0, 0.0, 1.0);' +
+      '\nfloat trocken = texture2D(kornBild, vWelt / (' + gr + ' * 9.7) + 0.71).g;' +
+      '\nfloat satt = texture2D(kornBild, vWelt / (' + gr + ' * 3.1) + 0.13).g;' +
+      '\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.1, 0.7), smoothstep(0.48, 0.78, trocken) * 0.75 * gruen);' +
+      '\ndiffuseColor.rgb *= mix(1.0, mix(0.86, 1.07, smoothstep(0.3, 0.7, satt)), gruen);' : ''));
   }
   function jahreszeit() {
     jahresListe.forEach(function (e) { e.m.color.set(winter ? e.f[1] : (nass && e.f[2]) || e.f[0]); });
@@ -138,12 +144,58 @@
     hecke: jahresMat('#3f6236', '#e8eef1'), krone: jahresMat('#557a3e', '#e3e9ec'), nadel: jahresMat('#2f4a32', '#d5dde0'),
     erde: jahresMat('#857358', '#dfe4e6', null, 'acker')
   };
-  BM.krone.flatShading = true;
   var GLAS = new T.MeshStandardMaterial({ color: '#e9eef2', transparent: true, opacity: 0.13, depthWrite: false, side: T.DoubleSide, roughness: 0.3 });
 
+  /* ---------- Abgerundete Kanten ------------------------------------------
+     Jeder Kasten bekommt eine eigene Form mit runden Kanten und Ecken. Der Radius gilt in
+     Weltmaßen (kleine Teile kaum, große deutlich), die Form liegt aber im Einheitswürfel,
+     damit der Körper wie bisher über scale auf seine Größe kommt. Je Größe einmal gerechnet. */
+  var RUND = { anteil: 0.16, max: 1.6, min: 0.07 };
+  var rundCache = {};
+  // Bilder an allen vier Seiten aufrecht (oben = z), damit Fenster nicht liegen; c = Punkt im Einheitswürfel
+  function gebUV(uv, i, c, nx, ny) {
+    if (Math.abs(nx) > 0.5) uv.setXY(i, (nx > 0 ? c[1] : -c[1]) + 0.5, c[2] + 0.5);
+    else if (Math.abs(ny) > 0.5) uv.setXY(i, (ny > 0 ? -c[0] : c[0]) + 0.5, c[2] + 0.5);
+  }
+  // Bildkoordinaten wie bei BoxGeometry, aber aus der fertigen (gerundeten) Lage q: [Achse u, Richtung u, Achse v, Richtung v]
+  var BOX_UV = { px: [2, -1, 1, -1], nx: [2, 1, 1, -1], py: [0, 1, 2, 1], ny: [0, 1, 2, -1], pz: [0, 1, 1, -1], nz: [0, -1, 1, -1] };
+  function boxUV(uv, i, q, nx, ny, nz) {
+    var f = Math.abs(nx) > 0.5 ? (nx > 0 ? 'px' : 'nx') : Math.abs(ny) > 0.5 ? (ny > 0 ? 'py' : 'ny') : (nz > 0 ? 'pz' : 'nz'), b = BOX_UV[f];
+    uv.setXY(i, b[1] * q[b[0]] + 0.5, 0.5 - b[3] * q[b[2]]);
+  }
+  function rundForm(sx, sy, sz, fuerGebaeude) {
+    var r = Math.min(RUND.max, RUND.anteil * Math.min(sx, sy, sz));
+    if (r < RUND.min) return fuerGebaeude ? GEB_GEO : EINHEIT;
+    var key = sx.toFixed(1) + '|' + sy.toFixed(1) + '|' + sz.toFixed(1) + (fuerGebaeude ? 'g' : '');
+    if (rundCache[key]) return rundCache[key];
+    // Würfel mit drei Feldern je Kante: Rand, Fläche, Rand. Die Randpunkte wandern auf die Rundung.
+    var g = new T.BoxGeometry(1, 1, 1, 3, 3, 3), p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+    var gr = [sx, sy, sz], c = [0, 0, 0], d = new T.Vector3(), basis = [0, 0, 0];
+    for (var i = 0; i < p.count; i++) {
+      c[0] = p.getX(i); c[1] = p.getY(i); c[2] = p.getZ(i);
+      var rich = [0, 0, 0], fx = n.getX(i), fy = n.getY(i), fz = n.getZ(i);
+      for (var a = 0; a < 3; a++) {
+        var k = Math.round((c[a] + 0.5) * 3), vz = k < 2 ? -1 : 1;   // k: 0 Kante, 1/2 innen, 3 Kante
+        basis[a] = vz * (gr[a] / 2 - r);
+        if (k === 0 || k === 3) rich[a] = vz;
+      }
+      d.set(rich[0], rich[1], rich[2]).normalize();
+      c[0] = (basis[0] + d.x * r) / sx; c[1] = (basis[1] + d.y * r) / sy; c[2] = (basis[2] + d.z * r) / sz;
+      p.setXYZ(i, c[0], c[1], c[2]);
+      if (fuerGebaeude) gebUV(uv, i, c, fx, fy); else boxUV(uv, i, c, fx, fy, fz);
+      // Normale so ablegen, dass sie nach dem Strecken (scale) wieder senkrecht auf der Rundung steht
+      n.setXYZ(i, d.x * sx, d.y * sy, d.z * sz);
+      d.fromBufferAttribute(n, i).normalize();
+      n.setXYZ(i, d.x, d.y, d.z);
+    }
+    g.userData.geteilt = true;
+    return (rundCache[key] = g);
+  }
+
   function kasten(x0, y0, z0, x1, y1, z1, m, ziel) {
-    var k = new T.Mesh(EINHEIT, m);
-    k.scale.set(Math.max(0.05, x1 - x0), Math.max(0.05, y1 - y0), Math.max(0.05, z1 - z0));
+    var sx = Math.max(0.05, x1 - x0), sy = Math.max(0.05, y1 - y0), sz = Math.max(0.05, z1 - z0);
+    var k = new T.Mesh(m === GLAS ? EINHEIT : rundForm(sx, sy, sz), m);
+    k.scale.set(sx, sy, sz);
     k.position.set((x0 + x1) / 2, -(y0 + y1) / 2, (z0 + z1) / 2);
     return setzen(k, ziel, m !== GLAS);
   }
@@ -156,21 +208,84 @@
   var geoCache = {};
   function walze(x, y, z0, z1, r, m, ziel) {   // stehender Zylinder
     var key = r + '|' + (z1 - z0);
-    if (!geoCache[key]) { geoCache[key] = new T.CylinderGeometry(r, r, z1 - z0, r > 5 ? 28 : 10); geoCache[key].rotateX(Math.PI / 2); geoCache[key].userData.geteilt = true; }
+    if (!geoCache[key]) { geoCache[key] = rundWalze(r, z1 - z0, r > 5 ? 28 : 10); geoCache[key].rotateX(Math.PI / 2); geoCache[key].userData.geteilt = true; }
     var w = new T.Mesh(geoCache[key], m);
     w.position.set(x, -y, (z0 + z1) / 2);
     return setzen(w, ziel);
   }
+  // Zylinder mit gerundeter Ober- und Unterkante: Profil (Achse → Rand → Rundung → Wand …) um die Achse gedreht
+  function rundWalze(r, h, segmente) {
+    var c = Math.min(RUND.max, RUND.anteil * Math.min(2 * r, h), r * 0.5);
+    if (c < RUND.min) return new T.CylinderGeometry(r, r, h, segmente);
+    var profil = [new T.Vector2(0, -h / 2)];
+    for (var s = 0; s <= 3; s++) { var w = s / 3 * Math.PI / 2; profil.push(new T.Vector2(r - c + Math.sin(w) * c, -h / 2 + c - Math.cos(w) * c)); }
+    for (s = 0; s <= 3; s++) { w = s / 3 * Math.PI / 2; profil.push(new T.Vector2(r - c + Math.cos(w) * c, h / 2 - c + Math.sin(w) * c)); }
+    profil.push(new T.Vector2(0, h / 2));
+    return new T.LatheGeometry(profil, segmente);
+  }
   // Körper mit gleichem Querschnitt, z. B. Deich oder Satteldach. punkte: [[quer, z], ...].
   // achse 'x': quer ist y, der Körper läuft von x = von bis x = bis; achse 'y': quer ist x.
+  // Die Ecken des Querschnitts werden gerundet, die Stirnseiten bekommen eine Fase; danach glättet glaetten() die Übergänge.
   function prisma(punkte, achse, von, bis, m, ziel) {
-    var form = new T.Shape(punkte.map(function (p) { return new T.Vector2(achse === 'x' ? -p[0] : p[0], p[1]); }));
-    var g = new T.ExtrudeGeometry(form, { depth: bis - von, bevelEnabled: false });
+    var qs = punkte.map(function (p) { return p[0]; }), zs = punkte.map(function (p) { return p[1]; });
+    var mass = Math.min(Math.max.apply(null, qs) - Math.min.apply(null, qs), Math.max.apply(null, zs) - Math.min.apply(null, zs));
+    var tiefe = bis - von, r = Math.min(RUND.max * 0.75, RUND.anteil * Math.min(mass, tiefe));
+    if (m === GLAS || r < 0.12) r = 0;
+    var form = new T.Shape((r ? abrunden(punkte, r) : punkte).map(function (p) { return new T.Vector2(achse === 'x' ? -p[0] : p[0], p[1]); }));
+    var g = new T.ExtrudeGeometry(form, r ? { depth: tiefe - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelOffset: -r, bevelSegments: 2 }
+      : { depth: tiefe, bevelEnabled: false });
+    if (r) { g.translate(0, 0, r); glaetten(g, 50); }
     var mt = new T.Matrix4();
     if (achse === 'x') mt.set(0, 0, 1, von, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);
     else mt.set(1, 0, 0, 0, 0, 0, -1, -von, 0, 1, 0, 0, 0, 0, 0, 1);
     g.applyMatrix4(mt);
     return setzen(new T.Mesh(g, m), ziel, m !== GLAS);
+  }
+  // Ecken eines geschlossenen Linienzugs [[a, b], ...] durch kurze Bögen ersetzen (höchstens bis zur halben Kante)
+  function abrunden(punkte, r) {
+    var aus = [], n = punkte.length, SCHRITTE = 3;
+    for (var i = 0; i < n; i++) {
+      var p = punkte[i], v = punkte[(i + n - 1) % n], w = punkte[(i + 1) % n];
+      var l1 = Math.hypot(v[0] - p[0], v[1] - p[1]), l2 = Math.hypot(w[0] - p[0], w[1] - p[1]), rr = Math.min(r, l1 * 0.45, l2 * 0.45);
+      var a = [p[0] + (v[0] - p[0]) / l1 * rr, p[1] + (v[1] - p[1]) / l1 * rr], b = [p[0] + (w[0] - p[0]) / l2 * rr, p[1] + (w[1] - p[1]) / l2 * rr];
+      for (var s = 0; s <= SCHRITTE; s++) {   // quadratische Kurve a → b mit der Ecke als Stützpunkt
+        var t = s / SCHRITTE, u = 1 - t;
+        aus.push([u * u * a[0] + 2 * u * t * p[0] + t * t * b[0], u * u * a[1] + 2 * u * t * p[1] + t * t * b[1]]);
+      }
+    }
+    return aus;
+  }
+  // Normalen weich rechnen: an gleicher Stelle werden die Flächen gemittelt, die weniger als grad voneinander abweichen.
+  // Stärkere Knicke bleiben scharf. Für Körper ohne Index (z. B. ExtrudeGeometry).
+  function glaetten(g, grad) {
+    var p = g.attributes.position, anz = p.count, grenze = Math.cos(grad * Math.PI / 180);
+    var fn = new Float32Array(anz * 3), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), orte = new Map();
+    for (var t = 0; t < anz; t += 3) {
+      a.fromBufferAttribute(p, t); b.fromBufferAttribute(p, t + 1); c.fromBufferAttribute(p, t + 2);
+      c.sub(b); a.sub(b); c.cross(a);   // Länge = doppelte Fläche (größere Flächen zählen mehr)
+      for (var k = 0; k < 3; k++) { fn[(t + k) * 3] = c.x; fn[(t + k) * 3 + 1] = c.y; fn[(t + k) * 3 + 2] = c.z; }
+    }
+    for (var i = 0; i < anz; i++) {
+      var key = Math.round(p.getX(i) * 50) + '|' + Math.round(p.getY(i) * 50) + '|' + Math.round(p.getZ(i) * 50);
+      if (!orte.has(key)) orte.set(key, []);
+      orte.get(key).push(i);
+    }
+    var nor = new Float32Array(anz * 3);
+    orte.forEach(function (liste) {
+      liste.forEach(function (i) {
+        a.set(fn[i * 3], fn[i * 3 + 1], fn[i * 3 + 2]).normalize();
+        var sx = 0, sy = 0, sz = 0;
+        liste.forEach(function (j) {
+          b.set(fn[j * 3], fn[j * 3 + 1], fn[j * 3 + 2]);
+          var l = b.length();
+          if (l > 0 && a.dot(b) / l >= grenze) { sx += b.x; sy += b.y; sz += b.z; }
+        });
+        c.set(sx, sy, sz).normalize();
+        nor[i * 3] = c.x; nor[i * 3 + 1] = c.y; nor[i * 3 + 2] = c.z;
+      });
+    });
+    g.setAttribute('normal', new T.BufferAttribute(nor, 3));
+    return g;
   }
   // Ebene Fläche mit rechteckigen Löchern (für die Dockgruben)
   function flaeche(x0, y0, x1, y1, loecher, z, m, ziel) {
@@ -185,7 +300,6 @@
   }
   // Laubbaum aus drei Kronenballen (Farbe je Baum etwas anders)
   var KRONEN = [BM.krone, jahresMat('#47693a', '#e3e9ec'), jahresMat('#6d8946', '#e3e9ec')];
-  KRONEN.forEach(function (m) { m.flatShading = true; });
   function baum(x, y, gr, ziel) {
     var m = KRONEN[Math.floor(zufall(x * 3.1 + y * 0.7) * 3)];
     walze(x, y, 0, gr * 1.1, gr * 0.1, mat('#5a4636'), ziel);
@@ -205,8 +319,11 @@
   var BAUM_GEO = null;
   function baumGruppe(liste, ziel) {
     if (!BAUM_GEO) {
-      BAUM_GEO = { stamm: new T.CylinderGeometry(1, 1, 1, 5, 1, true), ball: new T.IcosahedronGeometry(1, 0), kegel: new T.ConeGeometry(1, 1, 7, 1, true) };
+      BAUM_GEO = { stamm: new T.CylinderGeometry(1, 1, 1, 5, 1, true), ball: new T.IcosahedronGeometry(1, 1), kegel: new T.ConeGeometry(1, 1, 7, 1, true) };
       BAUM_GEO.stamm.rotateX(Math.PI / 2); BAUM_GEO.kegel.rotateX(Math.PI / 2);
+      // Kronen weich schattieren: Normale zeigt vom Mittelpunkt nach außen (wirkt rund, kostet nichts)
+      var bp = BAUM_GEO.ball.attributes.position, bn = BAUM_GEO.ball.attributes.normal, v = new T.Vector3();
+      for (var i = 0; i < bp.count; i++) { v.fromBufferAttribute(bp, i).normalize(); bn.setXYZ(i, v.x, v.y, v.z); }
     }
     var kacheln = {};
     liste.forEach(function (b) {
@@ -374,11 +491,7 @@
   // Würfel für Gebäude: Bilder an allen vier Seiten aufrecht (oben = z), damit Fenster nicht liegen
   var GEB_GEO = (function () {
     var g = EINHEIT.clone(), p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
-    for (var i = 0; i < p.count; i++) {
-      var nx = n.getX(i), ny = n.getY(i);
-      if (Math.abs(nx) > 0.5) uv.setXY(i, (nx > 0 ? p.getY(i) : -p.getY(i)) + 0.5, p.getZ(i) + 0.5);
-      else if (Math.abs(ny) > 0.5) uv.setXY(i, (ny > 0 ? -p.getX(i) : p.getX(i)) + 0.5, p.getZ(i) + 0.5);
-    }
+    for (var i = 0; i < p.count; i++) gebUV(uv, i, [p.getX(i), p.getY(i), p.getZ(i)], n.getX(i), n.getY(i));
     g.userData.geteilt = true;
     return g;
   })();
@@ -395,7 +508,7 @@
   function gebaeude(r, z0, h, wand, dach, lang, kurz, reihen, ziel, rund, dunkel) {
     var seiteL = lang ? fensterMat(wand, lang, reihen, rund, !dunkel) : mat(wand);
     var seiteK = kurz ? fensterMat(wand, kurz, reihen, rund, !dunkel) : mat(wand);
-    var k = new T.Mesh(GEB_GEO, [seiteK, seiteK, seiteL, seiteL, mat(dach), mat(dach)]);
+    var k = new T.Mesh(rundForm(r[2] - r[0], r[3] - r[1], h, true), [seiteK, seiteK, seiteL, seiteL, mat(dach), mat(dach)]);
     k.scale.set(r[2] - r[0], r[3] - r[1], h);
     k.position.set((r[0] + r[2]) / 2, -(r[1] + r[3]) / 2, z0 + h / 2);
     return setzen(k, ziel);
@@ -451,10 +564,22 @@
     flaeche(-6000, -6000, K, 6000, L, 0, BM.wiese, g);
     wellen = wellenKarte();
     wellen.repeat.set((M.UFER - K) / 70, 12000 / 70);
-    wasserMat = new T.MeshStandardMaterial({ color: '#41686f', roughness: 0.1, metalness: 0, envMapIntensity: 0.85, normalMap: wellen, normalScale: new T.Vector2(0.5, 0.5) });
+    wasserMat = new T.MeshStandardMaterial({ color: '#41686f', roughness: 0.1, metalness: 0, envMapIntensity: 1.6, normalMap: wellen, normalScale: new T.Vector2(0.5, 0.5) });
     weltKorn(wasserMat, function () { return bodenBild('gras'); }, 'wasser',   // hellere und dunklere Bahnen im Fluss
       'float schlick = texture2D(kornBild, vWelt * vec2(0.0012, 0.0003) + 0.21).g;\n' +
       'diffuseColor.rgb *= mix(vec3(0.82, 0.86, 0.9), vec3(1.15, 1.1, 0.98), schlick);');
+    // Zweite Wellenlage: kleiner, schräg und gegenläufig. Zusammen wiederholt sich das Muster nicht mehr sichtbar.
+    var kornAnpassen = wasserMat.onBeforeCompile;
+    wasserMat.onBeforeCompile = function (sh) {
+      kornAnpassen(sh);
+      sh.uniforms.wellenZeit = wellenZeit;
+      sh.fragmentShader = 'uniform float wellenZeit;\n' + sh.fragmentShader.replace('#include <normal_fragment_maps>',
+        '#include <normal_fragment_maps>\n' +
+        'vec2 q = mat2(0.8, 0.6, -0.6, 0.8) * vWelt / 29.0 + vec2(-0.013, 0.021) * wellenZeit;\n' +
+        'vec3 mapN2 = texture2D(normalMap, q).xyz * 2.0 - 1.0;\n' +
+        'mapN2.xy *= normalScale * 0.6;\n' +
+        'normal = normalize(normal + tbn * vec3(mapN2.xy, 0.0));');
+    };
     var wasser = new T.Mesh(new T.PlaneGeometry(M.UFER - K + 20, 12000), wasserMat);
     wasser.position.set((K + M.UFER) / 2, 0, M.WZ);
     setzen(wasser, g, false);
@@ -484,10 +609,13 @@
     [[VW.x0 - 10, VW.y1, VW.x1 + 10, 343], [G.x0, G.y1 - 12, G.x1, G.y1], [G.x0, G.y1 + 2, K, M.VORSTADT - 12]].forEach(function (r) {
       platte(r[0], r[1], r[2], r[3], 0.4, BM.rasen, g);
     });
+    var striche = new T.Group(), alleStrassen = alleStrassenFlaechen();
     M.strassen.forEach(function (r) {
       var x0 = r[0] < 0 && r[2] - r[0] > 3 * (r[3] - r[1]) ? -2500 : r[0];   // Querstraßen laufen bis zum Rand weiter
       platte(x0, r[1], r[2], r[3], 0.5, BM.teer, g);
+      markierung([x0, r[1], r[2], r[3]], alleStrassen, striche);
     });
+    g.add(zusammenfassen(striche));
     // Gebäude der Werft
     gebaeude([VW.x0, VW.y0, VW.x1, VW.y1], 0, VW.h, '#d9d4c7', '#5d6268', 12, 7, 4, g);
     kasten(VW.x0 + 50, VW.y1, 12, VW.x0 + 90, VW.y1 + 14, 14, mat('#5d6268'), g);   // Vordach am Eingang
@@ -549,6 +677,30 @@
     return g;
   }
 
+  /* ---------- Fahrbahnmarkierung: gestrichelte Mittellinie auf langen Straßen ---- */
+  function alleStrassenFlaechen() {
+    return M.strassen.concat(M.ORT_BAUTEN.filter(function (b) { return b.art === 'strasse'; }).map(function (b) { return b.r; }));
+  }
+  // Striche nur auf Straßen mit Fahrbahnbreite und nicht auf Kreuzungen (dort liegt eine andere Straße quer)
+  function markierung(r, alle, ziel) {
+    var dx = r[2] - r[0], dy = r[3] - r[1], quer = Math.min(dx, dy), langX = dx > dy;
+    if (quer < 14 || quer > 26 || Math.max(dx, dy) < quer * 4) return;
+    var weiss = mat('#e6e3da', { roughness: 0.7 }), mitte = langX ? (r[1] + r[3]) / 2 : (r[0] + r[2]) / 2;
+    var von = (langX ? r[0] : r[1]) + 4, bis = langX ? r[2] : r[3];
+    function kreuzung(x, y) {
+      return alle.some(function (o) {
+        var andersrum = (o[2] - o[0] > o[3] - o[1]) !== langX;
+        return andersrum && x > o[0] - 3 && x < o[2] + 3 && y > o[1] - 3 && y < o[3] + 3;
+      });
+    }
+    for (var a = von; a + 9 < bis - 4; a += 18) {
+      var x = langX ? a + 4.5 : mitte, y = langX ? mitte : a + 4.5;
+      if (kreuzung(x, y)) continue;
+      if (langX) platte(a, mitte - 0.35, a + 9, mitte + 0.35, 0.6, weiss, ziel);
+      else platte(mitte - 0.35, a, mitte + 0.35, a + 9, 0.6, weiss, ziel);
+    }
+  }
+
   /* ---------- Der Ort: Häuser, Straßen, Markt, Schule, Kirche, Windräder ---- */
   // Gleiche Materialien werden zu einem Körper zusammengefasst: wenige Zeichenaufrufe für Hunderte Häuser.
   function zusammenfassen(quelle) {
@@ -595,7 +747,7 @@
       if (b.ort > stufe) return;
       var r = b.r;
       if (r) zone(z, 'ort', r[0], r[1], 0, r[2], r[3], 30);
-      if (b.art === 'strasse') platte(r[0], r[1], r[2], r[3], 0.5, BM.teer, roh);
+      if (b.art === 'strasse') { platte(r[0], r[1], r[2], r[3], 0.5, BM.teer, roh); markierung(r, alleStrassenFlaechen(), roh); }
       if (b.art === 'parkplatz') {
         platte(r[0], r[1], r[2], r[3], 0.5, BM.teer, roh);
         for (var a = 0; a < 6; a++) if (zufall(a + 40) < 0.7) auto(r[0] + 10 + a * 18, (r[1] + r[3]) / 2, false, M.AUTO_FARBEN[a % M.AUTO_FARBEN.length], roh);
@@ -695,7 +847,7 @@
       // Hülle: unten feste Wand, oben Glas. Die Wand zur Kamera hin wird ausgeblendet (aufgeschnitten).
       var sockel = h.h * 0.28, seiten = {};
       var rueck = kasten(h.x0, h.y0, 0, h.x0 + 3, h.y1, h.h, blechMat('#e4e3de', (h.y1 - h.y0) / 24), g);
-      rueck.geometry = GEB_GEO;   // Trapezblech mit senkrechten Rillen
+      rueck.geometry = rundForm(3, h.y1 - h.y0, h.h, true);   // Trapezblech mit senkrechten Rillen
       seiten.hinten = [rueck];
       [['y0', h.y0, h.y0 + 2], ['y1', h.y1 - 2, h.y1]].forEach(function (w) {
         seiten[w[0]] = [kasten(h.x0, w[1], 0, K, w[2], sockel, fensterMat('#ecebe6', 24, 1, false, true), g),
@@ -904,7 +1056,7 @@
   function stange(x0, y0, z0, x1, y1, z1, d, m, ziel) {
     var dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, l = Math.hypot(dx, dy, dz);
     if (l < 0.01) return null;
-    var k = new T.Mesh(EINHEIT, m);
+    var k = new T.Mesh(rundForm(l, d, d), m);
     k.scale.set(l, d, d);
     k.position.set((x0 + x1) / 2, -(y0 + y1) / 2, (z0 + z1) / 2);
     k.quaternion.setFromUnitVectors(X_ACHSE, new T.Vector3(dx / l, -dy / l, dz / l));
@@ -1443,7 +1595,9 @@
   function lichtBauen() {
     licht.sonne = new T.DirectionalLight('#ffffff', 3);
     licht.sonne.castShadow = true;
-    licht.sonne.shadow.mapSize.set(2048, 2048);
+    // Am PC doppelt so feine Schatten (Handys und schwache Grafik bleiben bei 2048)
+    var fein = renderer.capabilities.maxTextureSize >= 8192 && !(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
+    licht.sonne.shadow.mapSize.set(fein ? 4096 : 2048, fein ? 4096 : 2048);
     var sc = licht.sonne.shadow.camera;
     sc.left = -1000; sc.right = 1000; sc.top = 1000; sc.bottom = -1000; sc.near = 10; sc.far = 7000;
     licht.sonne.shadow.bias = -0.0004;
@@ -1493,6 +1647,7 @@
     licht.himmel.groundColor.set(winter ? '#c9d2d8' : '#6a6a4c');
     licht.himmel.intensity = 0.5 + 0.35 * z.hell;
     welt3.environmentIntensity = 0.25 + 0.2 * z.hell;
+    wasserMat.envMapIntensity = 0.3 + 0.35 * z.hell;   // Wasser spiegelt den Himmel kräftiger als Wände
     // Nebel je nach Wetter
     var weit = { nebel: [700, 4500], regen: [1200, 7000], sturm: [900, 5500], schnee: [1000, 6000] }[s.wetter] || [3000, 12000];   // render.js legt bei Nebel noch Schwaden darüber
     welt3.fog.color.set(f.unten);
@@ -1507,6 +1662,7 @@
     wasserMat.color.set(s.wetter === 'sturm' ? '#3a4d52' : I.mischenHex('#1d3139', '#41686f', z.hell));
     var wind = s.wetter === 'sturm' ? 3 : 1;
     wellen.offset.x += dt * 0.02 * wind; wellen.offset.y += dt * 0.012 * wind;
+    wellenZeit.value += dt * wind;
     if (schaumBild) schaumBild.offset.x -= dt * 0.03;
     wasserMat.normalScale.set(0.35 * wind, 0.35 * wind);
     // Spiegelungen: Himmel ab und zu neu einfangen (kostet etwas Zeit)
@@ -1516,6 +1672,7 @@
       var alt = himmel.ziel;
       himmel.ziel = himmel.pmrem.fromScene(himmel.umgebung, 0, 0.1, 100);
       welt3.environment = himmel.ziel.texture;
+      wasserMat.envMap = himmel.ziel.texture;   // eigene Spiegelung, damit envMapIntensity des Wassers gilt
       if (alt) alt.dispose();
     }
   }
@@ -1759,7 +1916,8 @@
     if (WT.Nach3D && !nachAus) {
       try {
         WT.Nach3D.zeichnen(renderer, welt3, kamera, { ao: true, staerke: 1.4, radius: I.klemm(kam.ab * 0.012, 4, 30),
-          nebelNah: welt3.fog.near * 0.6, nebelFern: welt3.fog.far * 0.7 });
+          nebelNah: welt3.fog.near * 0.6, nebelFern: welt3.fog.far * 0.7,
+          glanz: 0.1 + 0.3 * (1 - hell), schwelle: 0.8 + 0.6 * hell });   // nachts leuchten Lampen stärker
         return;
       } catch (e) {
         nachAus = true;
@@ -1799,7 +1957,7 @@
       zoom: function () { return kam.start && kam.soll ? kam.start.ab / kam.soll.ab : 1; } },
     // Bausteine für render-3d-leben.js und emsfahrt-3d.js
     intern: { V: V, kasten: kasten, platte: platte, walze: walze, prisma: prisma, mat: mat, jahresMat: jahresMat, BM: BM,
-      EINHEIT: EINHEIT, KUGEL: KUGEL, lampenMat: lampenMat, fensterMat: fensterMat, gebaeude: gebaeude, zufall: zufall,
+      EINHEIT: EINHEIT, KUGEL: KUGEL, rundForm: rundForm, glaetten: glaetten, lampenMat: lampenMat, fensterMat: fensterMat, gebaeude: gebaeude, zufall: zufall,
       zone: zone, bild: bild, lichtPunkt: lichtPunkt, schiffBauen: schiffBauen, wellenKarte: wellenKarte,
       welt3: function () { return welt3; }, lampen: function () { return lampen; },
       imDock: function () { return imDock; }, amKai: function () { return amKai; } } };

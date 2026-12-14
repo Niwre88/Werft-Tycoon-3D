@@ -113,7 +113,7 @@
     var beine = [-0.8, 0.8].map(function (v) {
       var gelenk = new T.Group();
       gelenk.position.set(0, v, 3.4);
-      var b = new T.Mesh(R.EINHEIT, hose);
+      var b = new T.Mesh(R.rundForm(0.9, 0.9, 3.4), hose);
       b.scale.set(0.9, 0.9, 3.4); b.position.z = -1.7;
       gelenk.add(b); g.add(gelenk);
       return gelenk;
@@ -121,11 +121,11 @@
     var oben = new T.Group();   // Körper, Kopf und Helm beugen sich gemeinsam
     oben.position.z = 3.4;
     g.add(oben);
-    var koerper = new T.Mesh(R.EINHEIT, mat('#24476b'));
+    var koerper = new T.Mesh(R.rundForm(1.5, 2.6, 3), mat('#24476b'));
     koerper.scale.set(1.5, 2.6, 3); koerper.position.z = 1.5;
-    var kopf = new T.Mesh(R.EINHEIT, mat('#e9c39b'));
-    kopf.scale.set(1.3, 1.3, 1.4); kopf.position.z = 3.8;
-    var helm = new T.Mesh(R.EINHEIT, mat('#f08a24'));
+    var kopf = new T.Mesh(R.KUGEL, mat('#e9c39b'));   // runder Kopf
+    kopf.scale.set(0.72, 0.72, 0.78); kopf.position.z = 3.8;
+    var helm = new T.Mesh(R.rundForm(1.7, 1.7, 0.7), mat('#f08a24'));
     helm.scale.set(1.7, 1.7, 0.7); helm.position.z = 4.75;
     oben.add(koerper, kopf, helm);
     gruppe.add(g);
@@ -285,7 +285,10 @@
   function schafBauen() {
     var g = new T.Group(), schwarz = mat('#2b2b2b');
     [[-2.5, -1.2], [-2.5, 0.6], [1.6, -1.2], [1.6, 0.6]].forEach(function (b) { R.kasten(b[0], b[1], 0, b[0] + 0.7, b[1] + 0.6, 1.6, schwarz, g); });
-    R.kasten(-3, -1.6, 1.4, 3, 1.6, 4, mat('#ecebe4'), g);
+    var wolle = new T.Mesh(R.KUGEL, mat('#ecebe4', { roughness: 1 }));   // runder Wollkörper
+    wolle.scale.set(3.3, 1.9, 1.5); wolle.position.z = 2.8;
+    wolle.castShadow = wolle.receiveShadow = true;
+    g.add(wolle);
     var kopf = R.kasten(3, -0.9, 2.2, 4.6, 0.9, 3.8, schwarz, g);
     gruppe.add(g);
     return { g: g, kopf: kopf };
@@ -471,7 +474,7 @@
   /* ---------- Wolken ------------------------------------------------------ */
   var wolken = [], wolkenMat;
   function wolkenBauen() {
-    wolkenMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, transparent: true, opacity: 0.92, flatShading: true });
+    wolkenMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, transparent: true, opacity: 0.92, emissive: '#5b6470' });   // weich schattiert, unten nicht zu dunkel
     for (var i = 0; i < 22; i++) {
       var g = new T.Group(), n = 4 + Math.floor(R.zufall(i * 3) * 4);
       for (var k = 0; k < n; k++) {
@@ -505,6 +508,7 @@
   function wolkenZeigen(s, wetter, dt) {
     var anzahl = Math.round(5 + wetter.wolken * 17), wind = s.wetter === 'sturm' ? 40 : 8;
     wolkenMat.color.set(I.mischenHex('#ffffff', '#8d969e', wetter.wolken * 0.8));
+    wolkenMat.emissiveIntensity = hell;   // Aufhellung der Unterseite nur tagsüber
     wolken.forEach(function (w, i) {
       w.g.visible = i < anzahl;
       w.x += wind * dt; w.y += wind * 0.3 * dt;
@@ -533,27 +537,34 @@
       for (var c = 0; c < spalten; c++) plaetze.push({ x: x0 + c * 15 + 7.5, y: y0 + r * abstand + 9, h: r % 2 ? -Math.PI / 2 : Math.PI / 2, rang: R.zufall(r * spalten + c + seed * 100) });
     }
     plaetze.sort(function (a, b) { return a.rang - b.rang; });
-    var teile = M.pkwTeile('#ffffff', true);
-    var mesh = new T.InstancedMesh(R.EINHEIT, new T.MeshStandardMaterial({ roughness: 0.45, metalness: 0.2 }), plaetze.length * teile.length);
-    var o = new T.Object3D(), farbe = new T.Color(), n = 0;
+    // Je Autoteil ein InstancedMesh mit passend gerundeter Form (gleiche Teile, nur Lage und Farbe je Auto)
+    var teile = M.pkwTeile('#ffffff', true), lackMat = new T.MeshStandardMaterial({ roughness: 0.45, metalness: 0.2 });
+    var meshes = teile.map(function (t) {
+      var m = new T.InstancedMesh(R.rundForm(t[3] - t[0], t[4] - t[1], t[5] - t[2]), lackMat, plaetze.length);
+      m.castShadow = m.receiveShadow = true;
+      gruppe.add(m);
+      return m;
+    });
+    var o = new T.Object3D(), farbe = new T.Color();
     plaetze.forEach(function (p, i) {
       var lack = M.AUTO[Math.floor(R.zufall(i * 7 + seed) * M.AUTO.length)], c = Math.cos(p.h), sn = Math.sin(p.h);
-      teile.forEach(function (t) {
+      teile.forEach(function (t, k) {
         var u = (t[0] + t[3]) / 2, v = (t[1] + t[4]) / 2;
         o.position.set(p.x + c * u - sn * v, -(p.y + sn * u + c * v), (t[2] + t[5]) / 2);
         o.rotation.z = -p.h;
         o.scale.set(t[3] - t[0], t[4] - t[1], t[5] - t[2]);
         o.updateMatrix();
-        mesh.setMatrixAt(n, o.matrix);
-        mesh.setColorAt(n++, farbe.set(t[6] === '#ffffff' ? lack : t[6]));
+        meshes[k].setMatrixAt(i, o.matrix);
+        meshes[k].setColorAt(i, farbe.set(t[6] === '#ffffff' ? lack : t[6]));
       });
     });
-    mesh.castShadow = mesh.receiveShadow = true;
-    gruppe.add(mesh);
-    parkplaetze.push({ mesh: mesh, teile: teile.length, teiler: teiler, min: min, max: max });
+    parkplaetze.push({ meshes: meshes, teiler: teiler, min: min, max: max });
   }
   function parkenZeigen() {
-    parkplaetze.forEach(function (p) { p.mesh.count = Math.round(I.klemm(leute / p.teiler, p.min, p.max)) * p.teile; });
+    parkplaetze.forEach(function (p) {
+      var autos = Math.round(I.klemm(leute / p.teiler, p.min, p.max));
+      p.meshes.forEach(function (m) { m.count = autos; });
+    });
   }
 
   /* ---------- Pförtner, Zaun, Laternen, Details am Sozialgebäude ------------ */
@@ -578,7 +589,7 @@
         R.kasten(Math.min(st[0], st[2]) - 0.15, Math.min(st[1], st[3]) - 0.15, z - 0.15, Math.max(st[0], st[2]) + 0.15, Math.max(st[1], st[3]) + 0.15, z + 0.15, mat('#7a8187'), gruppe).castShadow = false;
       });
     });
-    var zaun = new T.InstancedMesh(R.EINHEIT, mat('#6d747b'), pfosten.length), m4 = new T.Matrix4();
+    var zaun = new T.InstancedMesh(R.rundForm(0.8, 0.8, 10), mat('#6d747b'), pfosten.length), m4 = new T.Matrix4();
     pfosten.forEach(function (p, i) { m4.makeScale(0.8, 0.8, 10).setPosition(p[0], -p[1], 5); zaun.setMatrixAt(i, m4); });
     zaun.castShadow = true;
     gruppe.add(zaun);

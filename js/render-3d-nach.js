@@ -6,8 +6,12 @@
       Bildpunkts wird geschätzt, wie stark er von Wänden und Gegenständen in
       der Nähe verdeckt ist. Ecken, Fugen und Boden an Gebäuden werden
       dunkler. Läuft in halber Auflösung, damit es schnell bleibt.
-   2. Zusammensetzen: Farbe × weichgezeichnete Verdeckung, dann Farbumwandlung
-      (Tone Mapping) und ein wenig mehr Kontrast und Farbe.
+   2. Leuchten (Bloom): Sehr helle Stellen (Sonne auf dem Wasser, Lampen in der
+      Nacht) werden in Viertel- und Achtelauflösung herausgesucht, weich-
+      gezeichnet und als sanfter Lichtschein wieder dazugegeben.
+   3. Zusammensetzen: Farbe × weichgezeichnete Verdeckung + Leuchten, dann
+      Farbumwandlung (Tone Mapping), ein wenig mehr Kontrast und Farbe und
+      ein leichter dunkler Rand.
    Die Kamera nutzt einen logarithmischen Tiefenpuffer (gegen Flimmern bei
    übereinanderliegenden Flächen), darum rechnet tiefe() die Tiefe zurück.
    ========================================================================== */
@@ -18,6 +22,7 @@
   if (!T) return;
 
   var bild = null, aoBild = null, aoMat, zusammenMat, quad, quadSzene, quadKamera, groesse = new T.Vector2();
+  var glanz = [], hellMat, weichMat;   // glanz: [Viertel A, Viertel B, Achtel A, Achtel B]
 
   // Gemeinsamer Teil beider Schritte: Tiefe zurückrechnen und Bildpunkt → Kamera-Raum
   var TIEFE = [
@@ -78,12 +83,13 @@
       uniforms: {
         farbBild: { value: null }, aoBild: { value: null }, tiefenBild: { value: null }, logFern: { value: 1 },
         proj: { value: new T.Vector2() }, aoPixel: { value: new T.Vector2() }, nebel: { value: new T.Vector2(1e4, 2e4) },
-        mitAo: { value: 1 }
+        mitAo: { value: 1 }, glanzNah: { value: null }, glanzFern: { value: null }, glanzStaerke: { value: 0 }, rand: { value: 0.18 }
       },
       vertexShader: ECKE,
       fragmentShader: [
         'varying vec2 vUv;', 'uniform sampler2D farbBild;', 'uniform sampler2D aoBild;', 'uniform vec2 aoPixel;',
-        'uniform vec2 nebel;', 'uniform float mitAo;', TIEFE,
+        'uniform vec2 nebel;', 'uniform float mitAo;', 'uniform sampler2D glanzNah;', 'uniform sampler2D glanzFern;',
+        'uniform float glanzStaerke;', 'uniform float rand;', TIEFE,
         'void main() {',
         '  vec4 c = texture2D(farbBild, vUv);',
         '  if (mitAo > 0.5) {',
@@ -98,6 +104,9 @@
         '    ao = mix(ao, 1.0, smoothstep(nebel.x, nebel.y, w0));',   // im Nebel und in der Ferne weniger
         '    c.rgb *= ao;',
         '  }',
+        '  c.rgb += (texture2D(glanzNah, vUv).rgb * 0.6 + texture2D(glanzFern, vUv).rgb * 0.8) * glanzStaerke;',
+        '  vec2 mitte = vUv - 0.5;',
+        '  c.rgb *= 1.0 - rand * smoothstep(0.25, 0.75, dot(mitte, mitte) * 2.0);',     // Rand etwas dunkler, lenkt den Blick zur Mitte
         '  gl_FragColor = c;',
         '  #include <tonemapping_fragment>',
         '  #include <colorspace_fragment>',
@@ -109,6 +118,39 @@
       ].join('\n'),
       depthTest: false, depthWrite: false, toneMapped: true
     });
+    // Helle Stellen heraussuchen (4 Proben gemittelt, weicher Übergang ab der Schwelle)
+    hellMat = new T.ShaderMaterial({
+      uniforms: { quelle: { value: null }, pixel: { value: new T.Vector2() }, schwelle: { value: 1 } },
+      vertexShader: ECKE,
+      fragmentShader: [
+        'varying vec2 vUv;', 'uniform sampler2D quelle;', 'uniform vec2 pixel;', 'uniform float schwelle;',
+        'void main() {',
+        '  vec3 c = (texture2D(quelle, vUv + pixel * vec2(-1.0, -1.0)).rgb + texture2D(quelle, vUv + pixel * vec2(1.0, -1.0)).rgb +',
+        '            texture2D(quelle, vUv + pixel * vec2(-1.0, 1.0)).rgb + texture2D(quelle, vUv + pixel * vec2(1.0, 1.0)).rgb) * 0.25;',
+        '  c = min(c, vec3(40.0));',                                   // einzelne Glanzpunkte nicht ausbrennen lassen
+        '  float h = max(max(c.r, c.g), c.b);',
+        '  float knie = clamp(h - schwelle + 0.5, 0.0, 1.0);',
+        '  float w = max(h - schwelle, knie * knie * 0.5) / max(h, 1e-4);',
+        '  gl_FragColor = vec4(c * w, 1.0);',
+        '}'
+      ].join('\n'),
+      depthTest: false, depthWrite: false
+    });
+    // Weichzeichnen in eine Richtung (9 Proben, Gauß)
+    weichMat = new T.ShaderMaterial({
+      uniforms: { quelle: { value: null }, schritt: { value: new T.Vector2() } },
+      vertexShader: ECKE,
+      fragmentShader: [
+        'varying vec2 vUv;', 'uniform sampler2D quelle;', 'uniform vec2 schritt;',
+        'void main() {',
+        '  vec3 c = texture2D(quelle, vUv).rgb * 0.2270;',
+        '  c += (texture2D(quelle, vUv + schritt * 1.3846).rgb + texture2D(quelle, vUv - schritt * 1.3846).rgb) * 0.3162;',
+        '  c += (texture2D(quelle, vUv + schritt * 3.2308).rgb + texture2D(quelle, vUv - schritt * 3.2308).rgb) * 0.0703;',
+        '  gl_FragColor = vec4(c, 1.0);',
+        '}'
+      ].join('\n'),
+      depthTest: false, depthWrite: false
+    });
     quad = new T.Mesh(new T.PlaneGeometry(2, 2), aoMat);
     quad.frustumCulled = false;
     quadSzene = new T.Scene();
@@ -117,8 +159,10 @@
   }
 
   function zielBauen(renderer, w, h) {
-    if (bild) { bild.dispose(); bild.depthTexture.dispose(); aoBild.dispose(); }
+    if (bild) { bild.dispose(); bild.depthTexture.dispose(); aoBild.dispose(); glanz.forEach(function (g) { g.dispose(); }); }
     var ext = renderer.extensions, hdr = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
+    var art = { type: hdr ? T.HalfFloatType : T.UnsignedByteType, depthBuffer: false };
+    glanz = [4, 4, 8, 8].map(function (teiler) { return new T.WebGLRenderTarget(Math.ceil(w / teiler), Math.ceil(h / teiler), art); });
     bild = new T.WebGLRenderTarget(w, h, { type: hdr ? T.HalfFloatType : T.UnsignedByteType, samples: 4 });
     bild.depthTexture = new T.DepthTexture(w, h, T.FloatType);
     aoBild = new T.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { depthBuffer: false });
@@ -146,6 +190,11 @@
       renderer.render(quadSzene, quadKamera);
     }
     var z = zusammenMat.uniforms;
+    if (opt.glanz) leuchten(renderer, opt.schwelle || 1.2);
+    z.glanzNah.value = glanz[0].texture;
+    z.glanzFern.value = glanz[2].texture;
+    z.glanzStaerke.value = opt.glanz || 0;
+    z.rand.value = opt.rand == null ? 0.18 : opt.rand;
     z.farbBild.value = bild.texture;
     z.aoBild.value = aoBild.texture;
     z.aoPixel.value.set(1 / aoBild.width, 1 / aoBild.height);
@@ -154,6 +203,29 @@
     quad.material = zusammenMat;
     renderer.setRenderTarget(null);
     renderer.render(quadSzene, quadKamera);
+  }
+
+  function durchgang(renderer, material, ziel) {
+    quad.material = material;
+    renderer.setRenderTarget(ziel);
+    renderer.render(quadSzene, quadKamera);
+  }
+  // Leuchten: hell heraussuchen (Viertel), weichzeichnen; daraus Achtel, nochmals weichzeichnen (breiterer Schein)
+  function leuchten(renderer, schwelle) {
+    var h = hellMat.uniforms, w = weichMat.uniforms;
+    h.quelle.value = bild.texture; h.pixel.value.set(1 / bild.width, 1 / bild.height); h.schwelle.value = schwelle;
+    durchgang(renderer, hellMat, glanz[0]);
+    for (var stufe = 0; stufe < 2; stufe++) {
+      var a = glanz[stufe * 2], b = glanz[stufe * 2 + 1];
+      if (stufe === 1) {   // Viertel → Achtel verkleinern (über die Weichzeichnung mit Schritt 0)
+        w.quelle.value = glanz[0].texture; w.schritt.value.set(0, 0);
+        durchgang(renderer, weichMat, a);
+      }
+      w.quelle.value = a.texture; w.schritt.value.set(1 / a.width, 0);
+      durchgang(renderer, weichMat, b);
+      w.quelle.value = b.texture; w.schritt.value.set(0, 1 / a.height);
+      durchgang(renderer, weichMat, a);
+    }
   }
 
   WT.Nach3D = { zeichnen: zeichnen };
