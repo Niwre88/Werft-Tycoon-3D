@@ -114,6 +114,38 @@
       '<span class="summe">Ergebnis</span><b class="summe ' + klasse(ew) + '">' + vorzeichen(Math.round(ew)) + '</b><b class="summe ' + klasse(eq) + '">' + vorzeichen(Math.round(eq)) + '</b></div>';
   }
 
+  // Statistik über das ganze Spiel: Kennzahlen, Gewinn je Schiffstyp, Qualität je Gewerk (aus s.chronik und s.stats)
+  function reihe(name, anteil, wert, cls, titel) {
+    return '<div class="reihe"' + (titel ? ' title="' + esc(titel) + '"' : '') + '><span>' + name + '</span><span class="bahn"><i class="' + (cls || '') + '" style="width:' +
+      Math.max(1, Math.min(100, anteil * 100)).toFixed(1) + '%"></i></span><b class="' + (cls || '') + '">' + wert + '</b></div>';
+  }
+  function statistik(s) {
+    var ch = s.chronik || [], st = s.stats;
+    if (!ch.length) return '<p class="leer">Nach der ersten Ablieferung steht hier, wie die Werft arbeitet.</p>';
+    var puenktlich = ch.filter(function (c) { return !c.verspaetung; }).length;
+    var html = reihe('Pünktlich', puenktlich / ch.length, Math.round(puenktlich / ch.length * 100) + ' %', '', puenktlich + ' von ' + ch.length + ' Schiffen') +
+      reihe('Qualität im Schnitt', ch.reduce(function (a, c) { return a + c.qualitaet; }, 0) / ch.length / 100,
+        Math.round(ch.reduce(function (a, c) { return a + c.qualitaet; }, 0) / ch.length));
+    var typen = {};
+    ch.forEach(function (c) { var x = typen[c.typ] = typen[c.typ] || { n: 0, g: 0 }; x.n += 1; x.g += c.gewinn || 0; });
+    var max = Math.max.apply(null, Object.keys(typen).map(function (t) { return Math.abs(typen[t].g / typen[t].n); })) || 1;
+    html += '<h4>Gewinn je Schiff, nach Typ</h4>' + Object.keys(typen).map(function (t) {
+      var x = typen[t], g = x.g / x.n;
+      return reihe(esc(D.schiffe[t].name), Math.abs(g) / max, vorzeichen(Math.round(g / 1000) * 1000), g < 0 ? 'minus' : '', x.n + ' abgeliefert, zusammen ' + L.euro(x.g));
+    }).join('');
+    var mitQ = ch.filter(function (c) { return c.q; });
+    if (mitQ.length) html += '<h4>Qualität je Gewerk</h4>' + L.GEWERKE.map(function (g) {
+      var werte = mitQ.map(function (c) { return c.q[g]; }).filter(function (q) { return q != null; });
+      if (!werte.length) return '';
+      var q = werte.reduce(function (a, b) { return a + b; }, 0) / werte.length;
+      return reihe(D.gewerke[g].name, q / 100, Math.round(q));
+    }).join('');
+    var extra = [];
+    if (st.reparaturen) extra.push(st.reparaturen + ' Reparaturen, zusammen ' + vorzeichen(Math.round(st.reparaturGewinn || 0)));
+    if (st.ausschreibungGewonnen || st.ausschreibungVerloren) extra.push('Ausschreibungen ' + (st.ausschreibungGewonnen || 0) + ' gewonnen, ' + (st.ausschreibungVerloren || 0) + ' verloren');
+    return '<div class="statistik">' + html + '</div>' + (extra.length ? '<p class="klein">' + extra.join(' · ') + '.</p>' : '');
+  }
+
   function html(s, breite) {
     var p = punkte(s), jetzt = s.geld - s.kredit, vorher = p.length ? p[0].g - p[0].k : jetzt;
     var knoepfe = BEREICHE.map(function (b) {
@@ -125,7 +157,8 @@
       '<div class="fin-bereich">' + knoepfe + '</div>' +
       '<div class="fin-diagramm">' + diagramm(s, Math.max(240, Math.floor(breite))) + '</div>' +
       '<h3>Gewinn je Schiff (die letzten 10)</h3>' + schiffe(s) +
-      '<h3>Einnahmen und Ausgaben</h3>' + bilanz(s);
+      '<h3>Einnahmen und Ausgaben</h3>' + bilanz(s) +
+      '<h3>Statistik</h3>' + statistik(s);
   }
 
   // Zeiger mit Hinweis: Woche, Vermögen, Konto, Kredit am nächsten Punkt

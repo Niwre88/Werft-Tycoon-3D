@@ -102,7 +102,7 @@
       b[liste].sort(function (x, y) { return kleinerBesser ? x.wert - y.wert : y.wert - x.wert; });
       b[liste] = b[liste].slice(0, 10);
     }
-    if (s.sieg && !s.sieg.gemeldet) { eintrag('sieg', s.sieg.woche, true); s.sieg.gemeldet = true; }
+    if (s.sieg && !s.sieg.gemeldet && !s.herausforderung) { eintrag('sieg', s.sieg.woche, true); s.sieg.gemeldet = true; }
     if (s.wert400 != null && !s.wert400gemeldet) { eintrag('wert400', s.wert400, false); s.wert400gemeldet = true; }
     if (b) try {   // Spielstand gleich mit, damit ein Neuladen nichts doppelt einträgt
       localStorage.setItem(BESTEN, JSON.stringify(b));
@@ -253,6 +253,22 @@
     if (s.version !== D.version) return { ok: false, grund: 'Der Spielstand stammt aus einer anderen Spielversion (' + s.version + ', jetzt ' + D.version + ') und passt nicht mehr.' };
     return { ok: true, stand: s };
   }
+  // Drei Speicherplätze im Browser zusätzlich zum automatischen Spielstand
+  function platzSchluessel(n) { return 'werftTycoon3d.platz' + n; }
+  function platzInfo(n) {
+    try { var x = JSON.parse(localStorage.getItem(platzSchluessel(n))); return x && x.stand ? x : null; }
+    catch (e) { return null; }
+  }
+  function platzSichern(n) {
+    speichern();
+    try {
+      localStorage.setItem(platzSchluessel(n), JSON.stringify({ datum: new Date().toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }), stand: stand }));
+      toast('Spielstand auf Platz ' + n + ' gesichert.');
+      return true;
+    } catch (e) { toast('Der Speicher im Browser ist voll. Bitte als Datei sichern.'); return false; }
+  }
+  function platzText(n) { var x = platzInfo(n); return x ? JSON.stringify(x.stand) : null; }
+
   function spielstandSetzen(s) {
     if (WT.Emsfahrt.offen()) return;   // nicht mitten in der Emsfahrt tauschen
     stand = s;
@@ -267,9 +283,10 @@
   }
 
   // sofort = true: ohne Rückfrage (Rückfrage läuft über ein eigenes Fenster, weil confirm() nicht überall erlaubt ist)
-  function neustart(sofort) {
-    if (stand.status === 'laeuft' && sofort !== true) { WT.UI.neustartFragen(); return; }
-    stand = L.neuesSpiel(null, einst.stufe);
+  // herausId: Herausforderung aus data.js (sonst freies Spiel)
+  function neustart(sofort, herausId) {
+    if (sofort !== true) { WT.UI.neustartFragen(); return; }
+    stand = L.neuesSpiel(null, einst.stufe, herausId);
     stoerfallSchalter();
     sammler = 0;
     pauseGrund = '';   // alten Pausentext nicht ins neue Spiel mitnehmen
@@ -303,7 +320,17 @@
     window.requestAnimationFrame(bild);
   }
 
+  // Handy-App: nur in der Online-Fassung (http/https mit Manifest), nicht als Einzeldatei oder im Artefakt
+  function handyApp() {
+    if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
+    if (!document.querySelector('link[rel="manifest"]')) return;
+    try {
+      navigator.serviceWorker.register('sw.js').catch(function () { /* ohne Offline-Fassung geht es auch */ });
+    } catch (e) { /* manche Browser verbieten Service Worker in privaten Fenstern */ }
+  }
+
   function start() {
+    handyApp();
     einst = einstellungenLaden();
     if (WT.Sound) WT.Sound.einstellen(einst);
     stand = laden() || L.neuesSpiel();
@@ -341,7 +368,7 @@
     aktion: aktion, stand: function () { return stand; }, neustart: neustart, tempo: function () { return tempo; },
     weiter: function () { tempoSetzen(vorPause); },
     einstellungen: function () { return einst; }, einstellungSetzen: einstellungSetzen, stoerfallBeheben: stoerfallBeheben,
-    spielstandText: spielstandText, spielstandLesen: spielstandLesen, spielstandSetzen: spielstandSetzen, toast: toast
+    spielstandText: spielstandText, platzInfo: platzInfo, platzSichern: platzSichern, platzText: platzText, spielstandLesen: spielstandLesen, spielstandSetzen: spielstandSetzen, toast: toast
   };
   window.addEventListener('DOMContentLoaded', start);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -169,7 +169,32 @@
         break;
       case 'neustart':
         frageOffen = false;
-        M.neustart(true);
+        M.neustart(true, d.id || null);
+        break;
+      case 'hineinschauen':
+        tippZeigen(null);
+        if (bild3d()) { kam().halle(Number(d.id)); kameraGeaendert(); }
+        break;
+      case 'neustart-frage':
+        neustartFragen();
+        break;
+      case 'gebot':
+        M.aktion(function (s) { return L.gebotSetzen(s, Number(d.id), d.wert); });
+        break;
+      case 'reparatur-an':
+        M.aktion(function (s) { return L.reparaturAnnehmen(s); });
+        break;
+      case 'reparatur-ab':
+        M.aktion(function (s) { return L.reparaturAblehnen(s); });
+        break;
+      case 'rueckblick-zu':
+        M.aktion(function (s) { s.rueckblick = null; return { ok: true }; });
+        break;
+      case 'platz-sichern':
+        if (M.platzSichern(Number(d.id))) { modalSchluessel = null; aktualisieren(M.stand()); }
+        break;
+      case 'platz-laden':
+        ladenPruefen(M.platzText(Number(d.id)));
         break;
       case 'neustart-nein':
         frageOffen = false;
@@ -613,6 +638,38 @@
     return '<div class="daten termin-kurz ' + t.stufe + '" title="Prognose mit der heutigen Belegschaft, ohne Zwischenfälle"><i></i>Termin ' + text + '</div>';
   }
 
+  // Ausschreibung: Gebot wählen, Chance auf den Zuschlag
+  function ausschreibungZeile(s, a) {
+    if (!a.ausschreibung) return '';
+    var AS = D.ausschreibung, G = AS.gebote;
+    var knoepfe = Object.keys(G).map(function (id) {
+      return '<button class="gebot' + (a.ausschreibung.gebot === id ? ' aktiv' : '') + '" data-aktion="gebot" data-id="' + a.id + '" data-wert="' + id + '" title="' + esc(G[id].text) + '">' + esc(G[id].name) + '</button>';
+    }).join('');
+    return '<div class="daten" title="Ruf der ' + esc(AS.rivale.name) + ': ' + Math.round(L.rivaleRuf(s)) + '">Ausschreibung gegen die ' + esc(AS.rivale.name) + ' · Zuschlag etwa <b>' +
+      Math.round(L.zuschlagChance(s, a) * 100) + ' %</b></div><div class="knoepfe">' + knoepfe + '</div>';
+  }
+
+  // Reparatur und Umbau außen am Pier: laufender Auftrag oder Anfrage
+  function reparaturBox(s) {
+    var x = s.reparatur, a = s.reparaturAnfrage, A;
+    if (x) {
+      A = L.reparaturArt(x.art);
+      var anteil = Math.round(x.ist / A.arbeit * 100), spaet = s.woche > x.frist;
+      return '<div class="angebot reparatur"><div><b>' + sym(A.gewerk) + ' ' + esc(A.name) + ' „' + esc(x.name) + '“</b>' +
+        '<div class="daten">' + anteil + ' % · fertig bis <b class="' + (spaet ? 'minus' : '') + '">' + kw(x.frist) + '</b> · ' +
+        (x.leute == null ? 'startet nächste Woche' : x.leute ? x.leute + ' ' + D.gewerke[A.gewerk].name + ' arbeiten' :
+          '<span class="minus">niemand frei im Gewerk ' + D.gewerke[A.gewerk].name + '</span>') +
+        ' · bringt ' + L.euro(A.preis) + '</div><div class="fortschritt"><i style="width:' + anteil + '%"></i></div></div></div>';
+    }
+    if (!a) return '';
+    A = L.reparaturArt(a.art);
+    return '<div class="angebot reparatur"><div><b>' + sym(A.gewerk) + ' Reparatur: ' + esc(A.name) + '</b> <span class="klein">· „' + esc(a.name) + '“, ' + esc(a.kunde) + '</span>' +
+      '<div class="daten">' + esc(A.text) + '</div>' +
+      '<div class="daten">Bringt <b>' + L.euro(A.preis) + '</b> · Material <b>' + L.euro(A.material) + '</b> sofort · <b>' + A.frist + ' Wo.</b> Zeit · bis ' + A.leute + ' Leute ' + D.gewerke[A.gewerk].name + '</div>' +
+      '<div class="daten">Gearbeitet wird nur mit Leuten, die bei den Neubauten nichts zu tun haben. Anfrage gilt bis ' + kw(a.gueltigBis) + '.</div></div>' +
+      '<div class="knoepfe"><button data-aktion="reparatur-an">Annehmen</button><button data-aktion="reparatur-ab">Ablehnen</button></div></div>';
+  }
+
   function angebote(s) {
     var html = s.angebote.map(function (a) {
       var T = D.schiffe[a.typ];
@@ -626,11 +683,11 @@
       return '<div class="angebot"><div><b>' + T.name + ' „' + esc(a.name) + '"</b> <span class="klein">· ' + esc(a.kunde) + kundeMarke(s, a.kunde) + '</span>' +
         '<div class="daten">Preis <b>' + L.euro(v.preis) + '</b> · Frist <b>' + v.fristWochen + ' Wo.</b> · Strafe <b>' + L.euro(v.strafe) + '</b>/Wo · Qualität min. <b>' + a.minQualitaet + '</b></div>' +
         (dockFrei ? angebotTermin(s, a) : '') +
-        (wuensche ? '<div class="daten">Sonderwünsche: ' + wuensche + '</div>' : '') +
+        (wuensche ? '<div class="daten">Sonderwünsche: ' + wuensche + '</div>' : '') + ausschreibungZeile(s, a) +
         '<div class="daten">Kunde ' + laune + ' · Angebot gilt bis ' + kw(a.gueltigBis) + '</div></div>' +
         '<button data-aktion="annehmen" data-id="' + a.id + '"' + (dockFrei ? '' : ' disabled title="Fertigungshalle und Docks sind voll verplant"') + '>Annehmen</button></div>';
     }).join('');
-    el.angebote.innerHTML = kriseBox(s) + (html || '<p class="leer">Gerade keine Anfragen. Das Telefon schweigt beleidigt.</p>') + ausbauBox(s) + standorteBox(s);
+    el.angebote.innerHTML = kriseBox(s) + reparaturBox(s) + (html || '<p class="leer">Gerade keine Anfragen. Das Telefon schweigt beleidigt.</p>') + ausbauBox(s) + standorteBox(s);
   }
 
   /* ---------- Personal --------------------------------------------------- */
@@ -706,7 +763,8 @@
       '<label><input type="checkbox" data-einst="kino"' + (E.kino ? ' checked' : '') + '>Kino-Kamera: fährt bei Ausdocken, Taufe und Probefahrt selbst mit</label>' +
       '<label>Grafik <select data-einst="grafik">' + ['Niedrig (schwache Geräte)', 'Mittel', 'Hoch'].map(function (t, i) {
         return '<option value="' + i + '"' + (E.grafik === i ? ' selected' : '') + '>' + t + '</option>';
-      }).join('') + '</select></label></div>' +
+      }).join('') + '</select></label>' +
+      '<label><input type="checkbox" data-einst="farbenblind"' + (E.farbenblind ? ' checked' : '') + '>Farbenblind-Modus: Blau, Gelb, Orange statt Grün, Gelb, Rot, dazu ✓ ! ✗</label></div>' +
       '<h3>Ton</h3><div class="einst">' +
       '<label><input type="checkbox" data-einst="ton"' + (E.ton ? ' checked' : '') + '>Töne an (Horn, Kasse, Warnungen)</label>' +
       '<label><input type="checkbox" data-einst="geraeusche"' + (E.geraeusche ? ' checked' : '') + '>Leise Werftgeräusche (Schweißen, Möwen)</label>' +
@@ -714,7 +772,15 @@
       '<label>Lautstärke <input type="range" min="0" max="1" step="0.05" value="' + E.lautstaerke + '" data-einst="lautstaerke"></label>' +
       '<label>Musik leiser / lauter <input type="range" min="0" max="1" step="0.05" value="' + E.musikLaut + '" data-einst="musikLaut"></label>' +
       '</div>' +
-      '<h3>Spielstand</h3><p class="klein">Der Spielstand liegt nur in diesem Browser. Als Datei gesichert geht er nicht verloren und lässt sich auf einem anderen Gerät weiterspielen.</p>' +
+      (document.querySelector('link[rel="manifest"]') ? '<h3>Aufs Handy legen</h3><p class="klein">Öffne diese Seite auf dem Handy im Browser ' +
+        'und wähle im Menü „Zum Startbildschirm“ (iPhone: Teilen-Knopf, dann „Zum Home-Bildschirm“). Dann startet die Werft wie eine App, ' +
+        'auch ohne Internet.</p>' : '') +
+      '<h3>Spielstand</h3><p class="klein">Das Spiel speichert laufend von selbst. Zusätzlich gibt es drei Plätze in diesem Browser. Als Datei gesichert geht ein Stand nie verloren und lässt sich auf einem anderen Gerät weiterspielen.</p>' +
+      '<div class="plaetze">' + [1, 2, 3].map(function (n) {
+        var x = WT.Main.platzInfo(n);
+        return '<div class="platz"><span><b>Platz ' + n + '</b> · ' + (x ? kw(x.stand.woche) + ', ' + L.euro(x.stand.geld) + ', Ruf ' + Math.round(x.stand.ruf) + ' <small>(' + esc(x.datum) + ')</small>' : 'leer') + '</span>' +
+          '<button data-aktion="platz-sichern" data-id="' + n + '">Sichern</button><button data-aktion="platz-laden" data-id="' + n + '"' + (x ? '' : ' disabled') + '>Laden</button></div>';
+      }).join('') + '</div>' +
       '<div class="tempo"><button data-aktion="sichern">' + sym('abwaerts') + ' Als Datei sichern</button><button data-aktion="datei-waehlen">' + sym('seite') + ' Aus Datei laden</button>' +
       '<input type="file" id="datei-laden" accept=".json,application/json" hidden></div>' +
       '<details class="ohne-datei"><summary>Klappt das Herunterladen nicht? Als Text kopieren und einfügen</summary>' +
@@ -817,9 +883,16 @@
   }
 
   function frageFenster() {
-    return '<h2>Wirklich neu anfangen?</h2><p>Der aktuelle Spielstand geht verloren. Die Werft fängt wieder bei null an.</p>' +
-      '<div class="optionen"><button class="option" data-aktion="neustart"><b>Ja, neu anfangen</b><span>Alles auf Anfang.</span></button>' +
-      '<button class="option" data-aktion="neustart-nein"><b>Abbrechen</b><span>Weiterspielen wie bisher.</span></button></div>';
+    var laeuft = WT.Main.stand().status === 'laeuft';
+    var H = D.herausforderungen, heraus = Object.keys(H).map(function (id) {
+      return '<button class="option" data-aktion="neustart" data-id="' + id + '"><b>' + esc(H[id].name) + '</b><span>' + esc(H[id].text) + '</span></button>';
+    }).join('');
+    return '<h2>' + (laeuft ? 'Wirklich neu anfangen?' : 'Neues Spiel') + '</h2>' +
+      (laeuft ? '<p>Der aktuelle Spielstand geht verloren (außer du hast ihn auf einem Platz oder als Datei gesichert).</p>' : '') +
+      '<div class="optionen"><button class="option" data-aktion="neustart"><b>Freies Spiel</b><span>Vom Tiertransporter bis zum Kreuzfahrtschiff, ohne Zeitlimit.</span></button></div>' +
+      '<h3>Oder eine Herausforderung</h3><div class="optionen">' + heraus + '</div>' +
+      '<p class="klein">Schwierigkeit: ' + esc(D.schwierigkeit[WT.Main.einstellungen().stufe].name) + ' (änderbar in den Einstellungen).</p>' +
+      '<div class="optionen"><button class="option" data-aktion="neustart-nein"><b>Abbrechen</b><span>' + (laeuft ? 'Weiterspielen wie bisher.' : 'Zurück') + '</span></button></div>';
   }
 
   // Skala unter der Lieferantenwahl: Mindestqualität aus dem Vertrag und wohin die gewählten Lieferanten führen
@@ -931,15 +1004,36 @@
   }
 
   function endeFenster(s) {
-    var gewonnen = s.status === 'gewonnen';
-    return '<h2>' + (gewonnen ? sym('pokal') + ' Gewonnen!' : sym('abwaerts') + ' Pleite') + '</h2>' +
-      '<p>' + (gewonnen ? 'Das Kreuzfahrtschiff ist abgeliefert. Im Hafen wird von dir gesprochen. Meistens gut.' :
-        'Konto überzogen, Kreditlinie ausgeschöpft. Die Bank übernimmt die Schlüssel. Die Hallenkatze darf bleiben.') + '</p>' +
+    var gewonnen = s.status === 'gewonnen', H = D.herausforderungen[s.herausforderung];
+    var titel = gewonnen ? sym('pokal') + (H ? ' Herausforderung geschafft!' : ' Gewonnen!') :
+      s.status === 'verloren' ? sym('uhr') + ' Herausforderung verloren' : sym('abwaerts') + ' Pleite';
+    var text = gewonnen ? (H ? '„' + esc(H.name) + '“ ist geschafft. In Papenburg wird schon darüber geredet.' :
+      'Das Kreuzfahrtschiff ist abgeliefert. Im Hafen wird von dir gesprochen. Meistens gut.') :
+      s.status === 'verloren' ? esc(s.verlorenGrund || '') + ' Die Werft gibt es noch, nur die Wette ist verloren.' :
+      'Konto überzogen, Kreditlinie ausgeschöpft. Die Bank übernimmt die Schlüssel. Die Hallenkatze darf bleiben.';
+    return '<h2>' + titel + '</h2><p>' + text + '</p>' +
       '<div class="ende-werte"><span>Spieldauer</span><b>' + s.woche + ' Wochen</b><span>Abgelieferte Schiffe</span><b>' + s.stats.abgeliefert + '</b>' +
       '<span>Kontostand</span><b>' + L.euro(s.geld) + '</b><span>Ruf</span><b>' + Math.round(s.ruf) + '</b></div>' +
       bestenText() +
       (gewonnen ? '<p>Im freien Spiel geht es weiter, mit größeren Schiffen und ohne Zeitdruck.</p><button class="aktiv" data-aktion="weiterspielen">Weiterspielen</button> ' : '') +
-      '<button' + (gewonnen ? '' : ' class="aktiv"') + ' data-aktion="neustart">Neues Spiel</button>';
+      '<button' + (gewonnen ? '' : ' class="aktiv"') + ' data-aktion="neustart-frage">Neues Spiel</button>';
+  }
+
+  // Jahresrückblick: Zahlen des alten Jahres und eine Zeitungsmeldung
+  function rueckblickFenster(s) {
+    var r = s.rueckblick, T = r.bestes && D.schiffe[r.bestes.typ];
+    var zeile = function (name, wert, cls) { return '<span>' + name + '</span><b class="' + (cls || '') + '">' + wert + '</b>'; };
+    return '<h2>' + sym('buch') + ' Rückblick auf ' + r.jahr + '</h2>' +
+      '<div class="zeitung"><div class="kopf"><b>' + esc(D.rueckblick.zeitung) + '</b><span>Papenburg, Januar ' + (r.jahr + 1) + '</span></div>' +
+      '<h3>' + esc(r.titel) + '</h3><p>' + esc(r.text) + '</p></div>' +
+      '<div class="ende-werte">' +
+      zeile('Abgelieferte Schiffe', r.schiffe + (r.schiffe ? ' (' + r.puenktlich + ' pünktlich)' : '')) +
+      zeile('Vermögen (Konto − Kredit)', L.euro(r.vermoegen)) +
+      zeile('Im Jahr', (r.wert >= 0 ? '+' : '') + L.euro(r.wert), r.wert >= 0 ? 'plus' : 'minus') +
+      zeile('Ruf', r.ruf + (r.rufVorher != null ? ' (vorher ' + r.rufVorher + ')' : '')) +
+      zeile('Belegschaft', r.belegschaft + ' Leute') +
+      (r.bestes ? zeile('Bestes Schiff', T.name + ' „' + esc(r.bestes.name) + '“, ' + L.euro(r.bestes.gewinn) + ' Gewinn') : '') +
+      '</div><button class="aktiv" data-aktion="rueckblick-zu">Auf ins neue Jahr</button>';
   }
 
   // Bestenliste aus allen Spielen auf diesem Gerät
@@ -1002,6 +1096,7 @@
     else if (s.entscheidung && s.entscheidung.typ === 'lieferanten') { schluessel = 'liefer-' + s.entscheidung.projekt + JSON.stringify(lieferWahl); html = lieferFenster(s); }
     else if (s.entscheidung) { schluessel = 'ereignis-' + s.entscheidung.id + '-' + s.woche + '-' + s.log.length; html = ereignisFenster(s); }
     else if (s.bericht) { schluessel = 'bericht-' + s.bericht.name + '-' + s.woche; html = berichtFenster(s); }
+    else if (s.rueckblick) { schluessel = 'rueckblick-' + s.rueckblick.jahr; html = rueckblickFenster(s); }
     if (!s.entscheidung || s.entscheidung.typ !== 'lieferanten') lieferWahl = null;
     if (!html) { el.modal.classList.add('versteckt'); modalSchluessel = null; return; }
     if (schluessel === modalSchluessel) return;
@@ -1359,7 +1454,8 @@
         var warte = WT.Render.intern.stapelWarte().filter(function (w) { return w.dock === nr; })[0], wp = warte && L.projekt(s, warte.id);
         return { titel: sym('anker') + ' Dockhalle ' + (nr + 1),
           text: p ? schiffZeile(s, p) : (wp ? '<div><b>„' + esc(wp.name) + '"</b> ist fertig und wartet aufs Ausdocken.</div>' : '<div>Leer, bereit für das nächste Schiff.</div>'),
-          knoepfe: (p ? personalTabelle(s, ['stahl']) + tempoZeile(s, p) : '') + ausbauEintrag(s, 'docks') };
+          knoepfe: (p ? personalTabelle(s, ['stahl']) + tempoZeile(s, p) : '') + ausbauEintrag(s, 'docks') +
+            '<button data-aktion="hineinschauen" data-id="' + nr + '">' + sym('auge') + ' Hineinschauen</button>' };
       case 'bauplatz':
         return { titel: sym('kran') + ' Erweiterungsfläche', text: '<div class="klein">Hier ist Platz für eine zweite, größere Dockhalle.</div>',
           knoepfe: ausbauEintrag(s, 'dockhalle2') };
@@ -1368,6 +1464,7 @@
         return { titel: sym('kran') + ' Ausrüstungspier', text: am.map(function (p) { return schiffZeile(s, p); }).join('') || '<div>Kein Schiff am Pier.</div>',
           knoepfe: personalTabelle(s, L.AUSRUESTUNG) + ausbauEintrag(s, 'pier') };
       case 'schiff':
+        if (teil[1] === 'rep') return s.reparatur ? { titel: sym('kran') + ' Reparatur außen am Pier', text: reparaturBox(s) } : null;
         var sp = L.projekt(s, nr);
         if (!sp) return null;
         return { titel: sym('schiff') + ' ' + D.schiffe[sp.typ].name, text: schiffZeile(s, sp), knoepfe: tempoZeile(s, sp) };
@@ -1476,6 +1573,7 @@
   function tutorialOffen() { return !!tut; }
 
   function aktualisieren(s) {
+    document.body.classList.toggle('cvd', !!WT.Main.einstellungen().farbenblind);
     kopf(s);
     projekte(s);
     angebote(s);
@@ -1536,6 +1634,9 @@
         '<span class="ziel-lohn">' + esc(z.belohnung) + '</span></li>';
     }).join('');
     html = html ? '<ul>' + html + '</ul>' : '<p class="klein">Alle Werftziele erreicht. Hut ab!</p>';
+    var h = L.herausforderungStand(s);
+    if (h && !h.fertig) html = '<div class="herausforderung" title="' + esc(h.text) + '"><b>' + esc(h.name) + '</b>: ' + h.ist + ' / ' + h.soll +
+      (h.bis ? ' · noch ' + Math.max(0, h.bis - s.woche) + ' Wo.' : '') + '</div>' + html;
     if (el.ziele.innerHTML !== html) el.ziele.innerHTML = html;
   }
 

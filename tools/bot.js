@@ -42,6 +42,8 @@
     // Sonderwünsche: opts.extras = true nimmt alle mit, Standard keine
     if (passend.length && opts.extras) passend[0].extras.forEach(function (id) { L.extraUmschalten(s, passend[0].id, id); });
     if (passend.length) L.annehmen(s, passend[0].id);
+    // Reparaturen als Lückenfüller (opts.reparatur), wenn genug Geld da ist
+    if (opts.reparatur && s.reparaturAnfrage && !s.reparatur && s.geld > 1000000) L.reparaturAnnehmen(s);
     // Standorte: den größten erlaubten Auftrag starten, wenn Geld da ist
     Object.keys(WT.DATA.standorte).forEach(function (ort) {
       if ((s.standorte && s.standorte[ort]) || s.geld < 1500000) return;

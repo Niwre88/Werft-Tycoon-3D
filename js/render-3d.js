@@ -30,7 +30,7 @@
   var hallenGruppe = null, hallenStand = '', hallen = [], kraene = [], lagerGruppe = null, lagerStand = -1;
   var festeZonen = [], hallenZonen = [], zonen = [];
   var ortGruppe = null, ortStand = -1, ortZonen = [], rotoren = [];
-  var schiffe = {}, geister = [], modelle = {}, schlepperPool = [];
+  var schiffe = {}, geister = [], modelle = {}, schlepperPool = [], lotsenPool = [], repSchiff = {};
   var imDock = [], amKai = [];               // Schiffe dieses Bilds, für Gerüste und Leute (render-3d-leben.js)
   var nachtMats = [], lampenMats = [], lampen = [], nachtLichter = [];   // Lampen: Orte für den Lichtschein
   // Ebbe und Flut auf der Ems (Spielwerte): Wasserstand schwankt um hub, eine Tide dauert dauer Sekunden Spielzeit
@@ -332,6 +332,88 @@
     return feldMats[farbe];
   }
   var feldFarben = ['#7d9452', '#a19c58', '#86704b', '#6c8a4b', '#ad9f62', '#748c48'];
+  // Advent (KW 48 bis KW 1): Lichterketten, Tannen auf den Kränen und am Haus der Reedereien.
+  // Die Teile sind immer gebaut, sichtbar schaltet sie nur das Material (adventSchalten).
+  var ADVENT_MAT = null;
+  function adventMat() {
+    if (!ADVENT_MAT) ADVENT_MAT = {
+      licht: new T.MeshBasicMaterial({ color: new T.Color('#ffcf6a').multiplyScalar(4) }),   // hell genug für den Lichtschein
+      tanne: new T.MeshStandardMaterial({ color: '#1f4a2c', roughness: 0.9 }),
+      kugel: new T.MeshBasicMaterial({ color: new T.Color('#ff5a4a').multiplyScalar(3) })
+    };
+    return ADVENT_MAT;
+  }
+  function tanne(x, y, z, h, ziel) {
+    var A = adventMat(), g = new T.Group();
+    g.position.set(x, -y, z);
+    [[0, 0.5, 0.42], [0.3, 0.8, 0.32], [0.58, 1, 0.22]].forEach(function (st) {
+      var k = new T.Mesh(new T.ConeGeometry(h * st[2], h * (st[1] - st[0]) * 1.4, 8), A.tanne);
+      k.rotation.x = Math.PI / 2; k.position.z = h * (st[0] + (st[1] - st[0]) * 0.7);
+      g.add(k);
+    });
+    for (var i = 0; i < 14; i++) {   // Lichter in einer Spirale, oben ein Stern
+      var t = i / 14, w = i * 2.4, r = h * 0.4 * (1 - t) + 0.6;
+      var l = new T.Mesh(KUGEL, i % 3 ? A.licht : A.kugel);
+      l.scale.setScalar(h * 0.035 + 0.25);
+      l.position.set(Math.cos(w) * r, Math.sin(w) * r, h * (0.12 + t * 0.85));
+      g.add(l);
+    }
+    var stern = new T.Mesh(KUGEL, A.licht);
+    stern.scale.setScalar(h * 0.07 + 0.4); stern.position.z = h * 1.04;
+    g.add(stern);
+    g.traverse(function (o) { o.castShadow = false; });
+    if (ziel) ziel.add(g);
+    return g;
+  }
+  var adventAn = null;
+  function adventZeit(s) { var kw = WT.Logic.kalender(s.woche).kw; return kw >= 48 || kw <= 1; }
+  function adventSchalten(s) {
+    var an = adventZeit(s);
+    if (an === adventAn) return;
+    adventAn = an;
+    var A = adventMat();
+    A.licht.visible = A.tanne.visible = A.kugel.visible = an;
+  }
+  // Silvester: in KW 52 und KW 1 steigen nachts Raketen über der Ems auf
+  function silvester(s, dt) {
+    var kw = WT.Logic.kalender(s.woche).kw;
+    if ((kw !== 52 && kw !== 1) || hell > 0.45 || !(dt > 0) || Math.random() > dt * 3) return;
+    var q = bild(950 + Math.random() * 450, -350 + Math.random() * 700, 160 + Math.random() * 160);   // über der Ems vor dem Pier
+    if (q) I.feuerwerk(q[0], q[1]);
+  }
+
+  // Regenbogen nach dem Regen: ein Bogen gegenüber der Kamera, blendet sich ein und langsam wieder aus
+  var bogen = null, bogenZeit = 0, wetterVorher = null;
+  function regenbogen(s, dt) {
+    if (!bogen) {
+      var geo = new T.RingGeometry(2300, 2700, 96, 1, 0, Math.PI);
+      bogen = new T.Mesh(geo, new T.ShaderMaterial({
+        transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending,
+        uniforms: { staerke: { value: 0 } },
+        vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'uniform float staerke; varying vec2 vP;' +
+          'void main() { float t = clamp((length(vP) - 2300.0) / 400.0, 0.0, 1.0);' +
+          ' vec3 f = clamp(abs(mod(t * 0.8 * 6.0 + vec3(4.0, 2.0, 0.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);' +
+          ' float rand = smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.8, t) * smoothstep(-200.0, 700.0, vP.y);' +
+          ' gl_FragColor = vec4(f * staerke * rand * 0.55, 1.0); }'
+      }));
+      bogen.rotation.x = Math.PI / 2;   // aufrecht stellen
+      bogen.renderOrder = -1;
+      welt3.add(bogen);
+    }
+    var trocken = s.wetter === 'sonnig' || s.wetter === 'wolkig';
+    if (wetterVorher && (wetterVorher === 'regen' || wetterVorher === 'sturm') && trocken && hell > 0.55) bogenZeit = 30;
+    wetterVorher = s.wetter;
+    bogenZeit = Math.max(0, bogenZeit - (dt || 0));
+    var st = Math.min(1, bogenZeit / 6, (30 - bogenZeit) / 3) * I.klemm((hell - 0.4) * 3, 0, 1);
+    bogen.visible = st > 0.01;
+    if (!bogen.visible) return;
+    bogen.material.uniforms.staerke.value = st;
+    var az = kam.az + Math.PI, ziel = new T.Vector3(kam.x + Math.cos(az) * 5200, -kam.y + Math.sin(az) * 5200, -500);
+    bogen.position.copy(ziel);
+    bogen.rotation.set(Math.PI / 2, kam.az + Math.PI / 2, 0, 'ZXY');
+  }
+
   // Jahreszeiten (KW aus dem Spielkalender, Schnee kommt vom Wetter): Raps blüht im Frühling, im Herbst
   // sind die Felder abgeerntet und gepflügt und das Laub färbt sich
   var SAISON = { fruehling: [16, 21], herbst: [40, 47] };
@@ -664,6 +746,7 @@
       walze(fx, RE.y0 - 6, 0, 30, 0.5, mat('#d9d9d9'), g);
       kasten(fx + 0.5, RE.y0 - 6.3, 22, fx + 10, RE.y0 - 5.7, 29, mat(farbe), g);
     });
+    tanne(RE.x1 - 14, RE.y0 - 14, 0, 24, g);   // großer Weihnachtsbaum vor dem Haus (nur im Advent)
     zone(z, 'reedereien', RE.x0, RE.y0, 0, RE.x1, RE.y1, RE.h + 16);
     var KT = M.KANTINE;
     gebaeude([KT.x0, KT.y0, KT.x1, KT.y1], 0, KT.h, '#b8643f', '#4a4f55', 8, 6, 1, g);
@@ -854,6 +937,7 @@
       if (h.schorn) kasten(x0 + h.w * 0.7, y0 + h.d * 0.3, h.h, x0 + h.w * 0.7 + 3, y0 + h.d * 0.3 + 3, h.h + h.dh + 3, mat('#6b4a3e'), g);
     }
     if (h.art !== 'block') { var tx = (x0 + x1) / 2; kasten(tx - 2.5, y1, 0, tx + 2.5, y1 + 0.4, 7, mat(h.tuer), g); }
+    kasten(x0, y1 + 0.2, h.h - 0.9, x1, y1 + 0.7, h.h - 0.4, adventMat().licht, g);   // Lichterkette (nur im Advent sichtbar)
     if (h.baum) baum(x0 - 3, y1 + 9, 8 + (h.id % 3) * 1.5, g);
     if (h.auto) auto(x1 + 6, y1 + 6, false, h.auto, g);
   }
@@ -954,6 +1038,7 @@
       kasten(-45, -3, zk - 1, reich, 3, zk + 4, farbe, dreh);
       kasten(-52, -7, zk - 10, -38, 7, zk + 4, mat('#6b6f73'), dreh);       // Gegengewicht
       kasten(-1.5, -1.5, zk + 4, 1.5, 1.5, zk + 26, farbe, dreh);
+      dreh.add(tanne(0, 0, zk + 26, 24));   // Weihnachtsbaum oben am Kran (nur im Advent)
       var seil = kasten(-0.3, -0.3, 0, 0.3, 0.3, 1, mat('#222222'), dreh);
       // Last am Haken: je Gewerk ein anderes Ausrüstungsteil unter einer gelben Traverse mit Anschlagseilen
       var last = new T.Group(), teile = {};
@@ -1582,6 +1667,41 @@
     s.rotation.z = -h;
   }
 
+  // Lotsenboot: schwarzer Rumpf, weißes Steuerhaus, rote Kennung
+  function lotse(nr, x, y, h) {
+    var b = lotsenPool[nr];
+    if (!b) {
+      b = lotsenPool[nr] = new T.Group();
+      kasten(-10, -3.5, -2, 10, 3.5, 2.5, mat('#1f2428'), b);
+      kasten(-10, -3.6, 1.6, 10, 3.6, 2.6, mat('#c0392b'), b);
+      kasten(-3, -2.6, 2.5, 5, 2.6, 7, mat('#f0ede4'), b);
+      kasten(-2.6, -2.7, 4.8, 4.6, 2.7, 6.2, mat('#2c4a5e', { metalness: 0.3, roughness: 0.25 }), b);
+      kasten(0, -0.3, 7, 0.6, 0.3, 11, mat('#d9d9d9'), b);
+      welt3.add(b);
+    }
+    b.visible = true;
+    b.position.set(x, -y, M.WZ + gezeit() + Math.sin(zt.echtT * 2.6 + nr) * 0.7);
+    b.rotation.z = -h;
+  }
+
+  // Reparatur: fremdes Schiff außen am Pier. Kommt aus der Ems herein, legt nach getaner Arbeit wieder ab.
+  function reparaturSchiff(s, dt, tempo, benutzt, mitSchleppern, schiffZone) {
+    var x = s.reparatur, r = repSchiff, v = 120 * Math.max(1, tempo) * dt;
+    if (x && r.name !== x.name) r = repSchiff = { name: x.name, typ: x.typ, art: x.art, d: 700 };
+    if (!r.name) return;
+    if (x) r.d = Math.max(0, r.d - v); else r.d += v;
+    if (!x && r.d > 1500) { repSchiff = {}; return; }
+    var m = M.masse(r.typ, 0, 0, 0), A = WT.Logic.reparaturArt(r.art);
+    m.x = M.PIER_X + r.d; m.y = M.PIER.y0 - 4 - m.B / 2;
+    m.zk = M.kielSchwimmend(m) + gezeit() + Math.sin(zt.echtT * 1.6 + 7) * 0.8;
+    m.name = r.name;
+    var arbeitet = x && r.d === 0 && x.leute > 0;
+    schiffZeigen('rep:' + r.name, m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true, flagge: true,
+      rauch: r.d > 0, schweissen: arbeitet && A.gewerk === 'stahl' ? 0.88 : 0 }, 0, benutzt);
+    if (r.d > 0) mitSchleppern(m, 0);
+    if (x) schiffZone('rep', m, 0);
+  }
+
   /* ---------- Fahrten auf dem Wasser ---------------------------------------- */
   // Weg vom Liegeplatz in die Ems und flussabwärts: [x, y, kurs] zur Strecke d
   var MITTE_X = 1150, KEHRE = 160;   // hier dreht das Schiff, frei vom Pierende
@@ -1663,12 +1783,14 @@
   }
 
   function schiffeZeichnen(s, dt, tempo, aus, z) {
-    var benutzt = {}, warte = I.stapelWarte(), schlepperNr = 0, dynZonen = [];
+    var benutzt = {}, warte = I.stapelWarte(), schlepperNr = 0, lotseNr = 0, dynZonen = [];
     imDock = []; amKai = [];
-    function mitSchleppern(m, h) {
+    function mitSchleppern(m, h, lotsenboot) {
       var c = Math.cos(h), sn = Math.sin(h);
       schlepper(schlepperNr++, m.x + c * (m.L + 28), m.y + sn * (m.L + 28), h);
       schlepper(schlepperNr++, m.x - c * 28, m.y - sn * 28, h);
+      // Probefahrt: das Lotsenboot fährt voraus, leicht seitlich versetzt
+      if (lotsenboot) lotse(lotseNr++, m.x + c * (m.L + 75) - sn * (m.B / 2 + 22), m.y + sn * (m.L + 75) + c * (m.B / 2 + 22), h);
     }
     function schiffZone(id, m, h) {
       var c = Math.abs(Math.cos(h)), sn = Math.abs(Math.sin(h)), cx = m.x + Math.cos(h) * m.L / 2, cy = m.y + Math.sin(h) * m.L / 2;
@@ -1714,19 +1836,21 @@
       schiffZeigen('p' + p.id, m, st, h, benutzt);
       schiffZone(p.id, m, h);
       amKai.push({ p: p, m: m, h: h, liegt: !faehrt && r.d < 1 });
-      if (faehrt) mitSchleppern(m, h);
+      if (faehrt) mitSchleppern(m, h, p.phase === 'probefahrt');
     });
+    reparaturSchiff(s, dt, tempo, benutzt, mitSchleppern, schiffZone);
     geister = geister.filter(function (gs, k) {
       if (!gs.taufe) gs.d += 150 * dt;
       var m = M.masse(gs.typ, 0, 0, 0), h = aufWeg(m, gs.y, gs.d);
       m.zk = M.kielSchwimmend(m) + gezeit();
       schiffZeigen('geist' + gs.nr, m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true, flagge: true, rauch: true }, h, benutzt);
       if (gs.taufe) taufeSchritt(gs, m);
-      mitSchleppern(m, h);
+      mitSchleppern(m, h, !gs.taufe);
       return gs.d < WEG_ENDE;
     });
     Object.keys(modelle).forEach(function (id) { if (!benutzt[id]) modellWeg(id); });
     for (var n = schlepperNr; n < schlepperPool.length; n++) schlepperPool[n].visible = false;
+    for (var l = lotseNr; l < lotsenPool.length; l++) lotsenPool[l].visible = false;
     return dynZonen;
   }
 
@@ -2006,6 +2130,13 @@
   function ganz() { if (kam.start) { kam.soll = Object.assign({}, kam.start); kam.selbst = false; } }
   // Kamera auf einen Weltpunkt (x, y) mit Abstand ab richten (Testwerkzeuge)
   function blick(x, y, ab) { if (kam.soll) { kam.soll.x = x; kam.soll.y = y; kam.soll.ab = ab; selbst(); } }
+  // Blick in die Dockhalle: nah heran und flach, die Glaswand zur Kamera blendet sich aus
+  function halle(i) {
+    var h = M.HALLEN[i];
+    if (!h || !kam.soll) return;
+    kam.soll.el = 0.3;
+    blick((h.x0 + h.x1) / 2, (h.g.y0 + h.g.y1) / 2, 230);
+  }
   // Beim Ausdocken fährt die Kamera mit dem Schiff mit, danach zurück (außer der Spieler steuert selbst)
   // Kino-Kamera: beim Ausdocken immer, bei Taufe und Probefahrt nach Einstellung („kino“).
   // Fährt nur, solange du die Kamera nicht selbst bewegst; danach geht sie zurück, wo sie war.
@@ -2189,6 +2320,9 @@
     blocklager(s);
     var dyn = schiffeZeichnen(s, dt, tempo, aus, z);
     kraeneAnimieren(s);
+    adventSchalten(s);
+    silvester(s, dt);
+    regenbogen(s, dt);
     var leben = WT.Leben3D ? WT.Leben3D.schritt(s, dt, z, wetter, aus) : [];   // Fahrzeuge, Leute, Tiere, Verkehr
     zonen = festeZonen.concat(hallenZonen, ortZonen, dyn, leben);
     fertigungFunken(s);
@@ -2258,7 +2392,7 @@
   WT.Render3D = { szene: szene, ort: ort, signal: signal, treffer: treffer, stoerfallTreffer: stoerfallTreffer,
     moeglich: function () { return !fehler; },
     markieren: function (id) { markiert = id; },
-    kamera: { zoomen: zoomen, schieben: schieben, drehen: drehen, fokus: fokus, ganz: ganz, blick: blick,
+    kamera: { zoomen: zoomen, schieben: schieben, drehen: drehen, fokus: fokus, ganz: ganz, blick: blick, halle: halle,
       zoom: function () { return kam.start && kam.soll ? kam.start.ab / kam.soll.ab : 1; } },
     // Bausteine für render-3d-leben.js und emsfahrt-3d.js
     intern: { V: V, kasten: kasten, platte: platte, walze: walze, prisma: prisma, mat: mat, jahresMat: jahresMat, BM: BM,

@@ -340,6 +340,71 @@
     if (!weg && dt > 0 && Math.random() < dt * 0.05) I.klang('moewe');
   }
 
+  // Störche staksen von KW 14 bis 30 über die Weiden. Gänse ziehen im Herbst (KW 38 bis 46) und im
+  // Vorfrühling (KW 8 bis 12) in Keilformation über die Werft.
+  var stoerche = [], gaense = [], zug = null, zugPause = 8;
+  function storchBauen() {
+    var g = new T.Group(), weiss = mat('#f2f1ec'), schwarz = mat('#1e1e1e'), rot = mat('#d2452c');
+    R.kasten(-1.8, -0.9, 3.2, 1.8, 0.9, 5, weiss, g);
+    R.kasten(-2, -0.95, 3.4, 0, 0.95, 4.7, schwarz, g);          // schwarze Schwungfedern
+    R.kasten(1.3, -0.35, 4.4, 1.9, 0.35, 7, weiss, g);           // Hals
+    var kopf = new T.Group();
+    kopf.position.set(1.6, 0, 7);
+    R.kasten(-0.2, -0.4, -0.3, 0.9, 0.4, 0.5, weiss, kopf);
+    R.kasten(0.9, -0.13, -0.2, 2.9, 0.13, 0.15, rot, kopf);     // langer roter Schnabel
+    g.add(kopf);
+    [-0.45, 0.45].forEach(function (y) { R.kasten(-0.12, y - 0.12, 0, 0.14, y + 0.12, 3.3, rot, g); });
+    gruppe.add(g);
+    return { g: g, kopf: kopf };
+  }
+  function gansBauen() {
+    var g = new T.Group(), grau = mat('#4a443c'), dunkel = mat('#1c1b1a');
+    R.kasten(-1.6, -0.6, -0.5, 1.6, 0.6, 0.6, grau, g);
+    R.kasten(1.5, -0.25, -0.2, 3.2, 0.25, 0.3, dunkel, g);       // langer dunkler Hals
+    var fluegel = [-1, 1].map(function (sd) {
+      var f = new T.Group();
+      R.kasten(-0.8, Math.min(0, sd * 4), -0.1, 0.9, Math.max(0, sd * 4), 0.1, grau, f);
+      g.add(f);
+      return f;
+    });
+    g.traverse(function (o) { o.castShadow = false; });
+    g.scale.setScalar(3.5);   // größer als echt, aus der Ferne sonst kaum zu sehen
+    gruppe.add(g);
+    return { g: g, fluegel: fluegel };
+  }
+  function tiereDerSaison(s, dt) {
+    var kw = WT.Logic.kalender(s.woche).kw, t = zt.echtT;
+    var storchZeit = kw >= 14 && kw <= 30 && hell > 0.25 && s.wetter !== 'schnee';
+    M.SCHAFE.filter(function (sf) { return sf.weide; }).slice(0, 4).forEach(function (sf, i) {   // auf der Weide neben der Werft
+      var e = stoerche[i] || (stoerche[i] = storchBauen());
+      e.g.visible = storchZeit;
+      if (!storchZeit) return;
+      var w = t * 0.04 + i * 1.7, x = sf.x + 12 + Math.sin(w) * 10, y = sf.y + 8 + Math.cos(w * 0.8) * 10;
+      stellen(e.g, x, y, 0, Math.cos(w) > 0 ? 0.4 : Math.PI + 0.4);
+      e.kopf.rotation.y = Math.sin(t * 0.9 + i * 2) > 0.6 ? 1.1 : 0;   // pickt im Gras
+    });
+    var zugZeit = ((kw >= 38 && kw <= 46) || (kw >= 8 && kw <= 12)) && hell > 0.2;
+    if (!zug && zugZeit && dt > 0 && (zugPause -= dt) <= 0) {
+      var herbst = kw >= 38;
+      zug = { d: 0, x0: herbst ? 2600 : -2800, y0: herbst ? -2400 : 2600, x1: herbst ? -2800 : 2600, y1: herbst ? 2600 : -2400, n: 9 + Math.floor(Math.random() * 6) };
+      zugPause = 50 + Math.random() * 70;
+    }
+    var laenge = zug ? Math.hypot(zug.x1 - zug.x0, zug.y1 - zug.y0) : 0;
+    gaense.forEach(function (e) { e.g.visible = false; });
+    if (!zug) return;
+    zug.d += 95 * dt;
+    if (zug.d > laenge + 300) { zug = null; return; }
+    var rx = (zug.x1 - zug.x0) / laenge, ry = (zug.y1 - zug.y0) / laenge, h = Math.atan2(ry, rx);
+    for (var i = 0; i < zug.n; i++) {
+      var e = gaense[i] || (gaense[i] = gansBauen());
+      var reihe = Math.ceil(i / 2), seite = i % 2 ? 1 : -1, zurueck = reihe * 40, quer = reihe * 32 * seite;
+      var x = zug.x0 + rx * (zug.d - zurueck) - ry * quer, y = zug.y0 + ry * (zug.d - zurueck) + rx * quer;
+      stellen(e.g, x, y, 190 + Math.sin(t * 0.8 + i) * 3, h);
+      var fl = Math.sin(t * 5 + i * 0.7) * 0.5;
+      e.fluegel[0].rotation.x = -fl; e.fluegel[1].rotation.x = fl;
+    }
+  }
+
   /* ---------- Ems: Schiffsverkehr und Fahrwassertonnen ---------------------- */
   var boote = [], bojen = [], kielGeo = null, kielMat = null;
   // Kielwasser: Keil mit der Spitze am Heck, nach hinten durchsichtig auslaufend
@@ -893,6 +958,7 @@
     figuren.fertig(); hunde.fertig(); raeder.fertig();
     schafeZeigen();
     moewenZeigen(s, dt);
+    tiereDerSaison(s, dt);
     emsVerkehr(s);
     kanalVerkehr(dt);
     wolkenZeigen(s, wetter, dt);

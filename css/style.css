@@ -536,3 +536,43 @@ body.fotomodus #kamera { bottom: 64px; }
 #foto-leiste label { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
 #foto-leiste input[type=range] { width: min(220px, 40vw); accent-color: var(--gelb); }
 #foto-leiste button.an { background: var(--gelb); color: #14181d; }
+
+/* Farbenblind-Modus (Einstellung): Blau / Gelb / Orange statt Grün / Gelb / Rot, dazu Zeichen an den Ampeln */
+body.cvd { --gut: #4fa3ea; --gelb: #f0d43c; --schlecht: #ff8a2a; }
+body.cvd .termin-kurz i, body.cvd .termin-bahn .ende { width: auto; height: auto; background: none; box-shadow: none; font: 700 12px var(--tafel); color: var(--ampel); font-style: normal; }
+body.cvd .termin-bahn .ende { top: -8px; margin-left: -5px; }
+body.cvd .termin-kurz i::before, body.cvd .termin-bahn .ende::before { content: '✓'; }
+body.cvd .knapp .termin-bahn .ende::before, body.cvd .termin-kurz.knapp i::before { content: '!'; }
+body.cvd .spaet .termin-bahn .ende::before, body.cvd .termin-kurz.spaet i::before { content: '✗'; }
+body.cvd .termin.spaet { background: rgba(255,138,42,0.08); box-shadow: inset 0 0 0 1px rgba(255,138,42,0.4); }
+body.cvd .ampel.gut::before { content: '✓ '; } body.cvd .ampel.knapp::before { content: '! '; } body.cvd .ampel.spaet::before { content: '✗ '; }
+body.cvd .lage.mangel::before { content: '✗ '; }
+
+/* Reparatur am Pier, Ausschreibung, Herausforderung */
+.angebot.reparatur { border-style: solid; border-color: rgba(108,182,255,0.45); }
+.angebot .knoepfe { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.gebot { padding: 1px 7px; font-size: 12px; background: none; border: 1px solid var(--linie); border-radius: 10px; color: var(--leise); cursor: pointer; }
+.gebot.aktiv { color: var(--text); border-color: var(--info); background: rgba(108,182,255,0.12); }
+.fortschritt { height: 5px; border-radius: 3px; background: #0d141b; margin-top: 4px; overflow: hidden; }
+.fortschritt i { display: block; height: 100%; background: var(--info); }
+#ziele .herausforderung { border-left: 3px solid var(--gelb); padding-left: 6px; margin-bottom: 4px; font-size: 12.5px; }
+
+/* Jahresrückblick als Zeitungsseite */
+.zeitung { background: #ece6d6; color: #1d1d1b; border-radius: 4px; padding: 12px 16px; margin: 6px 0 12px; font-family: Georgia, "Times New Roman", serif; }
+.zeitung .kopf { display: flex; justify-content: space-between; border-bottom: 3px double #1d1d1b; padding-bottom: 4px; margin-bottom: 8px; font-size: 12px; }
+.zeitung .kopf b { font-size: 22px; letter-spacing: 0.5px; }
+#modal-box .zeitung h3 { font: 700 21px Georgia, "Times New Roman", serif; margin: 4px 0 6px; color: #1d1d1b; }
+.zeitung p { margin: 0; line-height: 1.45; }
+
+/* Statistik in den Finanzen */
+.statistik .reihe { display: grid; grid-template-columns: 9em 1fr 5.5em; align-items: center; gap: 6px; font-size: 12.5px; margin: 3px 0; }
+.statistik .reihe .bahn { height: 8px; background: #0d141b; border-radius: 4px; position: relative; }
+.statistik .reihe .bahn i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 4px; background: var(--info); }
+.statistik .reihe .bahn i.minus { background: #d9774a; }
+.statistik .reihe b { font-family: var(--zahl); text-align: right; }
+
+/* Spielstand-Plätze */
+.plaetze { display: grid; gap: 6px; }
+.plaetze .platz { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; font-size: 12.5px; border: 1px solid var(--linie); border-radius: 6px; padding: 5px 8px; }
+.statistik h4 { margin: 10px 0 4px; font: 600 12px var(--tafel); color: var(--leise); }
+.statistik b.minus { color: #d9774a; }

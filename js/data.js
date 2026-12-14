@@ -30,6 +30,7 @@
       stoerfaelle: true,      // Störfälle im Werftbild (stoerfall), die man anklicken muss
       kino: true,             // Kamera fährt bei Ausdocken, Taufe und Probefahrt selbst mit
       grafik: 2,              // Grafikstufe: 0 niedrig, 1 mittel, 2 hoch (render-3d.js, render-3d-nach.js)
+      farbenblind: false,     // Ampelfarben Blau/Orange statt Grün/Rot, zusätzlich Zeichen
       pause: {
         ausdocken: true,
         geld: true,
@@ -698,6 +699,64 @@
         rotorsegel: { name: 'Rotorsegel', typen: ['tiertransporter', 'faehre', 'gastanker'], preis: 0.05, wochen: 2,
           arbeit: { maschine: 0.2, elektro: 0.08 }, risiko: { maschine: 4 }, text: 'Drehende Zylinder an Deck, die Wind in Vortrieb verwandeln.' }
       }
+    },
+    // Reparatur und Umbau: fremde Schiffe liegen außen am Pier. Gearbeitet wird nur mit Leuten, die bei den Neubauten
+    // nichts zu tun haben (Lückenfüller). arbeit in Mann-Wochen, höchstens leute gleichzeitig, frist in Wochen ab Annahme.
+    // Bezahlt wird bei Fertigstellung: preis − material (bei Annahme fällig), je Woche Verspätung strafe vom Preis weniger.
+    // Je Woche kommt mit chance eine Anfrage (wenn keine offen ist und der Liegeplatz frei), gültig gueltig Wochen.
+    reparatur: {
+      chance: 0.15, gueltig: [4, 7], strafe: 0.05, rufPuenktlich: 1, rufSpaet: -1,
+      namen: ['Gretje', 'Nordstern', 'Borkumer Möwe', 'Leda', 'Hilde Behrens', 'Ostfriesland II', 'Dollart', 'Jümme', 'Wattläufer', 'Seehund', 'Marienhafe', 'Rheiderland'],
+      arten: [
+        { id: 'rumpf',    name: 'Rumpfschaden ausbessern',         gewerk: 'stahl',       arbeit: 30, leute: 8, frist: 7,  preis: 300000,  material: 110000, ruf: 0,
+          typen: ['hafenschlepper', 'tiertransporter'], text: 'Eine Beule am Bug nach einer Begegnung mit der Kaimauer.' },
+        { id: 'maschine', name: 'Hauptmaschine überholen',         gewerk: 'maschine',    arbeit: 26, leute: 5, frist: 9,  preis: 390000,  material: 170000, ruf: 0,
+          typen: ['tiertransporter', 'faehre'], text: 'Zerlegen, Lager tauschen, neu einstellen.' },
+        { id: 'ballast',  name: 'Ballastwasser-Anlage nachrüsten',  gewerk: 'elektro',     arbeit: 24, leute: 5, frist: 8,  preis: 340000,  material: 160000, ruf: 35,
+          typen: ['tiertransporter', 'faehre', 'gastanker'], text: 'Filter und Steuerung, damit keine fremden Arten im Ballastwasser reisen.' },
+        { id: 'kabinen',  name: 'Kabinen erneuern',                gewerk: 'innenausbau', arbeit: 40, leute: 8, frist: 10, preis: 520000,  material: 230000, ruf: 38,
+          typen: ['faehre'], text: 'Neue Betten, neue Bäder, neuer Teppich. Der alte roch nach 1998.' },
+        { id: 'lng',      name: 'Umbau auf Flüssiggas',            gewerk: 'technik',     arbeit: 36, leute: 6, frist: 12, preis: 800000,  material: 420000, ruf: 45,
+          typen: ['faehre', 'gastanker'], text: 'Neue Tanks, neue Leitungen, neue Steuerung: sauberer fahren.' }
+      ]
+    },
+    // Ausschreibung: Bei großen Anfragen (ab abPreis) bietet mit chance eine Konkurrenzwerft mit (erfunden).
+    // Zuschlag = basis + (eigener Ruf − Ruf der Konkurrenz) × proRuf + Gebot, begrenzt auf min bis max.
+    // Gewinnt die Konkurrenz, steigt ihr Ruf um sieg, verliert sie, sinkt er um niederlage (zwischen rufMin und rufMax).
+    ausschreibung: {
+      abPreis: 6500000, chance: 0.6, basis: 0.55, proRuf: 0.012, min: 0.1, max: 0.92,
+      rivale: { name: 'Kranstedt-Werft', ort: 'an der Weser', ruf: 42, sieg: 1, niederlage: -1, rufMin: 30, rufMax: 80 },
+      gebote: {
+        knapp:  { name: 'Knapp', text: 'Preis −8 %', preis: -0.08, chance: 0.22 },
+        normal: { name: 'Normal', text: 'Preis wie angefragt', preis: 0, chance: 0 },
+        hoch:   { name: 'Mit Aufschlag', text: 'Preis +8 %', preis: 0.08, chance: -0.22 }
+      }
+    },
+    // Herausforderungen: Startszenarien mit eigenem Ziel (Wahl beim Neustart). start ersetzt Startwerte (geld, ruf, preisIndex),
+    // bevorzugt = dieser Schiffstyp kommt bei Anfragen mit anteil häufiger. ziel: abgeliefert/puenktlich (Anzahl) oder typ + anzahl.
+    // bis = spätestens in dieser Spielwoche, ohneVerspaetung = das erste verspätete Schiff beendet die Herausforderung.
+    herausforderungen: {
+      kasse: { name: 'Knappe Kasse', text: 'Nur 700.000 € auf dem Konto, der Stahl ist teuer. Liefere 5 Schiffe ab, bevor Woche 125 um ist.',
+        start: { geld: 700000, preisIndex: 1.2 }, ziel: { art: 'abgeliefert', anzahl: 5 }, bis: 125 },
+      faehren: { name: 'Fährlinie', text: 'Eine Fährreederei will ihre Flotte erneuern. Start mit Ruf 40. Liefere 4 Fähren ab, bis Woche 230.',
+        start: { ruf: 40, geld: 2200000 }, bevorzugt: { typ: 'faehre', anteil: 0.6 }, ziel: { art: 'typ', typ: 'faehre', anzahl: 4 }, bis: 230 },
+      ehrenwort: { name: 'Ehrenwort', text: 'Liefere 5 Schiffe pünktlich ab. Ein einziges verspätetes Schiff, und die Herausforderung ist verloren.',
+        ziel: { art: 'puenktlich', anzahl: 5 }, ohneVerspaetung: true },
+      wettlauf: { name: 'Wettlauf', text: 'Liefere ein Kreuzfahrtschiff ab, bevor Woche 280 um ist. Die Uhr läuft ab dem ersten Tag.',
+        start: { geld: 1800000 }, ziel: { art: 'typ', typ: 'kreuzfahrtschiff', anzahl: 1 }, bis: 280 }
+    },
+    // Jahresrückblick in KW 1: Zahlen des alten Jahres und eine Schlagzeile aus dem „Ems-Kurier“ (Zeitung erfunden).
+    // Die erste passende Schlagzeile gilt (wann: gewinn, verlust, rekord, puenktlich, keine, sonst).
+    rueckblick: {
+      zeitung: 'Ems-Kurier',
+      schlagzeilen: [
+        { wann: 'keine', titel: 'Fehnwerft übt noch', text: 'Kein einziges Schiff hat in diesem Jahr die Halle verlassen. Die Werft spricht von „Vorbereitung“. Die Möwen am Pier warten geduldig.' },
+        { wann: 'rekord', titel: 'Rekordjahr an der Ems', text: 'So viele Schiffe wie nie, und alle schwimmen. In der Kantine gab es Kuchen, sogar für die Leiharbeiter.' },
+        { wann: 'puenktlich', titel: 'Pünktlich wie die Ebbe', text: 'Jedes Schiff kam rechtzeitig. Die Reedereien sind so zufrieden, dass sie schon wieder anrufen.' },
+        { wann: 'gewinn', titel: 'Fehnwerft schreibt schwarze Zahlen', text: 'Die Kasse stimmt. Die Geschäftsführung bleibt bescheiden und bestellt nur eine zweite Kaffeemaschine.' },
+        { wann: 'verlust', titel: 'Schweres Wasser für die Fehnwerft', text: 'Das Jahr hat Geld gekostet. Die Belegschaft bleibt gelassen: „Schiffe bauen war noch nie ein Sprint.“' },
+        { wann: 'sonst', titel: 'Ein Jahr wie ein Werktag', text: 'Viel Arbeit, ein paar Sorgen, ein paar Schiffe. In Papenburg nennt man das solide.' }
+      ]
     },
     // Besucherzentrum: Einnahmen je Woche = proWoche × wirkung.besucher × Saison × (1 + (Ruf − 40) × rufFaktor).
     // Im Sommer (KW sommer[0] bis sommer[1]) kommen mehr Gäste, im Winter weniger.
