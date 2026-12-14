@@ -909,7 +909,13 @@
       kasten(-52, -7, zk - 10, -38, 7, zk + 4, mat('#6b6f73'), dreh);       // Gegengewicht
       kasten(-1.5, -1.5, zk + 4, 1.5, 1.5, zk + 26, farbe, dreh);
       var seil = kasten(-0.3, -0.3, 0, 0.3, 0.3, 1, mat('#222222'), dreh);
-      var last = kasten(-7, -6, 0, 7, 6, 12, mat(k.kai ? '#8a6d3b' : '#3f7f6a'), dreh);
+      // Last am Haken: Ausrüstungsteil (Kiste oder Maschine) unter einer gelben Traverse mit Anschlagseilen
+      var last = new T.Group();
+      kasten(-6, -5, 0, 6, 5, 8, mat(k.kai ? '#8a6d3b' : '#3f7f6a'), last);
+      kasten(-6.5, -5.5, 0, 6.5, 5.5, 1.2, mat('#3d4248'), last);   // Sockel
+      kasten(-7, -0.8, 11.5, 7, 0.8, 12.7, mat('#e0a526'), last);   // Traverse
+      [-5, 5].forEach(function (x) { kasten(x - 0.2, -0.2, 8, x + 0.2, 0.2, 11.5, mat('#222222'), last); });
+      dreh.add(last);
       var warn = new T.MeshStandardMaterial({ color: '#5a1a10', emissive: '#ff3c28', emissiveIntensity: 0 });
       kasten(-1.5, -1.5, zk + 26, 1.5, 1.5, zk + 28, warn, dreh);
       g.add(dreh);
@@ -1227,6 +1233,15 @@
     return g;
   }
 
+  // Gelbes Baugerüst an den Längsseiten eines Aufbaus: Stiele alle 10 Einheiten, Riegel je Lage
+  function geruest(x0, y0, x1, y1, z0, z1, ziel) {
+    var gelb = mat('#e0a526', { roughness: 0.6 }), d = 0.45;
+    [y0 - 1.6, y1 + 1.6].forEach(function (y) {
+      for (var x = x0 + 1; x <= x1 - 1; x += 10) kasten(x - d, y - d, z0, x + d, y + d, z1 + 1.5, gelb, ziel);
+      for (var z = z0 + 3.5; z <= z1 + 1.5; z += 3.5) kasten(x0, y - d, z - d, x1, y + d, z + d, gelb, ziel);
+    });
+  }
+
   function aufbautenBauen(m, st, far, g, fein) {
     var f = m.f, n = f.aufbauten.length;
     var zeigen = st.fertig ? n : Math.min(n, Math.ceil(st.stufe * (n + 0.6)));
@@ -1236,7 +1251,11 @@
       var wf = Math.max(0.55, 0.9 - i * 0.07);
       var x0 = a.x0 * m.L, x1 = a.x1 * m.L, y0 = -m.B / 2 * wf, y1 = m.B / 2 * wf, z0 = a.y0 * m.hd, z1 = a.y1 * m.hd;
       var anzahl = a.fenster || a.luken || a.bullaugen;
-      if (roh || !anzahl) kasten(x0, y0, z0, x1, y1, z1, mat(roh ? M.ROH.aufbau : far.aufbau), g);
+      if (roh) {   // Deck im Bau: Grundierung, Fensteröffnungen ohne Glas, Gerüst außen herum
+        if (anzahl) gebaeude([x0, y0, x1, y1], z0, z1 - z0, M.ROH.aufbau, M.ROH.rumpf, anzahl, 0, a.reihen || 1, g, !!a.bullaugen, true);
+        else kasten(x0, y0, z0, x1, y1, z1, mat(M.ROH.aufbau), g);
+        geruest(x0, y0, x1, y1, z0, z1, fein);
+      } else if (!anzahl) kasten(x0, y0, z0, x1, y1, z1, mat(far.aufbau), g);
       else gebaeude([x0, y0, x1, y1], z0, z1 - z0, far.aufbau, I.mischenHex(far.aufbau, '#9aa3aa', 0.25), anzahl, 0,
         a.reihen || 1, g, !!a.bullaugen, !leuchten || !!a.luken);
       if (!roh && a.fenster && i === n - 1) kasten(x1 - 7, y0 - 3, z1 - 1.6, x1, y1 + 3, z1 - 0.6, mat(far.aufbau), g);   // Brückennock
