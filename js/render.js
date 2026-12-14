@@ -227,7 +227,7 @@
     }
     if (blitz > 0) {
       blitz -= dt;
-      ctx.fillStyle = 'rgba(255,255,255,' + klemm(blitz, 0, 0.35) + ')';
+      ctx.fillStyle = 'rgba(255,255,255,' + klemm(blitz, 0, 0.35) * 0.45 + ')';   // den Rest macht das Blitzlicht in 3D
       ctx.fillRect(LI, 0, W, H);
       if (blitzPfad && blitz > 0.2) {
         ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.beginPath();
@@ -414,7 +414,7 @@
     punkt: function (ev) { var r = cv.getBoundingClientRect(); return { x: LI + (ev.clientX - r.left) / r.width * W, y: (ev.clientY - r.top) / r.height * H }; } };
 
   // Hilfen für die 3D-Ansicht (render-3d.js, render-3d-leben.js) und die Werftmaße (werftplan.js)
-  WT.Render.intern = { daemmerung: daemmerung,
+  WT.Render.intern = { daemmerung: daemmerung, blitz: function () { return blitz; },
     rahmen: function () { return { W: W, H: H, LI: LI, RE: RE }; },
     zeit: function () { return { animT: animT, echtT: echtT, funkenTempo: funkenTempo }; },
     mischenHex: mischenHex, himmelFarben: himmelFarben, klemm: klemm, weich: weich, zz: zz, klang: klang,

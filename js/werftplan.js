@@ -354,17 +354,30 @@
   function breiteOben(u) {
     for (var i = 1; i < PROFIL.length; i++) {
       if (u <= PROFIL[i][0]) {
-        var a = PROFIL[i - 1], b = PROFIL[i];
-        return a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]);
+        var a = PROFIL[i - 1], b = PROFIL[i], q = (u - a[0]) / (b[0] - a[0]);
+        q = q * q * (3 - 2 * q);   // weich ineinander übergehen: geschwungene Wasserlinie ohne Knicke
+        return a[1] + (b[1] - a[1]) * q;
       }
     }
     return 0;
   }
   // tau: 0 = Kiel, 1 = Deck. Unten ist der Rumpf schmaler, Heck und Bug laufen zu.
+  // Runde Kimm: unten flach, zur Bordwand hin rund (Viertelkreis statt gerader Schräge)
   function breite(u, tau) {
     var oben = breiteOben(u);
     var unten = oben * 0.72 * I.klemm(u / 0.12, 0, 1) * I.klemm((0.97 - u) / 0.12, 0, 1);
-    return unten + (oben - unten) * Math.pow(tau, 0.6);
+    var b = unten + (oben - unten) * Math.sqrt(Math.sin(Math.min(1, tau * 1.6) * Math.PI / 2));
+    return Math.max(b, wulst(u, tau) * 0.11);
+  }
+  // Bugwulst: runde Nase unter Wasser, vorn über den Steven hinaus (Anteil an der Höhe tau)
+  function wulst(u, tau) {
+    var hoehe = Math.exp(-Math.pow((tau - 0.2) / 0.13, 2)), q = (u - 0.9) / 0.1;
+    return u < 0.9 ? 0 : hoehe * Math.sqrt(Math.max(0, 1 - q * q * q * q));
+  }
+  // Verschiebung nach vorn (Anteil der Länge): geneigter Vorsteven oben, Bugwulst unten
+  function vorbau(u, tau) {
+    var bug = I.klemm((u - 0.84) / 0.16, 0, 1);
+    return bug * bug * (tau * 0.04 + Math.exp(-Math.pow((tau - 0.2) / 0.13, 2)) * 0.035);
   }
 
   function masse(typ, x, y, zk) {
@@ -433,7 +446,7 @@
       // für Fahrzeuge, Leute und Verkehr (render-3d-leben.js)
       HORIZONT: HORIZONT, STADT: STADT, TOR_BREITE: TOR_BREITE, STAPEL_X: STAPEL_X, PIERWEG: PIERWEG, WEGE: WEGE, GAENGE: GAENGE, GANG_HELM: GANG_HELM, LATERNEN: LATERNEN,
       STADT_WEGE: STADT_WEGE, VORSTADT_WEGE: VORSTADT_WEGE, SCHAFE: SCHAFE, MOEWEN: MOEWEN, BOJEN: BOJEN, VERKEHR: VERKEHR,
-      BOOTE: BOOTE, AUTO: AUTO, schafHoehe: schafHoehe, wegLaenge: wegLaenge, wegPunkt: wegPunkt, pendel: pendel,
+      vorbau: vorbau, BOOTE: BOOTE, AUTO: AUTO, schafHoehe: schafHoehe, wegLaenge: wegLaenge, wegPunkt: wegPunkt, pendel: pendel,
       staplerTeile: staplerTeile, blockwagenTeile: blockwagenTeile, lkwTeile: lkwTeile, pkwTeile: pkwTeile };
   }
 

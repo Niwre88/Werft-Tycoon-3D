@@ -110,7 +110,7 @@
   }
 
   /* ---------- Leute ------------------------------------------------------- */
-  // Figur: zwei Beine (schwingen beim Gehen), Körper, Kopf, Helm. Etwa 8,5 Einheiten groß.
+  // Figur: zwei Beine und zwei Arme (schwingen gegengleich beim Gehen), Körper, Kopf, Helm. Etwa 8,5 Einheiten groß.
   var figuren, hunde, raeder;
   function figurBauen() {
     var g = new T.Group(), hose = mat('#25303d');
@@ -132,20 +132,33 @@
     var helm = new T.Mesh(R.rundForm(1.7, 1.7, 0.7), mat('#f08a24'));
     helm.scale.set(1.7, 1.7, 0.7); helm.position.z = 4.75;
     oben.add(koerper, kopf, helm);
+    var arme = [-1.75, 1.75].map(function (v) {   // Schultergelenk, Arm hängt nach unten
+      var gelenk = new T.Group();
+      gelenk.position.set(0, v, 2.75);
+      var a = new T.Mesh(R.rundForm(0.7, 0.7, 2.7), koerper.material);
+      a.scale.set(0.7, 0.7, 2.7); a.position.z = -1.3;
+      gelenk.add(a); oben.add(gelenk);
+      return gelenk;
+    });
     gruppe.add(g);
-    return { g: g, beine: beine, oben: oben, koerper: koerper, helm: helm };
+    return { g: g, beine: beine, arme: arme, oben: oben, koerper: koerper, helm: helm };
   }
   // pose: 'gehen', 'stehen', 'schweissen' (vorgebeugt), 'rad' (sitzt auf dem Fahrrad)
   function figur(x, y, z, h, jacke, helm, pose, phase) {
     var f = figuren.nimm();
     stellen(f.g, x, y, z + (pose === 'rad' ? 2.6 : 0), h);
     f.koerper.material = mat(jacke);
+    f.arme.forEach(function (a) { a.children[0].material = f.koerper.material; });
     f.helm.visible = !!helm;
     if (helm) f.helm.material = mat(helm);
     var schwung = pose === 'gehen' ? Math.sin(phase * 8) * 0.55 : (pose === 'rad' ? Math.sin(phase * 10) * 0.6 - 0.8 : 0);
     f.beine[0].rotation.y = schwung;
     f.beine[1].rotation.y = pose === 'rad' ? -1.6 - schwung : -schwung;
     f.oben.rotation.y = pose === 'schweissen' ? 0.5 : (pose === 'rad' ? 0.25 : 0);
+    // Arme: beim Gehen gegen die Beine, beim Schweißen nach vorn mit leichtem Zittern, auf dem Rad am Lenker
+    var arm = pose === 'schweissen' ? -1.25 + Math.sin(phase * 23) * 0.05 : (pose === 'rad' ? -0.9 : -schwung * 0.8);
+    f.arme[0].rotation.y = arm;
+    f.arme[1].rotation.y = pose === 'gehen' ? -arm : arm;
     if (pose === 'rad') {
       var r = raeder.nimm();
       stellen(r, x, y, z, h);
@@ -170,7 +183,8 @@
   function funkenBei(x, y, z) {
     if (zt.funkenTempo <= 0 || Math.random() > 0.04) return;
     var q = R.bild(x, y, z);
-    if (q) { I.funken(q[0], q[1], 2); I.licht({ x: q[0], y: q[1], r: 14, farbe: 'rgba(150,200,255,0.5)' }); }
+    if (E) E.funkenAus(x, y, z, 5, z - 4); else if (q) I.funken(q[0], q[1], 2);
+    if (q) I.licht({ x: q[0], y: q[1], r: 14, farbe: 'rgba(150,200,255,0.5)' });
   }
 
   // Beim Ausdocken: Zuschauer auf dem Deich, mit Besucherzentrum viele
@@ -540,21 +554,75 @@
   }
 
   /* ---------- Wolken ------------------------------------------------------ */
-  var wolken = [], wolkenMat;
+  // Jede Wolke besteht aus mehreren weichen Bildern, die immer zur Kamera zeigen (Billboards). Das Bild ist
+  // ein gemalter Haufen aus vielen runden Ballen. Der Shader hellt oben auf, macht unten grau und lässt die
+  // Ränder leuchten, wenn die Sonne dahinter steht (Silberrand). In der Ferne verschwinden sie im Dunst.
+  var wolken = [], wolkenMat, wolkenTeile = null, WOLKE_TEILE = 7;
+  function wolkenBild() {
+    var c = document.createElement('canvas'), n = 256;
+    c.width = c.height = n;
+    var g = c.getContext('2d');
+    for (var k = 0; k < 70; k++) {   // Ballen: unten breit und flach, oben runde Türme
+      var w = R.zufall(k * 7.1) * Math.PI, rx = Math.cos(w) * 0.34, ry = Math.sin(w) * 0.2;
+      var x = (0.5 + rx * (R.zufall(k * 3.3) * 2 - 1)) * n, y = (0.6 - ry * R.zufall(k * 5.7)) * n, r = (0.07 + R.zufall(k * 1.9) * 0.11) * n;
+      var v = g.createRadialGradient(x, y, 0, x, y, r);
+      v.addColorStop(0, 'rgba(255,255,255,0.55)'); v.addColorStop(0.6, 'rgba(255,255,255,0.25)'); v.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = v;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    var t = new T.CanvasTexture(c);
+    return t;
+  }
   function wolkenBauen() {
-    wolkenMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, transparent: true, opacity: 0.92, emissive: '#5b6470' });   // weich schattiert, unten nicht zu dunkel
+    wolkenMat = new T.ShaderMaterial({
+      uniforms: { bild: { value: wolkenBild() }, sonne: { value: new T.Vector3(0, 0, 1) }, licht: { value: new T.Color(1, 1, 1) },
+        schatten: { value: new T.Color(0.6, 0.65, 0.72) }, dunst: { value: new T.Color(1, 1, 1) }, fern: { value: 15000 }, deck: { value: 0.95 } },
+      vertexShader: [
+        '#include <common>', '#include <logdepthbuf_pars_vertex>',
+        'varying vec2 vUv; varying vec3 vBlick; varying float vAb;',
+        'void main() {',
+        '  vUv = uv;',
+        '  vec4 mitte = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
+        '  float gross = length(instanceMatrix[0].xyz);',
+        '  vec4 mv = mitte + vec4(position.xy * gross * vec2(1.0, 0.62), 0.0, 0.0);',   // flach: breiter als hoch
+        '  vBlick = normalize((inverse(viewMatrix) * vec4(normalize(mv.xyz), 0.0)).xyz);',
+        '  vAb = -mitte.z;',
+        '  gl_Position = projectionMatrix * mv;',
+        '  #include <logdepthbuf_vertex>',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        '#include <common>', '#include <logdepthbuf_pars_fragment>',
+        'uniform sampler2D bild; uniform vec3 sonne; uniform vec3 licht; uniform vec3 schatten; uniform vec3 dunst;',
+        'uniform float fern; uniform float deck;',
+        'varying vec2 vUv; varying vec3 vBlick; varying float vAb;',
+        'void main() {',
+        '  #include <logdepthbuf_fragment>',
+        '  float d = texture2D(bild, vUv).a;',
+        '  if (d < 0.01) discard;',
+        '  float oben = smoothstep(0.15, 0.85, vUv.y);',
+        '  vec3 c = mix(schatten, licht, clamp(oben * 0.8 + (1.0 - d) * 0.45, 0.0, 1.0));',   // dünne Stellen lassen Licht durch
+        '  float gegen = pow(max(dot(vBlick, sonne), 0.0), 6.0);',
+        '  c += licht * gegen * (1.0 - d) * 1.4;',                    // Silberrand bei Gegenlicht
+        '  c = mix(c, dunst, smoothstep(fern * 0.15, fern * 0.75, vAb));',
+        '  gl_FragColor = vec4(c, min(1.0, d * 1.6) * deck);',
+        '}'
+      ].join('\n'),
+      transparent: true, depthWrite: false, fog: false
+    });
+    wolkenTeile = new T.InstancedMesh(new T.PlaneGeometry(1, 1), wolkenMat, 22 * WOLKE_TEILE);
+    wolkenTeile.frustumCulled = false;
+    wolkenTeile.renderOrder = -1;
+    gruppe.add(wolkenTeile);
     for (var i = 0; i < 22; i++) {
-      var g = new T.Group(), n = 4 + Math.floor(R.zufall(i * 3) * 4);
-      for (var k = 0; k < n; k++) {
-        var b = new T.Mesh(R.KUGEL, wolkenMat), r = 90 + R.zufall(i * 11 + k) * 110;
-        b.scale.set(r * 1.4, r, r * 0.55);
-        b.position.set((k - n / 2) * 120 + R.zufall(i + k * 7) * 60, R.zufall(i * 5 + k) * 120 - 60, R.zufall(k + i) * 40);
-        g.add(b);
+      var teile = [];
+      for (var k = 0; k < WOLKE_TEILE; k++) {
+        teile.push({ x: (k - WOLKE_TEILE / 2) * 95 + R.zufall(i + k * 7) * 70, y: R.zufall(i * 5 + k) * 140 - 70, z: R.zufall(k + i) * 70 - 20,
+          r: 260 + R.zufall(i * 11 + k) * 260 });
       }
       // Ring um die Werft, damit die Kamera nicht durch Wolken schaut
       var w = R.zufall(i * 17) * Math.PI * 2, ab = 2800 + R.zufall(i * 23) * 5500;
-      wolken.push({ g: g, x: 440 + Math.cos(w) * ab, y: 90 + Math.sin(w) * ab, z: 500 + R.zufall(i * 29) * 300 });
-      gruppe.add(g);
+      wolken.push({ teile: teile, x: 440 + Math.cos(w) * ab, y: 90 + Math.sin(w) * ab, z: 500 + R.zufall(i * 29) * 300 });
     }
     // Wolken über der Werft selbst: unsichtbar, werfen aber Schatten, die über Gelände und Dächer ziehen
     var nurSchatten = new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
@@ -573,18 +641,27 @@
     }
   }
   var schattenWolken = [], SCHATTEN = { x0: -900, x1: 1700, y0: -1100, y1: 1200 };
+  var wolkenM = new T.Matrix4();
   function wolkenZeigen(s, wetter, dt) {
-    var anzahl = Math.round(5 + wetter.wolken * 17), wind = s.wetter === 'sturm' ? 40 : 8;
+    var anzahl = Math.round(5 + wetter.wolken * 17), wind = s.wetter === 'sturm' ? 40 : 8, hm = R.himmel(), u = wolkenMat.uniforms;
     var abend = WT.Render.daemmerung(WT.Render.tageszeit());   // Wolken färben sich abends rosa-orange
-    wolkenMat.color.set(I.mischenHex(I.mischenHex('#ffffff', '#ffb08a', abend), '#8d969e', wetter.wolken * 0.8));
-    wolkenMat.emissiveIntensity = hell;   // Aufhellung der Unterseite nur tagsüber
+    var grau = wetter.wolken * 0.8, nacht = 1 - hell;
+    u.licht.value.set(I.mischenHex(I.mischenHex('#ffffff', '#ffb08a', abend), '#9aa3ab', grau)).multiplyScalar(0.25 + 0.75 * hell);
+    u.schatten.value.set(I.mischenHex(I.mischenHex('#8c97a6', '#8a6f86', abend), '#5f6870', grau)).multiplyScalar(0.2 + 0.8 * hell);
+    u.sonne.value.copy(hm.sonne); u.dunst.value.copy(hm.dunst); u.fern.value = hm.fern;
+    u.deck.value = 0.95 - nacht * 0.3;
+    var n = 0;
     wolken.forEach(function (w, i) {
-      w.g.visible = i < anzahl;
       w.x += wind * dt; w.y += wind * 0.3 * dt;
       if (w.x > 8400) w.x -= 15000;   // weiterziehen und von der anderen Seite wiederkommen
       if (w.y > 7000) w.y -= 13000;
-      w.g.position.set(w.x, -w.y, w.z);
+      w.teile.forEach(function (t) {
+        var r = i < anzahl ? t.r * (1 + wetter.wolken * 0.5) : 0;   // bei Grau größer und dichter
+        wolkenM.makeScale(r, r, r).setPosition(w.x + t.x, -(w.y + t.y), w.z + t.z);
+        wolkenTeile.setMatrixAt(n++, wolkenM);
+      });
     });
+    wolkenTeile.instanceMatrix.needsUpdate = true;
     // Schattenwolken: bei klarem Himmel und Dauergrau keine, sonst je nach Bewölkung
     var schatten = wetter.wolken < 0.9 ? Math.round(1 + wetter.wolken * 7) : 0;
     schattenWolken.forEach(function (w, i) {

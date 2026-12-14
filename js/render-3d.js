@@ -164,7 +164,21 @@
       (art === 'gras' || art === 'feld' ?   // Windwellen über Wiese und Feld (helle Bahnen, die mit dem Wind wandern)
       '\nfloat welle = sin(dot(vWelt, vec2(0.021, 0.013)) - weltWerte.y * (0.6 + 0.5 * weltWerte.z) + flecken * 4.0);' +
       '\ndiffuseColor.rgb *= 1.0 + 0.055 * min(weltWerte.z, 2.0) * welle * clamp((diffuseColor.g - diffuseColor.b) * 6.0, 0.0, 1.0);' : ''));
+    if (art !== 'beton' && art !== 'teer') return;
+    // Pfützen auf Beton und Teer: bei Regen glatt und dunkel (spiegeln den Himmel), trocknen langsam ab
+    var korn = m.onBeforeCompile;
+    m.onBeforeCompile = function (sh, r) {
+      korn(sh, r);
+      sh.uniforms.pfuetzen = pfuetzen;
+      sh.fragmentShader = 'uniform float pfuetzen;\n' + sh.fragmentShader.replace('#include <roughnessmap_fragment>', [
+        '#include <roughnessmap_fragment>',
+        'float pf = smoothstep(0.5, 0.56, texture2D(kornBild, vWelt / (' + gr + ' * 9.0) + 0.53).g) * pfuetzen;',
+        'roughnessFactor = mix(roughnessFactor, 0.03, pf);',
+        'diffuseColor.rgb *= 1.0 - 0.62 * pf;'
+      ].join('\n'));
+    };
   }
+  var pfuetzen = { value: 0 };
   function jahreszeit() {
     jahresListe.forEach(function (e) {
       var sf = e.m.userData.saison && e.m.userData.saison[saison];
@@ -435,11 +449,12 @@
       bogen = new T.Mesh(geo, new T.ShaderMaterial({
         transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending,
         uniforms: { staerke: { value: 0 } },
-        vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: 'uniform float staerke; varying vec2 vP;' +
+        vertexShader: 'varying vec2 vP; varying float vHoch; void main() { vP = position.xy; vHoch = (modelMatrix * vec4(position, 1.0)).z;' +
+          ' gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'uniform float staerke; varying vec2 vP; varying float vHoch;' +
           'void main() { float t = clamp((length(vP) - 2300.0) / 400.0, 0.0, 1.0);' +
           ' vec3 f = clamp(abs(mod(t * 0.8 * 6.0 + vec3(4.0, 2.0, 0.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);' +
-          ' float rand = smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.8, t) * smoothstep(-200.0, 700.0, vP.y);' +
+          ' float rand = smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.8, t) * smoothstep(0.0, 900.0, vHoch);' +   // steht im Regen hinter dem Horizont, nie vor dem Wasser
           ' gl_FragColor = vec4(f * staerke * rand * 0.55, 1.0); }'
       }));
       bogen.rotation.x = Math.PI / 2;   // aufrecht stellen
@@ -448,14 +463,16 @@
     }
     var trocken = s.wetter === 'sonnig' || s.wetter === 'wolkig';
     if (wetterVorher && (wetterVorher === 'regen' || wetterVorher === 'sturm') && trocken && hell > 0.55) bogenZeit = 30;
+    if (!trocken) bogenZeit = Math.min(bogenZeit, 3);   // regnet es wieder, verblasst er
     wetterVorher = s.wetter;
     bogenZeit = Math.max(0, bogenZeit - (dt || 0));
     var st = Math.min(1, bogenZeit / 6, (30 - bogenZeit) / 3) * I.klemm((hell - 0.4) * 3, 0, 1);
     bogen.visible = st > 0.01;
     if (!bogen.visible) return;
     bogen.material.uniforms.staerke.value = st;
-    var az = kam.az + Math.PI, ziel = new T.Vector3(kam.x + Math.cos(az) * 5200, -kam.y + Math.sin(az) * 5200, -500);
+    var az = kam.az + Math.PI, ziel = new T.Vector3(kam.x + Math.cos(az) * 14000, -kam.y + Math.sin(az) * 14000, -1400);
     bogen.position.copy(ziel);
+    bogen.scale.setScalar(2.7);
     bogen.rotation.set(Math.PI / 2, kam.az + Math.PI / 2, 0, 'ZXY');
   }
 
@@ -772,11 +789,17 @@
     g.putImageData(bild, 0, 0);
     var t = new T.CanvasTexture(c);
     t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.anisotropy = 8;   // scharf und ruhig auch bei flachem Blick
     return t;
   }
 
+  var WELT_RAND = 24000;   // so weit reichen Fluss, Ufer und Wiese
   function weltBauen() {
-    var g = new T.Group(), K = M.KAI, G = M.GELAENDE, L = gruben(), z = [];
+    var g = new T.Group(), K = M.KAI, G = M.GELAENDE, L = gruben(), z = [], W = WELT_RAND;
+    // Weit draußen: Wiese bis zum Horizont, damit kein Rand der Welt zu sehen ist (der Dunst verschluckt sie)
+    flaeche(-W, -W, K, -6000, [], -0.05, BM.wiese, g);
+    flaeche(-W, 6000, K, W, [], -0.05, BM.wiese, g);
+    flaeche(-W, -6000, -6000, 6000, [], -0.05, BM.wiese, g);
     // Land diesseits (mit Gruben), Ems, anderes Ufer
     flaeche(-6000, -6000, K, 6000, L, 0, BM.wiese, g);
     wellen = wellenKarte();
@@ -795,14 +818,21 @@
         'vec2 q = mat2(0.8, 0.6, -0.6, 0.8) * vWelt / 29.0 + vec2(-0.013, 0.021) * wellenZeit;\n' +
         'vec3 mapN2 = texture2D(normalMap, q).xyz * 2.0 - 1.0;\n' +
         'mapN2.xy *= normalScale * 0.6;\n' +
-        'normal = normalize(normal + tbn * vec3(mapN2.xy, 0.0));');
+        'normal = normalize(normal + tbn * vec3(mapN2.xy, 0.0));\n' +
+        // dritte, große Lage und Windfelder: ruhige und kabbelige Flächen wechseln sich ab, kein sichtbares Raster mehr
+        'vec3 mapN3 = texture2D(normalMap, vWelt / 190.0 + vec2(0.007, -0.004) * wellenZeit).xyz * 2.0 - 1.0;\n' +
+        'normal = normalize(normal + tbn * vec3(mapN3.xy * normalScale * 0.8, 0.0));\n' +
+        'float windFeld = texture2D(kornBild, vWelt * 0.0006 + vec2(0.37, 0.11) + vec2(0.00004, 0.00002) * wellenZeit).g;\n' +
+        'normal = normalize(mix(normalize(vNormal), normal, 0.45 + 0.9 * smoothstep(0.25, 0.75, windFeld)));\n' +
+        // in der Ferne glatter: sonst flimmert das Wellenbild bei flachem Blick zu einem Rautenmuster
+        'normal = normalize(mix(normal, normalize(vNormal), smoothstep(500.0, 3500.0, length(vViewPosition)) * 0.75));');
       if (E) E.wasserShader(sh, { kai: K, ufer: M.UFER, pier: [M.PIER.x0, -M.PIER.y1, M.PIER.x1, -M.PIER.y0],
         bojen: M.BOJEN.map(function (b) { return [b.x, -b.y]; }) });
     };
     wasserMat.defines = { OHNE_SCHNEE: '' };
     // Wasserfläche in drei Teilen: in der Mitte fein unterteilt (dort heben und senken Wellen die Fläche), außen glatt
     var wb = M.UFER - K + 20;
-    wasserTeile = [[-6000, -2000, 1], [-2000, 2000, 10], [2000, 6000, 0]].map(function (t) {
+    wasserTeile = [[-W, -2000, 1], [-2000, 2000, 10], [2000, W, 0]].map(function (t) {
       var lang = t[1] - t[0], fein = t[2] === 10, geo = new T.PlaneGeometry(wb, lang, fein ? Math.round(wb / 10) : 1, fein ? Math.round(lang / 10) : 1);
       var uv = geo.attributes.uv, pos = geo.attributes.position;
       for (var i = 0; i < uv.count; i++) uv.setY(i, (pos.getY(i) + (t[0] + t[1]) / 2 + 6000) / 12000);   // Bildkoordinaten wie bei einer Fläche
@@ -811,15 +841,15 @@
       return setzen(w, g, false);
     });
     // Nasser, dunkler Streifen mit Algen an Kaimauer und Ufer: bei Ebbe sichtbar
-    kasten(M.UFER - 0.1, -6000, M.WZ - GEZEIT.hub, M.UFER + 0.3, 6000, M.WZ + GEZEIT.hub * 0.8, mat('#4a4636'), g);
-    kasten(K - 30, -6000, -60, M.UFER + 30, 6000, M.WZ - 25, mat('#2a3a40'), g);   // Flussbett
-    flaeche(M.UFER, -6000, 9000, 6000, [], 0, BM.wiese, g);
-    kasten(M.UFER - 3, -6000, M.WZ - 20, M.UFER, 6000, 0.2, mat('#6e6a5e'), g);
-    prisma([[M.UFER + 15, 0], [M.UFER + 35, 8], [M.UFER + 45, 8], [M.UFER + 65, 0]], 'y', -6000, 6000, BM.deich, g);
+    kasten(M.UFER - 0.1, -W, M.WZ - GEZEIT.hub, M.UFER + 0.3, W, M.WZ + GEZEIT.hub * 0.8, mat('#4a4636'), g);
+    kasten(K - 30, -W, -60, M.UFER + 30, W, M.WZ - 25, mat('#2a3a40'), g);   // Flussbett
+    flaeche(M.UFER, -W, W, W, [], 0, BM.wiese, g);
+    kasten(M.UFER - 3, -W, M.WZ - 20, M.UFER, W, 0.2, mat('#6e6a5e'), g);
+    prisma([[M.UFER + 15, 0], [M.UFER + 35, 8], [M.UFER + 45, 8], [M.UFER + 65, 0]], 'y', -W, W, BM.deich, g);
     // Kaimauer zwischen den Dockgruben
-    var kanten = [-6000];
+    var kanten = [-W];
     M.HALLEN.forEach(function (h) { kanten.push(h.g.y0, h.g.y1); });
-    kanten.push(6000);
+    kanten.push(W);
     for (var k = 0; k < kanten.length; k += 2) {
       kasten(K - 3, kanten[k], M.WZ - 25, K, kanten[k + 1], 0.2, altMat('#5d636a'), g);
       kasten(K - 3.4, kanten[k], M.WZ - GEZEIT.hub, K - 3, kanten[k + 1], M.WZ + GEZEIT.hub * 0.8, mat('#2c3328'), g);   // nasser Streifen
@@ -897,7 +927,8 @@
     var pierLampe = lampenMat();
     for (var lx = P.x0 + 40; lx < P.x1; lx += 120) {
       walze(lx, P.y0 + 4, 2, 34, 0.6, mat('#3a3f44'), g);
-      kasten(lx - 2, P.y0 + 2, 33, lx + 2, P.y0 + 6, 35, pierLampe, g);
+      kasten(lx - 2.4, P.y0 + 1.6, 34, lx + 2.4, P.y0 + 6.4, 35.4, mat('#3a3f44'), g);   // dunkles Gehäuse oben, leuchtet nur nach unten
+      kasten(lx - 1.8, P.y0 + 2.2, 33.4, lx + 1.8, P.y0 + 5.8, 34, pierLampe, g);
       lampen.push([lx, P.y0 + 4, 34]);
     }
     nachtLicht((P.x0 + P.x1) / 2, P.y1 + 40, 60, 700, g);
@@ -1188,9 +1219,25 @@
     return g;
   }
 
-  function seilSetzen(seil, x, y, oben, unten) {
-    seil.position.set(x, y, (oben + unten) / 2);
-    seil.scale.set(0.6, 0.6, Math.max(0.5, oben - unten));
+  // aus: seitlicher Ausschlag der Last am unteren Ende (quer = entlang y, sonst entlang x)
+  function seilSetzen(seil, x, y, oben, unten, aus, quer) {
+    var l = Math.max(0.5, oben - unten), d = aus || 0;
+    seil.position.set(x + (quer ? 0 : d / 2), y + (quer ? d / 2 : 0), (oben + unten) / 2);
+    seil.scale.set(0.6, 0.6, Math.hypot(l, d));
+    seil.rotation.set(quer ? Math.atan2(d, l) : 0, quer ? 0 : -Math.atan2(d, l), 0);
+  }
+  // Pendel der Last: fährt der Aufhängepunkt an oder bremst, bleibt die Last zurück und schwingt nach.
+  // z merkt sich den Zustand, punkt = Lage des Aufhängepunkts (in Bewegungsrichtung), dt = Spielzeit der Animation.
+  var SCHWERE = 49;   // Einheiten/s² (1 Einheit ≈ 0,2 m)
+  function pendel(z, punkt, dt, laenge) {
+    if (z.pp == null || dt <= 0) { z.pp = punkt; z.pv0 = 0; z.px = z.px || 0; z.pv = z.pv || 0; return z.px; }
+    var v = (punkt - z.pp) / dt;
+    z.pv -= v - z.pv0;   // Ruck am Aufhängepunkt: die Last will bleiben, wo sie ist
+    z.pp = punkt; z.pv0 = v;
+    z.pv += -SCHWERE / Math.max(10, laenge) * z.px * dt;
+    z.pv *= Math.exp(-0.45 * dt);
+    z.px = I.klemm(z.px + z.pv * dt, -laenge * 0.25, laenge * 0.25);
+    return z.px;
   }
 
   // Aufschnitt, Tore, Flutwasser und Brückenkran je Halle
@@ -1213,9 +1260,11 @@
       var k = kranTakt(e, p, !!p && I.aktiv(p, 'dock') && !a, dA);
       e.kran.position.x = k.x;
       e.katze.position.set(0, -cy, h.h - 14);
-      seilSetzen(e.seil, 0, -cy, h.h - 19, k.haken);
+      var ausH = pendel(e.schwung || (e.schwung = {}), k.x, dA, h.h - 19 - k.haken);
+      seilSetzen(e.seil, 0, -cy, h.h - 19, k.haken, ausH);
       e.last.visible = k.last;
-      e.last.position.set(0, -cy, k.haken - 6);
+      e.last.position.set(ausH, -cy, k.haken - 6);
+      e.last.rotation.y = -Math.atan2(ausH, h.h - 19 - k.haken) * 0.6;
       e.stapel.forEach(function (b, n) { b.visible = n < k.stapel; });
       // Rolltor fährt hoch, wenn der Blocktransporter davor steht
       var wagen = WT.Leben3D && WT.Leben3D.blockwagen[i], nah = wagen && Math.abs(wagen.x - h.x0 - M.TOR_BREITE / 2) < 30 && Math.abs(wagen.y - h.y1) < 75;
@@ -1314,9 +1363,11 @@
         AUSRUEST_TEILE.forEach(function (g) { e.teile[g].visible = g === tk.teil; });
       }
       e.dreh.rotation.z = -w;
-      seilSetzen(e.seil, r, 0, e.zk, haken + 12);
+      var ausP = pendel(e.schwung || (e.schwung = {}), w * r, dA, e.zk - haken - 12);   // Bogen, den die Laufkatze zurücklegt
+      seilSetzen(e.seil, r, 0, e.zk, haken + 12, -ausP, true);
       e.last.visible = traegt;
-      e.last.position.set(r, 0, haken);
+      e.last.position.set(r, -ausP, haken);   // Bogenrichtung (wachsendes w) ist im gedrehten Ausleger −y
+      e.last.rotation.x = Math.atan2(-ausP, e.zk - haken - 12) * 0.6;
       e.warn.emissiveIntensity = hell < 0.55 && Math.sin(zt.echtT * 3 + 1 + k.kai) > 0 ? 3 : 0;
       if (hell < 0.45) [0.45, 0.8].forEach(function (a) {   // Lichtschein der Flutlichter (Ausleger dreht um -w)
         var rr = e.reich * a;
@@ -1353,8 +1404,11 @@
     var us = [], ts = [], pos = [];
     for (var u = 0; u < sicht - 1e-4; u += 0.02) us.push(u);
     us.push(sicht);
-    for (var k = 0; k <= 4; k++) ts.push(t0 + (t1 - t0) * k / 4);
-    function p(u, t, s) { return [u * m.L, -s * M.breite(u, t) * m.B / 2 * weit, t * m.top]; }
+    for (var k = 0; k <= 8; k++) ts.push(t0 + (t1 - t0) * k / 8);
+    for (u = 0.9; u < sicht - 1e-4; u += 0.005) us.push(u);   // Bug feiner: Wulst und Steven
+    us.sort(function (a, b) { return a - b; });
+    us = us.filter(function (u, i) { return i === 0 || u - us[i - 1] > 1e-3; });
+    function p(u, t, s) { return [(u + M.vorbau(u, t)) * m.L, -s * M.breite(u, t) * m.B / 2 * weit, t * m.top]; }
     function w(u, t) { return [u * m.L / 24, t * m.top / 6]; }   // Bildkoordinaten: eine Platte 12 × 3
     var uv = [];
     [1, -1].forEach(function (s) {
@@ -1454,7 +1508,12 @@
   function rumpfDetails(m, us, fein) {
     var weiss = mat('#eeeeea'), glas = mat('#1c2630', { roughness: 0.15, metalness: 0.4 }), rand = mat('#c9ced3', { metalness: 0.5, roughness: 0.4 });
     [1, -1].forEach(function (s) {
-      reling(us.map(function (u) { return [u * m.L, s * (M.breite(u, 1) * m.B / 2 - 0.4)]; }), m.top, weiss, fein);
+      reling(us.map(function (u) { return [(u + M.vorbau(u, 1)) * m.L, s * (M.breite(u, 1) * m.B / 2 - 0.4)]; }), m.top, weiss, fein);
+      // Poller paarweise an Bug und Heck, dicht an der Bordwand
+      [0.05, 0.11, 0.86, 0.9].forEach(function (u) {
+        var yp = s * (M.breite(u, 1) * m.B / 2 - 2.2);
+        [-1.1, 1.1].forEach(function (d) { walze(u * m.L + d, -yp, m.top, m.top + 1.4, 0.55, mat('#2b2e33', { metalness: 0.5 }), fein); });
+      });
       var tb = m.tw + (0.84 - m.tw) * 0.55;
       for (var x = m.L * 0.1; x < m.L * 0.86; x += 7) {
         var u = x / m.L, y = s * (M.breite(u, tb) * m.B / 2 + 0.05), z = tb * m.top;
@@ -1466,10 +1525,16 @@
           fein.add(bu);
         });
       }
-      var ya = s * M.breite(0.92, 0.82) * m.B / 2;
-      kasten(m.L * 0.92 - 1.8, ya - 0.5, 0.78 * m.top, m.L * 0.92 + 1.8, ya + 0.5, 0.86 * m.top, mat('#1b1d20'), fein);   // Ankertasche
+      var ya = s * M.breite(0.92, 0.82) * m.B / 2, xa = M.vorbau(0.92, 0.82) * m.L;
+      kasten(m.L * 0.92 + xa - 1.8, ya - 0.5, 0.78 * m.top, m.L * 0.92 + xa + 1.8, ya + 0.5, 0.86 * m.top, mat('#1b1d20'), fein);   // Ankertasche
     });
     reling([[0, -M.breite(0, 1) * m.B / 2 + 0.4], [0, M.breite(0, 1) * m.B / 2 - 0.4]], m.top, weiss, fein);   // am Heck
+    // Ankerwinden auf dem Vorschiff: Sockel und liegende Kettentrommel
+    [-1, 1].forEach(function (s) {
+      var yw = s * m.B * 0.17, xw = m.L * 0.885;
+      kasten(xw - 2.2, yw - 1.6, m.top, xw + 2.2, yw + 1.6, m.top + 1.2, mat('#3d6b4a'), fein);
+      walze(xw, yw, m.top + 0.6, m.top + 3.8, 1.3, mat('#2b2e33', { metalness: 0.5 }), fein).rotation.x = Math.PI / 2;   // liegende Trommel
+    });
   }
 
   // Schaum rund ums Schiff an der Wasserlinie, vorn breiter. Dazu eine Bugwelle, die nur in Fahrt sichtbar ist.
@@ -1576,8 +1641,8 @@
     var us = [];
     for (var u = 0; u < sicht - 1e-4; u += 0.02) us.push(u);
     us.push(sicht);
-    var rand = us.map(function (u) { return new T.Vector2(u * m.L, -M.breite(u, 1) * m.B / 2); })
-      .concat(us.slice().reverse().map(function (u) { return new T.Vector2(u * m.L, M.breite(u, 1) * m.B / 2); }));
+    var rand = us.map(function (u) { return new T.Vector2((u + M.vorbau(u, 1)) * m.L, -M.breite(u, 1) * m.B / 2); })
+      .concat(us.slice().reverse().map(function (u) { return new T.Vector2((u + M.vorbau(u, 1)) * m.L, M.breite(u, 1) * m.B / 2); }));
     var deck = setzen(new T.Mesh(new T.ShapeGeometry(new T.Shape(rand)), jahresDach(st.lackiert ? '#5b6168' : '#7d6a5e')), g);   // Schnee und Nässe wie Dächer
     deck.position.z = m.top;
     prisma(querschnitt(m, 0.001, 1), 'x', -0.4, 0.3, mat(far.rumpf), g);
@@ -1702,6 +1767,12 @@
       var radar = kasten(-5, -0.6, -0.6, 5, 0.6, 0.6, mat('#f4f4f4'), g);
       radar.position.set(mx, 0, mz1 - 3);
       g.userData.radar = radar;
+      // Antennen: zwei Funkstäbe, Satellitenkuppel, kleine Rahe mit Signalleuchten
+      var weissM = mat('#f4f4f4');
+      [-1.6, 1.6].forEach(function (d) { walze(mx - 2, d, mz1 - 1, mz1 + 7, 0.12, weissM, g); });
+      var dom = setzen(new T.Mesh(KUGEL_GLATT, weissM), g);
+      dom.scale.set(1.4, 1.4, 1.4); dom.position.set(mx + 2.5, 0, mz1 + 0.4);
+      kasten(mx - 0.2, -3.5, mz1 - 6, mx + 0.2, 3.5, mz1 - 5.6, mat('#d8d8d8'), g);
       if (st.flagge || st.fertig) {   // über die Toppen geflaggt
         var farben = ['#ff4d4d', '#ffd23f', '#3ec1ff', '#ffffff'], top = [mx, mz1], enden = [[0, m.top + 4], [m.L, m.top + 4]];
         enden.forEach(function (e) {
@@ -1782,8 +1853,9 @@
       if (E) E.rauchAus(m.x + Math.cos(h) * r[0], m.y + Math.sin(h) * r[0], m.zk + r[1], st.rauchDunkel, I.klemm(m.B / 25, 0.7, 1.6));
     }
     if (st.schweissen && zt.funkenTempo > 0 && Math.random() < 0.3) {
-      var sp = bild(m.x + m.L * st.schweissen, m.y + m.B / 2, m.zk + m.top * Math.random());
-      if (sp) { I.funken(sp[0], sp[1], 2); I.licht({ x: sp[0], y: sp[1], r: 18, farbe: 'rgba(150,200,255,0.5)' }); }
+      var fx = m.x + m.L * st.schweissen, fy = m.y + m.B / 2, fz = m.zk + m.top * Math.random(), sp = bild(fx, fy, fz);
+      if (E) E.funkenAus(fx, fy, fz, 6, m.zk); else if (sp) I.funken(sp[0], sp[1], 2);
+      if (sp) I.licht({ x: sp[0], y: sp[1], r: 18, farbe: 'rgba(150,200,255,0.5)' });
     }
     return g;
   }
@@ -1793,6 +1865,38 @@
     welt3.remove(e.gruppe);
     e.gruppe.traverse(function (o) { if (o.geometry && !o.geometry.userData.geteilt) o.geometry.dispose(); });
     delete modelle[id];
+  }
+
+  // Festmacherleinen: liegt ein Schiff direkt am Pier, gehen vier Leinen zu den Pollern (Vor- und Achterleine,
+  // zwei Springs). Leicht durchhängend; neu gebaut nur, wenn sich die Lage des Schiffs ändert.
+  var leinen = {}, leinenMat = null;
+  function leinenZeigen() {
+    if (!leinenMat) leinenMat = new T.MeshStandardMaterial({ color: '#e3c766', roughness: 0.9 });
+    var P = M.PIER, da = {};
+    amKai.forEach(function (a) {
+      var m = a.m, seite = m.y - m.B / 2;   // Bordwand zum Pier
+      if (!a.liegt || Math.abs(seite - P.y1) > 12) return;
+      var key = a.p.id + '|' + Math.round(m.x) + '|' + Math.round(m.y), e = leinen[a.p.id];
+      da[a.p.id] = true;
+      if (e && e.key === key) { e.g.visible = true; e.g.position.z = m.zk - e.zk; return; }
+      if (e) { welt3.remove(e.g); e.g.traverse(function (o) { if (o.geometry) o.geometry.dispose(); }); }
+      var g = new T.Group();
+      [[0.04, -28], [0.2, 22], [0.8, -22], [0.95, 30]].forEach(function (l) {   // [Stelle am Schiff, Versatz am Pier]
+        var yb = m.y - M.breite(l[0], 1) * m.B / 2 + 1, xb = m.x + l[0] * m.L;
+        var a3 = new T.Vector3(xb, -yb, m.zk + m.top + 1), b3 = new T.Vector3(xb + l[1], -(P.y1 - 2), 3.2);
+        var mitte = a3.clone().lerp(b3, 0.5);
+        mitte.z -= a3.distanceTo(b3) * 0.12;   // durchhängen
+        g.add(new T.Mesh(new T.TubeGeometry(new T.QuadraticBezierCurve3(a3, mitte, b3), 14, 0.28, 5), leinenMat));
+      });
+      welt3.add(g);
+      leinen[a.p.id] = { key: key, g: g, zk: m.zk };
+    });
+    Object.keys(leinen).forEach(function (id) {   // abgelegt: Leinen weg
+      if (da[id]) return;
+      welt3.remove(leinen[id].g);
+      leinen[id].g.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+      delete leinen[id];
+    });
   }
 
   // Schlepper: kleines Modell, mehrfach verwendet
@@ -1983,6 +2087,7 @@
       if (faehrt) mitSchleppern(m, h, p.phase === 'probefahrt');
     });
     reparaturSchiff(s, dt, tempo, benutzt, mitSchleppern, schiffZone);
+    leinenZeigen();
     geister = geister.filter(function (gs, k) {
       if (!gs.taufe) gs.d += 150 * dt;
       var m = M.masse(gs.typ, 0, 0, 0), h = aufWeg(m, gs.y, gs.d);
@@ -2148,6 +2253,8 @@
   }
 
   function lichtBauen() {
+    licht.blitz = new T.DirectionalLight('#dfe8ff', 0);
+    licht.blitz.position.set(600, 300, 2500);   // bleibt immer in der Szene (an/aus würde alle Shader neu bauen)
     licht.sonne = new T.DirectionalLight('#ffffff', 3);
     licht.sonne.castShadow = true;
     // Am PC doppelt so feine Schatten (Handys und schwache Grafik bleiben bei 2048)
@@ -2172,7 +2279,7 @@
     licht.mond = new T.DirectionalLight('#9fb4d8', 0);
     licht.mond.target = licht.sonne.target;
     licht.himmel = new T.HemisphereLight('#bcd8ef', '#5a6b4a', 0.8);
-    welt3.add(licht.sonne, licht.sonne.target, licht.fern, licht.fern.target, licht.mond, licht.himmel);
+    welt3.add(licht.sonne, licht.sonne.target, licht.fern, licht.fern.target, licht.mond, licht.himmel, licht.blitz);
     // Schweißlicht je Dockhalle: feste Anzahl Lichter (sonst müssten alle Shader neu übersetzt werden), aus = Stärke 0
     licht.schweissen = M.HALLEN.map(function () {
       var l = new T.PointLight('#8fc0ff', 0, 230, 1);
@@ -2201,6 +2308,7 @@
     if (sc.right !== hs) { sc.left = -hs; sc.right = hs; sc.top = hs; sc.bottom = -hs; sc.updateProjectionMatrix(); }
   }
 
+  var sonneJetzt = new T.Vector3(0, 0, 1);   // für Wolken in render-3d-leben.js
   function himmelUndLicht(z, wetter, s, dt) {
     var f = I.himmelFarben(z, wetter);
     himmel.mat.uniforms.oben.value.set(f.oben);
@@ -2208,6 +2316,7 @@
     himmel.gruppe.position.copy(kamera.position);
     var sonnenDir = richtung(z.phase, z.hoehe);
     himmel.mat.uniforms.sonneDir.value.copy(sonnenDir);
+    sonneJetzt.copy(sonnenDir);
     var hu = himmel.mat.uniforms;
     // Streuhimmel vor allem bei tiefer Sonne (Morgen- und Abendrot über blauem Himmel); mittags wirkt er zu blass
     hu.klar.value = (1 - wetter.wolken * 0.9) * I.klemm((z.hoehe + 0.06) * 6, 0, 1) * (1 - 0.65 * I.klemm((z.hoehe - 0.2) / 0.4, 0, 1));
@@ -2239,16 +2348,16 @@
     welt3.environmentIntensity = 0.25 + 0.2 * z.hell;
     wasserMat.envMapIntensity = 0.3 + 0.35 * z.hell;   // Wasser spiegelt den Himmel kräftiger als Wände
     // Nebel je nach Wetter
-    var weit = { nebel: [700, 4500], regen: [1200, 7000], sturm: [900, 5500], schnee: [1000, 6000] }[s.wetter] || [3000, 12000];   // render.js legt bei Nebel noch Schwaden darüber
+    var weit = { nebel: [700, 4500], regen: [1200, 7000], sturm: [900, 5500], schnee: [1000, 6000] }[s.wetter] || [3000, 15000];   // render.js legt bei Nebel noch Schwaden darüber
     welt3.fog.color.set(f.unten);
     welt3.fog.near = weit[0]; welt3.fog.far = weit[1];
     // Fenster und Lampen leuchten nachts
     var nacht = 1 - z.hell;
     nachtMats.forEach(function (m) { m.emissiveIntensity = nacht * 1.4; });
     var an = nacht > 0.35;
-    lampenMats.forEach(function (m) { m.emissiveIntensity = an ? 2.2 : 0; });
+    lampenMats.forEach(function (m) { m.emissiveIntensity = an ? 1.6 : 0; });
     nachtLichter.forEach(function (l) { l.intensity = an ? 1.6 * Math.min(1, (nacht - 0.35) * 4) : 0; });
-    if (an) lampen.forEach(function (p) { lichtPunkt(p[0], p[1], p[2], 36, 'rgba(255,230,170,0.45)'); });
+    if (an) lampen.forEach(function (p) { lichtPunkt(p[0], p[1], p[2], 26, 'rgba(255,230,170,0.3)'); });
     wasserMat.color.set(s.wetter === 'sturm' ? '#3a4d52' : I.mischenHex('#1d3139', '#41686f', z.hell));
     var wind = s.wetter === 'sturm' ? 3 : 1;
     wellen.offset.x += dt * 0.02 * wind; wellen.offset.y += dt * 0.012 * wind;
@@ -2278,11 +2387,23 @@
     W.y = zt.echtT; W.z += (wind - W.z) * a; W.w = z.hell;
     var nassJetzt = s.wetter === 'regen' || s.wetter === 'sturm';
     E.wasserU.regen.value += ((nassJetzt ? 1 : 0) - E.wasserU.regen.value) * a;
+    pfuetzen.value = nassJetzt && !winter ? Math.min(1, pfuetzen.value + (dt || 0) * 0.3) : Math.max(0, pfuetzen.value - (dt || 0) * 0.03);   // trocknen langsam
+    // Blitz: grelles, bläuliches Licht von oben für einen Augenblick, mit Flackern
+    var bz = I.blitz ? I.blitz() : 0;
+    licht.blitz.intensity = bz > 0 ? I.klemm(bz / 0.35, 0, 1) * (Math.random() < 0.7 ? 7 : 2) : 0;
+    // Gischt im Sturm: Wellen schlagen an Kaimauer und Pier, Spritzer fliegen hoch und fallen zurück
+    if (s.wetter === 'sturm' && dt > 0) {
+      for (var gi = 0; gi < 3; gi++) {
+        var P = M.PIER, ort = Math.random() < 0.5 ? [M.KAI + 2, -700 + Math.random() * 1500] : [P.x0 + Math.random() * (P.x1 - P.x0), P.y1 + 1];
+        E.gischtAus(ort[0], ort[1], M.WZ + gezeit() + 1);
+      }
+    }
     E.wasserU.wellenHub.value += (({ sturm: 1.2, regen: 0.45, schnee: 0.35, wolkig: 0.28 }[s.wetter] || 0.2) - E.wasserU.wellenHub.value) * a;
     var rl = new T.Color('#363e4d').lerp(new T.Color('#f1efe9'), z.hell);
     if (abend > 0) rl.lerp(new T.Color('#ffc08a'), abend * 0.5);
     var b = renderer.getDrawingBufferSize(new T.Vector2());
     E.rauchSchritt(welt3, dt || 0, { x: 4 + wind * 4, y: -2 - wind }, rl, b.y);
+    E.funkenSchritt(welt3, dt || 0, b.y);
     lichtKegel(z, s, wetter, sonnenDir);
     // Farbstimmung: abends warm und kräftig, nachts kühl und blasser, bei Regen und Nebel grauer, im Schnee kühler
     var nachtA = I.klemm(1 - z.hell * 1.6, 0, 1), grau = { regen: 1, sturm: 1, nebel: 0.8 }[s.wetter] || 0;
@@ -2348,7 +2469,8 @@
       hallenStrahlen.renderOrder = 3;
       welt3.add(hallenStrahlen);
     }
-    var st = grafik >= 2 ? 0.05 * I.klemm((sonnenDir.z - 0.12) * 5, 0, 1) * (1 - wetter.wolken) : 0;
+    // nur bei flachem Blick: von oben sähe man die gekreuzten Flächen als helle Kreuze am Boden
+    var st = grafik >= 2 ? 0.05 * I.klemm((sonnenDir.z - 0.12) * 5, 0, 1) * (1 - wetter.wolken) * I.klemm((0.75 - kam.el) / 0.35, 0, 1) : 0;
     strahlM.uniforms.staerke.value = st;
     strahlM.uniforms.farbe.value.copy(licht.sonne.color);
     hallenStrahlen.visible = st > 0.001;
@@ -2366,7 +2488,7 @@
   }
 
   /* ---------- Kamera: drehen, kippen, zoomen, verschieben ------------------ */
-  var kam = { x: 0, y: 0, az: 0, el: 0, ab: 1, soll: null, start: null, selbst: false, vorher: null };
+  var kam = { x: 0, y: 0, az: 0, el: 0, ab: 1, soll: null, start: null, selbst: false, vorher: null }, linseArt = 0;
   function startAnsicht() {
     var asp = Math.max(1.3, breite / Math.max(1, hoehe));
     return { x: 440, y: 90, az: -Math.PI / 4, el: 0.6, ab: 1600 / (2 * Math.tan(FOV / 2 * Math.PI / 180) * asp) * 1.45 };
@@ -2652,13 +2774,14 @@
   }
   function bildZeichnen() {
     renderer.shadowMap.needsUpdate = true;
-    if (E) E.spiegeln(renderer, welt3, kamera, wasserTeile, M.WZ + gezeit(), grafik === 3 ? 0.5 : 0);
+    if (E) E.spiegeln(renderer, welt3, kamera, bogen ? wasserTeile.concat(bogen) : wasserTeile, M.WZ + gezeit(), grafik === 3 ? 0.5 : 0);   // Regenbogen nicht spiegeln
     if (WT.Nach3D && !nachAus && grafik > 0) {
       try {
         WT.Nach3D.zeichnen(renderer, welt3, kamera, { ao: grafik >= 2, staerke: 1.4, radius: I.klemm(kam.ab * 0.012, 4, 30),
           nebelNah: welt3.fog.near * 0.6, nebelFern: welt3.fog.far * 0.7,
           glanz: 0.1 + 0.3 * (1 - hell), schwelle: 0.8 + 0.6 * hell,   // nachts leuchten Lampen stärker
-          fxaa: grafik === 3, belichtung: renderer.toneMappingExposure, farbe: stimmung, strahlen: strahlen });
+          fxaa: grafik === 3, belichtung: renderer.toneMappingExposure, farbe: stimmung, strahlen: strahlen,
+          blende: grafik >= 2, linse: { art: linseArt, fokus: kam.ab } });
         return;
       } catch (e) {
         nachAus = true;
@@ -2694,6 +2817,8 @@
   WT.Render3D = { szene: szene, ort: ort, signal: signal, treffer: treffer, stoerfallTreffer: stoerfallTreffer,
     moeglich: function () { return !fehler; },
     markieren: function (id) { markiert = id; },
+    // Fotomodus: 0 normal, 1 Miniatur (Tilt-Shift), 2 Tiefenschärfe (scharf ist, was in der Bildmitte liegt)
+    linse: function (art) { linseArt = art || 0; },
     kamera: { zoomen: zoomen, schieben: schieben, drehen: drehen, fokus: fokus, ganz: ganz, blick: blick, halle: halle,
       zoom: function () { return kam.start && kam.soll ? kam.start.ab / kam.soll.ab : 1; } },
     // Bausteine für render-3d-leben.js und emsfahrt-3d.js
@@ -2701,5 +2826,6 @@
       EINHEIT: EINHEIT, KUGEL: KUGEL, rundForm: rundForm, glaetten: glaetten, lampenMat: lampenMat, fensterMat: fensterMat, gebaeude: gebaeude, zufall: zufall,
       zone: zone, bild: bild, lichtPunkt: lichtPunkt, schiffBauen: schiffBauen, wellenKarte: wellenKarte,
       welt3: function () { return welt3; }, lampen: function () { return lampen; },
-      imDock: function () { return imDock; }, amKai: function () { return amKai; }, taufeOrt: taufeOrt, gezeit: gezeit, kraene: function () { return kraene; } } };
+      imDock: function () { return imDock; }, amKai: function () { return amKai; }, taufeOrt: taufeOrt, gezeit: gezeit, kraene: function () { return kraene; },
+      himmel: function () { return { sonne: sonneJetzt, sonnenFarbe: licht.sonne.color, dunst: welt3.fog.color, fern: welt3.fog.far }; } } };
 })(typeof window !== 'undefined' ? window : globalThis);

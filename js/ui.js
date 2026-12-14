@@ -806,7 +806,10 @@
     $('foto-leiste').classList.toggle('versteckt', !an);
     tippZeigen(null);
     if (an) $('foto-zeit').value = WT.Render.tageszeit().phase;
-    else { WT.Render.zeitSetzen(null); rundflug = false; document.querySelector('[data-aktion=foto-rundflug]').classList.remove('an'); }
+    else {
+      WT.Render.zeitSetzen(null); rundflug = false; document.querySelector('[data-aktion=foto-rundflug]').classList.remove('an');
+      WT.Render3D.linse(0); $('foto-linse').value = '0';   // Linse gilt nur im Fotomodus
+    }
     WT.Render.groesse();
     kameraGeaendert();
   }
@@ -1211,11 +1214,14 @@
     leiste.id = 'foto-leiste';
     leiste.className = 'versteckt';
     leiste.innerHTML = '<label>Tageszeit <input type="range" id="foto-zeit" min="0.2" max="0.85" step="0.002"></label>' +
+      '<label>Linse <select id="foto-linse"><option value="0">Normal</option><option value="1">Miniatur</option>' +
+      '<option value="2">Tiefenschärfe</option></select></label>' +
       '<button data-aktion="foto-rundflug">Rundflug</button>' +
       '<button class="aktiv" data-aktion="foto-speichern">Bild speichern</button>' +
       '<button data-aktion="foto" title="Fotomodus beenden (Esc)">Schließen</button>';
     $('buehne').appendChild(leiste);
     $('foto-zeit').addEventListener('input', function (e) { WT.Render.zeitSetzen(Number(e.target.value)); });
+    $('foto-linse').addEventListener('change', function (e) { WT.Render3D.linse(Number(e.target.value)); });
   }
   // 3D-Bild da? (ohne WebGL gibt es kein Werftbild, das Spiel läuft trotzdem über die Spalten)
   function bild3d() { return !!(WT.Render3D && WT.Render3D.moeglich()); }

@@ -155,16 +155,19 @@
       .replace('#include <normal_fragment_maps>', [
         '#include <normal_fragment_maps>',
         // Regentropfen: Ringe, die auf der Fläche aufgehen (Gitter mit zufälligem Takt je Zelle)
-        'if (regen > 0.01) {',
+        // nur in der Nähe (weiter weg flimmern die kleinen Zellen zu einem Kachelmuster), Ringe bleiben in ihrer Zelle
+        'float regenNah = regen * (1.0 - smoothstep(30.0, 110.0, length(vViewPosition)));',
+        'if (regenNah > 0.01) {',
         '  for (int r = 0; r < 2; r++) {',
         '    vec2 zp = vWelt / (2.2 + float(r) * 1.3) + float(r) * 7.1;',
         '    vec2 zi = floor(zp), zf = fract(zp) - 0.5;',
         '    float zz = fract(sin(dot(zi, vec2(12.9898, 78.233))) * 43758.5);',
-        '    vec2 mitte = (vec2(fract(zz * 13.7), fract(zz * 71.3)) - 0.5) * 0.5;',
+        '    vec2 mitte = (vec2(fract(zz * 13.7), fract(zz * 71.3)) - 0.5) * 0.36;',
         '    float alter = fract(weltWerte.y * 0.9 + zz);',
         '    vec2 d = zf - mitte; float l = length(d);',
-        '    float ring = sin((l - alter * 0.45) * 60.0) * smoothstep(0.08, 0.0, abs(l - alter * 0.45)) * (1.0 - alter) * regen;',
-        '    normal = normalize(normal + tbn * vec3(d / max(l, 0.001) * ring * 0.6, 0.0));',
+        '    float ring = sin((l - alter * 0.24) * 60.0) * smoothstep(0.06, 0.0, abs(l - alter * 0.24)) * (1.0 - alter) * regenNah;',
+        '    ring *= clamp((1.0 / max(fwidth(zp.x), 1e-4) - 10.0) / 20.0, 0.0, 1.0);',   // Zelle unter ~30 Bildpunkten: Ringe ausblenden
+        '    normal = normalize(normal + tbn * vec3(d / max(l, 0.001) * ring * 0.4, 0.0));',
         '  }',
         '}'
       ].join('\n'))
@@ -183,9 +186,13 @@
         // Spiegelung: Bild der gespiegelten Szene, von den Wellen verzerrt, stärker bei flachem Blick
         'if (spiegelAn > 0.5) {',
         '  vec2 suv = vSpiegel.xy / vSpiegel.w + (normal.xy - normalize(vNormal).xy) * 0.05;',
-        '  vec3 spiegel = texture2D(spiegelBild, suv).rgb;',
+        // weich: fünf Proben, in der Ferne und senkrecht stärker verwischt (wie auf echtem, kabbeligem Wasser)
+        '  float weich = 0.002 + 0.012 * clamp(length(vViewPosition) / 1800.0, 0.0, 1.0) * (0.6 + wellenHub);',
+        '  vec2 sd = vec2(weich * 0.3, weich);',
+        '  vec3 spiegel = (texture2D(spiegelBild, suv).rgb * 2.0 + texture2D(spiegelBild, suv + sd).rgb + texture2D(spiegelBild, suv - sd).rgb',
+        '    + texture2D(spiegelBild, suv + sd * vec2(-1.0, 0.5)).rgb + texture2D(spiegelBild, suv + sd * vec2(1.0, -0.5)).rgb) / 6.0;',
         '  float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);',
-        '  outgoingLight = mix(outgoingLight, spiegel * 0.85, clamp(0.1 + fres * 1.1, 0.0, 0.9));',
+        '  outgoingLight = mix(outgoingLight, spiegel * vec3(0.68, 0.74, 0.76), clamp(0.1 + fres * 1.1, 0.0, 0.72));',   // Emswasser färbt die Spiegelung
         '}',
         'outgoingLight = mix(outgoingLight, vec3(0.82, 0.86, 0.88) * (0.35 + 0.65 * weltWerte.w), clamp(schaum, 0.0, 1.0) * 0.8);',
         '#include <opaque_fragment>'
@@ -239,22 +246,93 @@
       alter: 0, dauer: 5 + Math.random() * 3, r: (2.5 + Math.random() * 1.5) * g, hell: dunkel ? 0.22 + Math.random() * 0.08 : 0.85 + Math.random() * 0.1,
       deck: dunkel ? 0.75 : 0.5 });
   }
+  // Gischt: weiße Spritzer, die hochfliegen und zurückfallen (Sturm an Kaimauer und Pier)
+  function gischtAus(x, y, z) {
+    if (rauchListe.length >= RAUCH_MAX) return;
+    rauchListe.push({ x: x + (Math.random() - 0.5) * 6, y: -y + (Math.random() - 0.5) * 6, z: z, vz: 14 + Math.random() * 16,
+      alter: 0, dauer: 1.2 + Math.random() * 0.6, r: 2 + Math.random() * 2, hell: 1, deck: 0.7, fall: true });
+  }
   function rauchSchritt(szene, dt, wind, lichtFarbe, hoehePx) {
     if (!rauch) rauchBauen(szene);
     var pos = rauch.geometry.attributes.position, dat = rauch.geometry.attributes.daten, n = 0;
     rauchListe = rauchListe.filter(function (t) { t.alter += dt; return t.alter < t.dauer; });
     rauchListe.forEach(function (t) {
       var a = t.alter / t.dauer;
-      t.z += t.vz * dt; t.vz *= Math.exp(-dt * 0.5);
+      t.z += t.vz * dt;
+      if (t.fall) t.vz -= 30 * dt; else t.vz *= Math.exp(-dt * 0.5);
       t.x += wind.x * dt * (0.3 + a); t.y += wind.y * dt * (0.3 + a);
       pos.setXYZ(n, t.x, t.y, t.z);
-      dat.setXYZ(n, t.r * (1 + a * 3.5), t.deck * Math.min(1, t.alter * 3) * (1 - a) * (1 - a), t.hell);
+      dat.setXYZ(n, t.r * (1 + a * (t.fall ? 1.5 : 3.5)), t.deck * Math.min(1, t.alter * (t.fall ? 12 : 3)) * (1 - a) * (1 - a), t.hell);
       n++;
     });
     pos.needsUpdate = dat.needsUpdate = true;
     rauch.geometry.setDrawRange(0, n);
     rauch.material.uniforms.licht.value.copy(lichtFarbe);
     rauch.material.uniforms.hoehePx.value = hoehePx;
+  }
+
+  /* ---------- Schweißfunken als Teilchen ---------------------------------------
+     Fliegen hell und heiß los, fallen, springen vom Boden ab und glühen orange aus. */
+  var FUNKEN_MAX = 500, funken = null, funkenListe = [];
+  function funkenBauen(szene) {
+    var geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(new Float32Array(FUNKEN_MAX * 3), 3));
+    geo.setAttribute('glut', new T.BufferAttribute(new Float32Array(FUNKEN_MAX), 1));   // 1 = weißgelb, 0 = verglüht
+    geo.setDrawRange(0, 0);
+    var m = new T.ShaderMaterial({
+      uniforms: { hoehePx: { value: 600 } },
+      vertexShader: [
+        '#include <common>', '#include <logdepthbuf_pars_vertex>',
+        'attribute float glut;', 'uniform float hoehePx;', 'varying float vG;',
+        'void main() {',
+        '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+        '  gl_Position = projectionMatrix * mv;',
+        '  gl_PointSize = max(1.6, 0.45 * hoehePx * projectionMatrix[1][1] * 0.5 / -mv.z);',
+        '  vG = glut;',
+        '  #include <logdepthbuf_vertex>',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        '#include <common>', '#include <logdepthbuf_pars_fragment>',
+        'varying float vG;',
+        'void main() {',
+        '  #include <logdepthbuf_fragment>',
+        '  vec2 p = gl_PointCoord * 2.0 - 1.0; float r = dot(p, p);',
+        '  if (r > 1.0) discard;',
+        '  vec3 farbe = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.95, 0.75), vG) * (1.0 + 3.0 * vG);',   // heiß: hell über 1, damit der Lichtschein greift
+        '  gl_FragColor = vec4(farbe * (1.0 - r) * vG, 1.0);',
+        '}'
+      ].join('\n'),
+      transparent: true, depthWrite: false, blending: T.AdditiveBlending
+    });
+    funken = new T.Points(geo, m);
+    funken.frustumCulled = false;
+    funken.renderOrder = 3;
+    szene.add(funken);
+  }
+  // x, y, z in Spielkoordinaten; boden: Höhe, an der die Funken abprallen
+  function funkenAus(x, y, z, anzahl, boden) {
+    for (var i = 0; i < anzahl && funkenListe.length < FUNKEN_MAX; i++) {
+      var w = Math.random() * Math.PI * 2, v = 6 + Math.random() * 22;
+      funkenListe.push({ x: x, y: -y, z: z, vx: Math.cos(w) * v, vy: Math.sin(w) * v, vz: Math.random() * 18 - 2,
+        alter: 0, dauer: 0.5 + Math.random() * 0.9, boden: boden == null ? z - 30 : boden });
+    }
+  }
+  function funkenSchritt(szene, dt, hoehePx) {
+    if (!funken) funkenBauen(szene);
+    var pos = funken.geometry.attributes.position, gl = funken.geometry.attributes.glut, n = 0;
+    funkenListe = funkenListe.filter(function (f) { f.alter += dt; return f.alter < f.dauer; });
+    funkenListe.forEach(function (f) {
+      f.vz -= 49 * dt;
+      f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+      if (f.z < f.boden) { f.z = f.boden; f.vz = -f.vz * 0.35; f.vx *= 0.5; f.vy *= 0.5; }   // abprallen
+      pos.setXYZ(n, f.x, f.y, f.z);
+      gl.setX(n, 1 - f.alter / f.dauer);
+      n++;
+    });
+    pos.needsUpdate = gl.needsUpdate = true;
+    funken.geometry.setDrawRange(0, n);
+    funken.material.uniforms.hoehePx.value = hoehePx;
   }
 
   /* ---------- Lichtkegel und Strahlen -------------------------------------------
@@ -286,10 +364,12 @@
         'uniform vec3 farbe;', 'uniform float staerke;', 'uniform float quer;', 'varying vec2 vUv;', 'varying vec3 vN;', 'varying vec3 vV;',
         'void main() {',
         '  #include <logdepthbuf_fragment>',
-        '  float rand = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);',
-        '  float laenge = pow(vUv.y, 1.4) * 0.85 + 0.15 * smoothstep(0.0, 0.08, vUv.y);',
-        '  float seite = mix(1.0, pow(sin(vUv.x * 3.14159), 2.0), quer);',
-        '  gl_FragColor = vec4(farbe * staerke * rand * laenge * seite, 1.0);',
+        '  float lN = length(vN), lV = length(vV);',
+        '  float rand = lN > 1e-5 && lV > 1e-5 ? pow(abs(dot(vN / lN, vV / lV)), 1.6) : 0.0;',
+        '  float laenge = pow(clamp(vUv.y, 0.0, 1.0), 1.4) * 0.85 + 0.15 * smoothstep(0.0, 0.08, vUv.y);',
+        '  float seite = mix(1.0, pow(abs(sin(vUv.x * 3.14159)), 2.0), quer);',
+        '  vec3 c = farbe * staerke * rand * laenge * seite;',
+        '  gl_FragColor = vec4(any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : c, 1.0);',   // ungültige Werte würden im Lichtschein zu hellen Ringen
         '}'
       ].join('\n'),
       transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false
@@ -329,7 +409,7 @@
 
   WT.Effekte3D = {
     welt: welt, spiegeln: spiegeln, wasserShader: wasserShader, wasserU: wasserU,
-    rauchAus: rauchAus, rauchSchritt: rauchSchritt, strahlMat: strahlMat, kielMat: kielMat,
+    rauchAus: rauchAus, gischtAus: gischtAus, rauchSchritt: rauchSchritt, funkenAus: funkenAus, funkenSchritt: funkenSchritt, strahlMat: strahlMat, kielMat: kielMat,
     spiegelAn: function () { return sp.an; }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -27,7 +27,7 @@
 
   var bild = null, aoBild = null, aoMat, zusammenMat, quad, quadSzene, quadKamera, groesse = new T.Vector2();
   var glanz = [], hellMat, weichMat;   // glanz: [Viertel A, Viertel B, Achtel A, Achtel B]
-  var strahl = [], maskeMat, strahlMat, fertig = null, fxaaMat;   // Lichtstrahlen (Viertel A, B), Zwischenbild für die Kantenglättung
+  var strahl = [], maskeMat, strahlMat, fertig = null, fxaaMat, linseMat;   // Lichtstrahlen (Viertel A, B), Zwischenbild für die Kantenglättung
 
   // Gemeinsamer Teil beider Schritte: Tiefe zurückrechnen und Bildpunkt → Kamera-Raum
   var TIEFE = [
@@ -90,6 +90,7 @@
         proj: { value: new T.Vector2() }, aoPixel: { value: new T.Vector2() }, nebel: { value: new T.Vector2(1e4, 2e4) },
         mitAo: { value: 1 }, glanzNah: { value: null }, glanzFern: { value: null }, glanzStaerke: { value: 0 }, rand: { value: 0.18 },
         strahlBild: { value: null }, strahlFarbe: { value: new T.Color(0, 0, 0) }, belichtung: { value: 1 },
+        maskeBild: { value: null }, blende: { value: 0 },
         gain: { value: new T.Vector3(1.03, 1, 0.94) }, lift: { value: new T.Vector3() }, saett: { value: 1.04 }
       },
       vertexShader: ECKE,
@@ -97,6 +98,7 @@
         'varying vec2 vUv;', 'uniform sampler2D farbBild;', 'uniform sampler2D aoBild;', 'uniform vec2 aoPixel;',
         'uniform vec2 nebel;', 'uniform float mitAo;', 'uniform sampler2D glanzNah;', 'uniform sampler2D glanzFern;',
         'uniform float glanzStaerke;', 'uniform float rand;', 'uniform sampler2D strahlBild;', 'uniform vec3 strahlFarbe;',
+        'uniform sampler2D maskeBild;', 'uniform float blende;',
         'uniform float belichtung;', 'uniform vec3 gain;', 'uniform vec3 lift;', 'uniform float saett;', TIEFE,
         // ACES wie in Three.js (hier selbst, damit das Bild auch in ein Zwischenbild gezeichnet werden kann)
         'vec3 acesFit(vec3 v) { vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }',
@@ -122,6 +124,20 @@
         '  }',
         '  c.rgb += (texture2D(glanzNah, vUv).rgb * 0.6 + texture2D(glanzFern, vUv).rgb * 0.8) * glanzStaerke;',
         '  c.rgb += texture2D(strahlBild, vUv).rgb * strahlFarbe;',
+        // Blendenflecke: Spiegelbilder der Sonne entlang der Linie durch die Bildmitte, je in einer Farbe des Linsenbelags
+        '  if (blende > 0.001) {',
+        '    vec2 zurMitte = vec2(0.5) - vUv;',
+        '    vec3 flecke = vec3(0.0);',
+        '    for (int i = 1; i <= 4; i++) {',
+        '      vec2 q = vUv + zurMitte * (float(i) * 0.62 + 0.35);',
+        '      float randAb = smoothstep(0.75, 0.0, length(q - 0.5) * 1.6);',
+        '      vec3 tint = i == 1 ? vec3(0.4, 0.8, 1.0) : (i == 2 ? vec3(1.0, 0.65, 0.35) : (i == 3 ? vec3(0.55, 1.0, 0.6) : vec3(0.85, 0.55, 1.0)));',
+        '      flecke += texture2D(maskeBild, q).rgb * tint * randAb;',
+        '    }',
+        '    vec2 ring = normalize(zurMitte + 1e-5) * 0.42;',   // weicher Ring (Halo) um die Bildmitte, der Sonne gegenüber
+        '    flecke += texture2D(maskeBild, vUv + ring).rgb * vec3(0.9, 0.85, 1.0) * 0.35;',
+        '    c.rgb += flecke * blende;',
+        '  }',
         '  vec2 mitte = vUv - 0.5;',
         '  c.rgb *= 1.0 - rand * smoothstep(0.25, 0.75, dot(mitte, mitte) * 2.0);',     // Rand etwas dunkler, lenkt den Blick zur Mitte
         '  vec3 t = sRGBTransferOETF(vec4(aces(c.rgb), 1.0)).rgb;',
@@ -188,6 +204,35 @@
       ].join('\n'),
       depthTest: false, depthWrite: false
     });
+    // Linse im Fotomodus: art 1 = Miniatur (oben und unten unscharf, Farben kräftiger), art 2 = Tiefenschärfe
+    // (scharf in der Entfernung fokus, davor und dahinter unscharf). Unschärfe als Scheibe aus 32 Proben (Bokeh).
+    linseMat = new T.ShaderMaterial({
+      uniforms: { quelle: { value: null }, px: { value: new T.Vector2() }, art: { value: 0 }, fokus: { value: 300 },
+        tiefenBild: { value: null }, logFern: { value: 1 }, proj: { value: new T.Vector2() } },
+      vertexShader: ECKE,
+      fragmentShader: [
+        'varying vec2 vUv;', 'uniform sampler2D quelle;', 'uniform vec2 px;', 'uniform float art;', 'uniform float fokus;', TIEFE,
+        'float unschaerfe(vec2 uv) {',
+        '  if (art < 1.5) return smoothstep(0.1, 0.42, abs(uv.y - 0.47));',
+        '  float d = min(abstand(uv), 2e4);',
+        '  return clamp(abs(d - fokus) / fokus * 1.4, 0.0, 1.0);',
+        '}',
+        'void main() {',
+        '  float r = unschaerfe(vUv) * 16.0;',
+        '  vec3 summe = texture2D(quelle, vUv).rgb; float gew = 1.0;',
+        '  for (int i = 0; i < 32; i++) {',
+        '    float a = float(i) * 2.39996, rr = sqrt((float(i) + 0.5) / 32.0) * r;',   // goldener Winkel: gleichmäßig verteilt
+        '    vec2 q = vUv + vec2(cos(a), sin(a)) * rr * px;',
+        '    float w = art > 1.5 ? step(rr * 0.6, unschaerfe(q) * 16.0) * 0.9 + 0.1 : 1.0;',   // scharfer Vordergrund verschmiert nicht nach hinten
+        '    summe += texture2D(quelle, q).rgb * w; gew += w;',
+        '  }',
+        '  vec3 c = summe / gew;',
+        '  if (art < 1.5) { float l = dot(c, vec3(0.299, 0.587, 0.114)); c = clamp(mix(vec3(l), c, 1.25), 0.0, 1.0); c = c * c * (3.0 - 2.0 * c) * 0.35 + c * 0.65; }',
+        '  gl_FragColor = vec4(c, 1.0);',
+        '}'
+      ].join('\n'),
+      depthTest: false, depthWrite: false
+    });
     // Helle Stellen heraussuchen (4 Proben gemittelt, weicher Übergang ab der Schwelle)
     hellMat = new T.ShaderMaterial({
       uniforms: { quelle: { value: null }, pixel: { value: new T.Vector2() }, schwelle: { value: 1 } },
@@ -250,7 +295,7 @@
     var logFern = Math.log2(kamera.far + 1), pe = kamera.projectionMatrix.elements;
     renderer.setRenderTarget(bild);
     renderer.render(szene, kamera);
-    [aoMat, zusammenMat, maskeMat].forEach(function (m) {
+    [aoMat, zusammenMat, maskeMat, linseMat].forEach(function (m) {
       m.uniforms.tiefenBild.value = bild.depthTexture;
       m.uniforms.logFern.value = logFern;
       m.uniforms.proj.value.set(pe[0], pe[5]);
@@ -292,13 +337,21 @@
       strahlMat.uniforms.sonne.value.set(st.x, st.y);
       durchgang(renderer, strahlMat, strahl[1]);
       z.strahlFarbe.value.copy(st.farbe).multiplyScalar(st.staerke * 0.7);
-    } else z.strahlFarbe.value.setRGB(0, 0, 0);
+      z.maskeBild.value = strahl[0].texture;
+      z.blende.value = opt.blende ? st.staerke * 0.5 : 0;
+    } else { z.strahlFarbe.value.setRGB(0, 0, 0); z.blende.value = 0; }
     z.strahlBild.value = strahl[1].texture;
     z.belichtung.value = opt.belichtung || 1;
     var f = opt.farbe || { gain: [1.03, 1, 0.94], lift: [0, 0, 0], saett: 1.04 };
     z.gain.value.fromArray(f.gain); z.lift.value.fromArray(f.lift); z.saett.value = f.saett;
-    durchgang(renderer, zusammenMat, opt.fxaa ? fertig : null);
-    if (opt.fxaa) {
+    var linse = opt.linse && opt.linse.art ? opt.linse : null;
+    durchgang(renderer, zusammenMat, opt.fxaa || linse ? fertig : null);
+    if (linse) {   // Linse statt Kantenglättung (die Unschärfe glättet ohnehin)
+      var l = linseMat.uniforms;
+      l.quelle.value = fertig.texture; l.px.value.set(1 / fertig.width, 1 / fertig.height);
+      l.art.value = linse.art; l.fokus.value = linse.fokus || 300;
+      durchgang(renderer, linseMat, null);
+    } else if (opt.fxaa) {
       fxaaMat.uniforms.quelle.value = fertig.texture;
       fxaaMat.uniforms.px.value.set(1 / fertig.width, 1 / fertig.height);
       durchgang(renderer, fxaaMat, null);
