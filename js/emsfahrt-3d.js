@@ -308,19 +308,15 @@
 
   // Zuschauer an Schleuse, Brücke und Sperrwerk (wie im 2D-Minispiel)
   function zuschauerBauen(w, r) {
-    var farben = ['#e04848', '#f2b927', '#4a90d9', '#f4f4f0', '#5fcf7a'];
     [[60, E.SCHLEUSE], [w.bruecke - 220, w.bruecke + 220], [w.ende - 300, w.ende - 30]].forEach(function (g) {
       for (var i = 0; i < 80; i++) {
         var y = g[0] + r() * (g[1] - g[0]), s = r() < 0.5 ? -1 : 1, ab = r(), x, z;
         if (y < E.SCHLEUSE) { x = w.mitte(y) + s * (w.breite(y) / 2 + 5 + ab * 14); z = 6; }
         else { x = w.mitte(y) + s * (w.breite(y) / 2 + E.FLACH + 16 + ab * 7); z = 7; }
-        zuschauer.push({ x: x, y: y, z: z, f: farben[Math.floor(r() * 5)], p: r() * 6 });
+        zuschauer.push({ x: x, y: y, z: z, w: s > 0 ? Math.PI : 0 });   // Blick zum Wasser
       }
     });
-    leute = new T.InstancedMesh(KASTEN, mat('#ffffff'), zuschauer.length);
-    var c = new T.Color();
-    zuschauer.forEach(function (p, i) { leute.setColorAt(i, c.set(p.f)); });
-    szene.add(leute);
+    leute = WT.Menschen.schar(szene, kamera, 400);   // Zuschauer und Passagiere
   }
 
   /* ---------- Schiff, Schlepper, Kielwasser, Rauch, Schlamm ---------------- */
@@ -338,6 +334,7 @@
     var rq = modell.userData.rauch;
     schiff.userData.rauch = rq ? new T.Vector3(rq[0] * s - v.laenge / 2, 0, rq[1] * s - tauch) : null;
     schiff.userData.radar = modell.userData.radar;
+    schiff.userData.modell = modell;
     // zwei Schlepper mit Leinen
     var rot = mat('#c8402e'), weiss = mat('#f4f4f0'), schwarz = mat('#222222');
     for (var i = 0; i < 2; i++) {
@@ -584,14 +581,17 @@
     tonnen.lichter[1].emissiveIntensity = Math.sin(uhr * 3 + 1.6) > 0.55 ? 2.5 : 0;
     tonnen.forEach(function (t) { t.rotation.x = Math.sin(uhr * 1.7 + t.userData.p) * 0.08; t.position.z = Math.sin(uhr * 1.3 + t.userData.p) * 0.3 - 0.5; });
     rotoren.forEach(function (rt) { rt.rotation.y += rt.userData.tempo * dt; });
-    // Zuschauer hüpfen, wenn das Schiff vorbeikommt
-    var o = new T.Object3D();
+    // Zuschauer winken und hüpfen, wenn das Schiff vorbeikommt
+    var art = winter('alltag', 'winter');
     zuschauer.forEach(function (p, i) {
-      var nah = Math.abs(p.y - z.y) < 350 ? Math.abs(Math.sin(uhr * 6 + p.p)) * 0.9 : 0;
-      o.position.set(p.x, p.y, p.z + 1.3 + nah); o.scale.set(1.4, 1.4, 2.6); o.updateMatrix();
-      leute.setMatrixAt(i, o.matrix);
+      leute.setze(p.x, p.y, p.z, p.w, 4.8, WT.Menschen.person(2000 + i, art), Math.abs(p.y - z.y) < 350 ? 'jubeln' : 'stehen', uhr, i);
     });
-    leute.instanceMatrix.needsUpdate = true;
+    var modell = schiff.userData.modell;
+    if (modell.userData.deck) {   // Passagiere auf dem Sonnendeck
+      schiff.updateMatrixWorld(true);
+      WT.Menschen.deckLeben(leute, modell.userData.deck, modell.matrixWorld, uhr, dt, { hell: 1 - wet.dunkel, nass: w.werte.wetter === 'regen' || w.werte.wetter === 'sturm', kalt: winter(false, true) }, 1000);
+    }
+    leute.fertig();
     var abstand = kameraSetzen(w, z, info, dt);
     szene.fog.near = Math.max(1, abstand + wet.nah);
     szene.fog.far = abstand + wet.fern;

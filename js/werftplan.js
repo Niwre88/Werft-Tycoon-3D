@@ -317,7 +317,7 @@
       schornstein: [{ x0: 0.16, x1: 0.25, y0: 2.35, y1: 3.1, yc: -0.2, b: 0.075 }, { x0: 0.16, x1: 0.25, y0: 2.35, y1: 3.1, yc: 0.2, b: 0.075 }],
       emblem: 'welle',
       mast: { x: 0.7, y0: 2.8, y1: 3.25 },
-      sonnendeck: { pool: false, leute: 22 },
+      sonnendeck: { pool: false, leute: 34 },
       farben: { rumpf: '#f3f1ea', boden: '#1f3f6b', aufbau: '#f6f4ee', schornstein: '#1f5f9f', streifen: '#2f8fbf', emblem: '#f6f4ee' }
     },
     gastanker: {
@@ -351,7 +351,7 @@
       schornstein: { x0: 0.25, x1: 0.37, y0: 3.25, y1: 4.05, b: 0.11, neig: 0.3 },
       emblem: 'moewe',
       mast: { x: 0.69, y0: 3.65, y1: 4.1 },
-      sonnendeck: { rutsche: true, leute: 46 },
+      sonnendeck: { rutsche: true, leute: 80 },
       farben: { rumpf: '#f4f2ec', boden: '#7a2a22', aufbau: '#f8f7f2', schornstein: '#178a8a', streifen: '#178a8a', emblem: '#f8f7f2' }
     },
     kuemo: {   // nur Ems-Verkehr: Küstenmotorschiff mit Kies im offenen Laderaum
@@ -396,12 +396,12 @@
         { x0: 0.1, x1: 0.85, y0: 2.12, y1: 2.62, ab: 0.4, fenster: 26, rund: 'beide' },
         { x0: 0.14, x1: 0.82, y0: 2.62, y1: 3.1, ab: 0.6, fenster: 24, rund: 'beide' },
         { x0: 0.19, x1: 0.78, y0: 3.1, y1: 3.55, ab: 0.8, fenster: 20, rund: 'beide' },
-        { x0: 0.56, x1: 0.76, y0: 3.55, y1: 3.92, ab: 1.0, fenster: 6, rund: 'vorn' }
+        { x0: 0.6, x1: 0.765, y0: 3.55, y1: 3.92, ab: 1.0, fenster: 6, rund: 'vorn' }
       ],
-      schornstein: [{ x0: 0.25, x1: 0.33, y0: 3.55, y1: 4.45, b: 0.1, neig: 0.25 }, { x0: 0.37, x1: 0.45, y0: 3.55, y1: 4.45, b: 0.1, neig: 0.25 }],
+      schornstein: [{ x0: 0.29, x1: 0.365, y0: 3.55, y1: 4.45, b: 0.1, neig: 0.25 }, { x0: 0.4, x1: 0.475, y0: 3.55, y1: 4.45, b: 0.1, neig: 0.25 }],
       emblem: 'stern',
       mast: { x: 0.68, y0: 3.92, y1: 4.4 },
-      sonnendeck: { platz: true, leute: 54 },
+      sonnendeck: { platz: true, leute: 100 },
       farben: { rumpf: '#173d33', boden: '#7a2a22', aufbau: '#f6f3ea', schornstein: '#efe6cf', streifen: '#c08a4a', emblem: '#173d33', kappe: '#173d33' }
     }
   };

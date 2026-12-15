@@ -110,75 +110,70 @@
   }
 
   /* ---------- Leute ------------------------------------------------------- */
-  // Figur: zwei Beine und zwei Arme (schwingen gegengleich beim Gehen), Körper, Kopf, Helm. Etwa 8,5 Einheiten groß.
-  var figuren, hunde, raeder;
-  function figurBauen() {
-    var g = new T.Group(), hose = mat('#25303d');
-    var beine = [-0.8, 0.8].map(function (v) {
-      var gelenk = new T.Group();
-      gelenk.position.set(0, v, 3.4);
-      var b = new T.Mesh(R.rundForm(0.9, 0.9, 3.4), hose);
-      b.scale.set(0.9, 0.9, 3.4); b.position.z = -1.7;
-      gelenk.add(b); g.add(gelenk);
-      return gelenk;
-    });
-    var oben = new T.Group();   // Körper, Kopf und Helm beugen sich gemeinsam
-    oben.position.z = 3.4;
-    g.add(oben);
-    var koerper = new T.Mesh(R.rundForm(1.5, 2.6, 3), mat('#24476b'));
-    koerper.scale.set(1.5, 2.6, 3); koerper.position.z = 1.5;
-    var kopf = new T.Mesh(R.KUGEL, mat('#e9c39b'));   // runder Kopf
-    kopf.scale.set(0.72, 0.72, 0.78); kopf.position.z = 3.8;
-    var helm = new T.Mesh(R.rundForm(1.7, 1.7, 0.7), mat('#f08a24'));
-    helm.scale.set(1.7, 1.7, 0.7); helm.position.z = 4.75;
-    oben.add(koerper, kopf, helm);
-    var arme = [-1.75, 1.75].map(function (v) {   // Schultergelenk, Arm hängt nach unten
-      var gelenk = new T.Group();
-      gelenk.position.set(0, v, 2.75);
-      var a = new T.Mesh(R.rundForm(0.7, 0.7, 2.7), koerper.material);
-      a.scale.set(0.7, 0.7, 2.7); a.position.z = -1.3;
-      gelenk.add(a); oben.add(gelenk);
-      return gelenk;
-    });
-    gruppe.add(g);
-    return { g: g, beine: beine, arme: arme, oben: oben, koerper: koerper, helm: helm };
-  }
-  // pose: 'gehen', 'stehen', 'schweissen' (vorgebeugt), 'rad' (sitzt auf dem Fahrrad)
-  function figur(x, y, z, h, jacke, helm, pose, phase) {
-    var f = figuren.nimm();
-    stellen(f.g, x, y, z + (pose === 'rad' ? 2.6 : 0), h);
-    f.koerper.material = mat(jacke);
-    f.arme.forEach(function (a) { a.children[0].material = f.koerper.material; });
-    f.helm.visible = !!helm;
-    if (helm) f.helm.material = mat(helm);
-    var schwung = pose === 'gehen' ? Math.sin(phase * 8) * 0.55 : (pose === 'rad' ? Math.sin(phase * 10) * 0.6 - 0.8 : 0);
-    f.beine[0].rotation.y = schwung;
-    f.beine[1].rotation.y = pose === 'rad' ? -1.6 - schwung : -schwung;
-    f.oben.rotation.y = pose === 'schweissen' ? 0.5 : (pose === 'rad' ? 0.25 : 0);
-    // Arme: beim Gehen gegen die Beine, beim Schweißen nach vorn mit leichtem Zittern, auf dem Rad am Lenker
-    var arm = pose === 'schweissen' ? -1.25 + Math.sin(phase * 23) * 0.05 : (pose === 'rad' ? -0.9 : -schwung * 0.8);
-    f.arme[0].rotation.y = arm;
-    f.arme[1].rotation.y = pose === 'gehen' ? -arm : arm;
-    if (pose === 'rad') {
+  // Figuren kommen aus menschen.js, etwa 8,5 Einheiten groß. Blickrichtung h wie bei stellen().
+  var figuren, hunde, raeder, GROSS = 8.3, OVERALL = '#24476b';
+  var GEHPHASE = WT.Menschen.schritte(1, GROSS);   // Gehphase je Einheit Weg
+  // haltung: siehe HALTUNG in menschen.js. phase: beim Gehen der zurückgelegte Weg, sonst Zeit in Sekunden.
+  // nr: feste Nummer der Person, daraus folgen Gesicht, Haare und Kleidung
+  function figur(x, y, z, h, jacke, helm, haltung, phase, nr) {
+    var p = WT.Menschen.person(nr, jacke === OVERALL ? 'arbeit' : (R.winter() || R.nass() ? 'winter' : 'alltag'), jacke, helm);
+    var rad = haltung === 'rad';
+    figuren.setze(x, -y, z + (rad ? 0.6 : 0), -h, GROSS, p, haltung, haltung === 'gehen' ? phase * GEHPHASE : (rad ? phase * 0.45 : phase), nr);
+    if (rad) {
       var r = raeder.nimm();
       stellen(r, x, y, z, h);
+      r.userData.raeder.forEach(function (m) { m.rotation.y = phase / 2.2; });
     }
-    return f;
   }
+  // Fahrrad: Räder mit Speichen, Rahmen aus Rohren, Sattel und Lenker
   function radBauen() {
-    var g = new T.Group(), schwarz = mat('#2a2a2a');
-    [-3.5, 3.5].forEach(function (u) { R.kasten(u - 2.2, -0.2, 0, u + 2.2, 0.2, 4.4, schwarz, g); });
-    R.kasten(-3.5, -0.3, 2.2, 3.5, 0.3, 2.8, mat('#2e6f9e'), g);
+    var g = new T.Group(), schwarz = mat('#23262a'), rahmen = mat('#2e6f9e', { roughness: 0.4 }), silber = mat('#b9bec2', { metalness: 0.6, roughness: 0.35 });
+    function rohr(a, b, r, farbe) {
+      var p = new T.Vector3(a[0], a[2] || 0, a[1]), q = new T.Vector3(b[0], b[2] || 0, b[1]);
+      g.add(new T.Mesh(new T.TubeGeometry(new T.LineCurve3(p, q), 1, r, 7), farbe));
+    }
+    g.userData.raeder = [-3.4, 3.4].map(function (u) {
+      var rad = new T.Group(), reifen = new T.TorusGeometry(2.0, 0.2, 8, 26), speiche = new T.CylinderGeometry(0.04, 0.04, 4, 4);
+      reifen.rotateX(Math.PI / 2);
+      rad.add(new T.Mesh(reifen, schwarz));
+      for (var k = 0; k < 5; k++) { var sp = new T.Mesh(speiche, silber); sp.rotation.set(Math.PI / 2, 0, 0); sp.rotation.order = 'YXZ'; sp.rotation.y = k / 5 * Math.PI; rad.add(sp); }
+      rad.position.set(u, 0, 2.2);
+      g.add(rad);
+      return rad;
+    });
+    var tret = [-0.5, 2.3], sattel = [-1.5, 4.9], lenk = [2.6, 5.2];
+    rohr([-3.4, 2.2], tret, 0.14, rahmen); rohr([-3.4, 2.2], [-1.3, 4.3], 0.12, rahmen); rohr(tret, sattel, 0.17, rahmen);
+    rohr([-1.3, 4.3], [2.4, 4.5], 0.17, rahmen); rohr(tret, [2.4, 4.4], 0.17, rahmen); rohr([3.4, 2.2], lenk, 0.15, rahmen);
+    rohr([2.6, 5.4, -1.2], [2.6, 5.4, 1.2], 0.13, schwarz);
+    var sitz = new T.Mesh(R.KUGEL, schwarz); sitz.scale.set(0.95, 0.5, 0.25); sitz.position.set(-1.5, 0, 5); g.add(sitz);
+    g.traverse(function (o) { o.castShadow = true; });
     gruppe.add(g);
     return g;
   }
+  // Hund: runder Körper, Kopf mit Schnauze und Ohren, vier Beine und Schwanz
   function hundBauen() {
-    var g = new T.Group(), fell = mat('#7a5232');
-    R.kasten(-2.5, -1, 1.6, 2.5, 1, 3.4, fell, g);
-    R.kasten(2.2, -0.9, 2.8, 4.2, 0.9, 4.6, fell, g);
-    [[-2, -0.8], [-2, 0.5], [1.5, -0.8], [1.5, 0.5]].forEach(function (b) { R.kasten(b[0], b[1], 0, b[0] + 0.6, b[1] + 0.4, 1.7, mat('#5a3d26'), g); });
+    var g = new T.Group(), fell = mat('#7a5232'), dunkel = mat('#4a3020');
+    function rund(x, y, z, rx, ry, rz, m) { var k = new T.Mesh(R.KUGEL, m); k.scale.set(rx, ry, rz); k.position.set(x, y, z); k.castShadow = true; g.add(k); return k; }
+    rund(0, 0, 2.6, 2.4, 0.85, 0.95, fell); rund(1.3, 0, 2.8, 1.1, 0.9, 1.1, fell);   // Rumpf und Brust
+    rund(2.3, 0, 3.6, 0.6, 0.5, 0.95, fell); rund(2.9, 0, 4.3, 0.85, 0.65, 0.7, fell); rund(3.7, 0, 4.1, 0.6, 0.35, 0.33, fell);
+    rund(4.2, 0, 4.2, 0.16, 0.18, 0.15, dunkel);
+    [-1, 1].forEach(function (v) { rund(2.7, v * 0.6, 4.3, 0.3, 0.15, 0.6, dunkel); });
+    g.userData.beine = [[-1.6, -0.5], [-1.6, 0.5], [1.5, -0.5], [1.5, 0.5]].map(function (b) {
+      var bein = new T.Group(); bein.position.set(b[0], b[1], 2.3);
+      var k = new T.Mesh(R.KUGEL, fell); k.scale.set(0.32, 0.28, 1.25); k.position.z = -1.1; k.castShadow = true;
+      bein.add(k); g.add(bein);
+      return bein;
+    });
+    g.userData.schwanz = rund(-2.6, 0, 3.4, 0.22, 0.22, 1, fell);
+    g.userData.schwanz.rotation.y = -0.6;
     gruppe.add(g);
     return g;
+  }
+  function hund(x, y, h, weg, geht) {
+    var g = hunde.nimm();
+    stellen(g, x, y, 0, h);
+    g.userData.beine.forEach(function (b, i) { b.rotation.y = geht ? Math.sin(weg * 1.1 + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.5 : 0; });
+    g.userData.schwanz.rotation.x = Math.sin(zt.echtT * 9) * 0.45;
   }
   function funkenBei(x, y, z) {
     if (zt.funkenTempo <= 0 || Math.random() > 0.04) return;
@@ -192,14 +187,22 @@
   function zuschauer(s) {
     var t = R.taufeOrt();   // Taufe: Gäste auf dem Pier hinter dem Taufgalgen
     if (t && hell >= 0.3) for (var k = 0; k < 16; k++) {
-      figur(t.x - 70 + (k % 8) * 7 + (k < 8 ? 0 : 3), t.y + (k < 8 ? 0 : 6), 2, Math.PI / 2, JACKEN[k % JACKEN.length], k % 5 ? null : I.HELM.stahl, 'stehen', k);
+      figur(t.x - 70 + (k % 8) * 7 + (k < 8 ? 0 : 3), t.y + (k < 8 ? 0 : 6), 2, Math.PI / 2, JACKEN[k % JACKEN.length], null, (k + Math.floor(zt.echtT / 4)) % 5 ? 'stehen' : 'jubeln', zt.echtT, 600 + k);
     }
     if (!I.stapellauf() || hell < 0.3) return;
     var D = M.DEICH, n = WT.Logic.ausbauStufe(s, 'besucher') ? 40 : 10;
     for (var i = 0; i < n; i++) {
       var x = (D.k0 + D.k1) / 2 + (i % 2 ? 3 : -3), y = D.y - 20 - i * 4;
-      figur(x, y, D.h, 0, JACKEN[i % JACKEN.length], null, 'stehen', 0);
+      figur(x, y, D.h, 0, JACKEN[i % JACKEN.length], null, (i + Math.floor(zt.echtT / 3)) % 3 ? 'stehen' : 'jubeln', zt.echtT, 700 + i);
     }
+  }
+
+  // Passagiere auf den Sonnendecks der fertigen Schiffe
+  function deckLeute(dt) {
+    R.deckSchiffe().forEach(function (g) {
+      g.updateMatrixWorld();
+      WT.Menschen.deckLeben(figuren, g.userData.deck, g.matrixWorld, zt.echtT, Math.min(dt, 0.1), { hell: hell, nass: R.nass(), kalt: R.winter() }, 1000);
+    });
   }
 
   // Leute zu Fuß über das Gelände, tagsüber je nach Belegschaft mehr
@@ -207,9 +210,9 @@
     var n = Math.min(M.GAENGE.length, Math.ceil(leute / 10));
     if (hell < 0.4) n = Math.min(n, 2);
     for (var i = 0; i < n; i++) {
-      var q = M.pendel(M.GAENGE[i], zt.animT * 0.9 + i * 23.7, 11, [6, 5]), g = M.GANG_HELM[i];
+      var q = M.pendel(M.GAENGE[i], zt.animT * 0.7 + i * 23.7, 11, [6, 5]), g = M.GANG_HELM[i];
       var z = q.x > M.KAI && q.y < M.PIER.y1 ? 2 : 0;
-      figur(q.x, q.y, z, kurs(q), g ? '#24476b' : '#2f3b4c', g ? I.HELM[g] : null, q.faehrt ? 'gehen' : 'stehen', zt.animT + i);
+      figur(q.x, q.y, z, kurs(q), g ? OVERALL : '#2f3b4c', g ? I.HELM[g] : null, q.faehrt ? 'gehen' : 'stehen', q.faehrt ? zt.animT * 0.7 * 11 : zt.echtT, 100 + i);
     }
   }
   // Schweißer vor dem Tor der Fertigung
@@ -219,7 +222,7 @@
     var F = M.FERTIGUNG, fy = (F.y0 + F.y1) / 2, n = I.figurenZahl(s, 'stahl', 6);
     for (var i = 0; i < n; i++) {
       var y = fy - 15 + i * 6, schweisst = i % 2 === 1;
-      figur(F.x1 + 5, y, 0, schweisst ? 0 : Math.PI, '#24476b', I.HELM.stahl, schweisst ? 'schweissen' : 'stehen', zt.animT + i);
+      figur(F.x1 + 5, y, 0, schweisst ? 0 : Math.PI, OVERALL, I.HELM.stahl, schweisst ? 'schweissen' : 'reden', schweisst ? zt.animT + i : zt.echtT, 200 + i);
       if (schweisst) funkenBei(F.x1 + 8, y, 4);
     }
   }
@@ -246,7 +249,7 @@
       var n = I.figurenZahl(s, 'stahl', 8);
       for (var i = 0; i < n; i++) {
         var fx = xa + (xb - xa) * ((i + 0.5) / n), fz = m.zk + m.top * (i % 2 ? 0.85 : 0.35);
-        figur(fx, ys, fz, -Math.PI / 2, '#24476b', I.HELM.stahl, 'schweissen', zt.animT * 1.3 + i);
+        figur(fx, ys, fz, -Math.PI / 2, OVERALL, I.HELM.stahl, 'schweissen', zt.animT * 1.3 + i, 300 + i);
         funkenBei(fx, ys - 3, fz + 5);
       }
       if (n && Math.random() < 0.03) I.klang('klonk');
@@ -267,13 +270,13 @@
           var v = m.B * (k % 2 ? 0.32 : 0.1), pose = gehen ? 'gehen' : (g === 'elektro' || g === 'maschine' ? 'schweissen' : 'stehen');
           var richtung = gehen ? (Math.cos(zt.animT * 0.6 + k) > 0 ? 0 : Math.PI) : (k % 2 ? Math.PI / 2 : -Math.PI / 2);
           var x = m.x + c * u - sn * v, y = m.y + sn * u + c * v;
-          figur(x, y, m.zk + m.top, e.h + richtung, '#24476b', I.HELM[g], pose, zt.animT + k);
+          figur(x, y, m.zk + m.top, e.h + richtung, OVERALL, I.HELM[g], pose, gehen ? Math.sin(zt.animT * 0.6 + k) * 14 * (richtung ? -1 : 1) : zt.echtT, 400 + k);
           if (pose === 'schweissen') funkenBei(x, y, m.zk + m.top + 4);
         }
       });
       if (gewerke.length && p.kai !== 1) {
         var P = M.PIER, px = P.x0 + 40 + (Math.sin(zt.animT * 0.3) + 1) / 2 * (P.x1 - P.x0 - 80);
-        figur(px, P.y0 + 12, 2, Math.cos(zt.animT * 0.3) > 0 ? 0 : Math.PI, '#24476b', I.HELM[gewerke[0]], 'gehen', zt.animT);
+        figur(px, P.y0 + 12, 2, Math.cos(zt.animT * 0.3) > 0 ? 0 : Math.PI, OVERALL, I.HELM[gewerke[0]], 'gehen', px * (Math.cos(zt.animT * 0.3) > 0 ? 1 : -1), 450);
       }
     });
   }
@@ -294,11 +297,11 @@
       if (hell < 0.55) R.lichtPunkt(q.x + Math.cos(kurs(q)) * 10, q.y + Math.sin(kurs(q)) * 10, 3.5, 12, 'rgba(255,240,200,0.7)');
     });
     [M.STADT, M.VORSTADT].forEach(function (y, k) {
-      var g = M.pendel([[20, y - 19], [560, y - 19]], zt.echtT + k * 50, 6, [3, 3]);
-      figur(g.x, g.y, 0, kurs(g), k ? '#4f7f4a' : '#8c3b3b', null, g.faehrt ? 'gehen' : 'stehen', zt.echtT);
-      stellen(hunde.nimm(), g.x + 9 * g.s, g.y + 1, 0, kurs(g));
+      var g = M.pendel([[20, y - 15], [560, y - 15]], zt.echtT + k * 50, 6, [3, 3]);
+      figur(g.x, g.y, 0, kurs(g), k ? '#4f7f4a' : '#8c3b3b', null, g.faehrt ? 'gehen' : 'stehen', g.faehrt ? zt.echtT * 6 : zt.echtT, 500 + k);
+      hund(g.x + 8 * g.s, g.y + 2.5, kurs(g), zt.echtT * 6, g.faehrt);
       var r = M.pendel([[-20, y + 15], [600, y + 15]], zt.echtT + 40 + k * 70, 26, [1, 1]);
-      figur(r.x, r.y, 0, kurs(r), '#2e6f9e', null, 'rad', zt.echtT + k);
+      figur(r.x, r.y, 0, kurs(r), '#2e6f9e', null, 'rad', zt.echtT * 26, 520 + k);
     });
   }
 
@@ -811,7 +814,7 @@
           var u = (art === 'kommen' ? f * 1.5 - 0.35 : f * 1.5) - i * 0.06 - k * 0.025;
           if (u <= 0 || u >= 1) continue;
           var gw = art === 'kommen' ? gang() : gang().slice().reverse(), r = M.wegPunkt(gw, u * G);
-          figur(r.x + k * 3, r.y, 0, kurs(r), JACKEN[(i * 2 + k) % JACKEN.length], null, 'gehen', zt.echtT + i + k);
+          figur(r.x + k * 3, r.y, 0, kurs(r), JACKEN[(i * 2 + k) % JACKEN.length], null, 'gehen', u * G, 800 + i * 2 + k);
         }
       }
     });
@@ -1076,7 +1079,7 @@
     R.welt3().add(gruppe);
     rundumMat = new T.MeshStandardMaterial({ color: '#ff9a2a', emissive: '#ff9a2a', emissiveIntensity: 2 });
     kielBauen();
-    figuren = sammlung(figurBauen);
+    figuren = WT.Menschen.schar(R.welt3(), R.kamera(), 500);
     hunde = sammlung(hundBauen);
     raeder = sammlung(radBauen);
     geraeteBauen();
@@ -1107,6 +1110,7 @@
     pierLeute(s);
     stadtVerkehr();
     zuschauer(s);
+    deckLeute(dt);
     figuren.fertig(); hunde.fertig(); raeder.fertig();
     schafeZeigen();
     moewenZeigen(s, dt);
