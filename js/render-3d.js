@@ -1690,7 +1690,8 @@
     }
     var fein = new T.Group();   // kleine Teile, am Ende zu wenigen Körpern zusammengefasst
     aufbautenBauen(m, st, far, g, fein);
-    ausstattungBauen(m, st, far, g);
+    ausstattungBauen(m, st, far, g, fein);
+    if (f.sonnendeck && st.lackiert && (st.fertig || st.stufe > 0.9)) sonnendeckBauen(m, f.sonnendeck, st.fertig, fein);
     if (st.lackiert && sicht >= 1) rumpfDetails(m, us, fein);
     g.add(zusammenfassen(fein));
     if (st.lackiert && sicht >= 1) schaumBauen(m, g);
@@ -1719,13 +1720,23 @@
     kasten(x1 - 10.8, -0.8, z1 + 9, x1 - 9.2, 0.8, z1 + 10.6, LICHT.weiss, ziel);
   }
 
-  // Gelbes Baugerüst an den Längsseiten eines Aufbaus: Stiele alle 10 Einheiten, Riegel je Lage
-  function geruest(x0, y0, x1, y1, z0, z1, ziel) {
-    var gelb = mat('#e0a526', { roughness: 0.6 }), d = 0.45;
-    [y0 - 1.6, y1 + 1.6].forEach(function (y) {
-      for (var x = x0 + 1; x <= x1 - 1; x += 10) kasten(x - d, y - d, z0, x + d, y + d, z1 + 1.5, gelb, ziel);
-      for (var z = z0 + 3.5; z <= z1 + 1.5; z += 3.5) kasten(x0, y - d, z - d, x1, y + d, z + d, gelb, ziel);
-    });
+  // Gelbes Baugerüst rund um einen Aufbau, folgt dem Umriss (auch um die runde Front): Stiele alle 10 Einheiten, Riegel je Lage
+  function geruest(U, z0, z1, ziel) {
+    var gelb = mat('#e0a526', { roughness: 0.6 }), ab = 1.8, xs = [], k;
+    for (k = 0; k < U.xs.length - 1; k += 2) xs.push(U.xs[k]);
+    xs.push(U.x1 - 0.5);
+    var pkt = xs.map(function (x) { return [x, -(U.halb(x) + ab)]; }).concat([[U.x1 + ab, 0]],
+      xs.slice().reverse().map(function (x) { return [x, U.halb(x) + ab]; }));
+    var rest = 0;
+    for (k = 0; k < pkt.length - 1; k++) {
+      var a = pkt[k], b = pkt[k + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (var z = z0 + 3.5; z <= z1 + 1.5; z += 3.5) stange(a[0], a[1], z, b[0], b[1], z, 0.45, gelb, ziel);
+      for (var d = rest; d < l; d += 10) {
+        var q = d / l, x = a[0] + (b[0] - a[0]) * q, y = a[1] + (b[1] - a[1]) * q;
+        kasten(x - 0.45, y - 0.45, z0, x + 0.45, y + 0.45, z1 + 1.5, gelb, ziel);
+      }
+      rest = d - l;
+    }
   }
 
   // Aufbau von oben: folgt der Rumpfform (zum Bug schmaler), um ab eingerückt, vorn rund (bei rund weit ausladend), achtern abgerundet.
@@ -1757,8 +1768,8 @@
   // aus = Rand nach außen (Deckskante), versatz = feste Neigung von unten an (für die Kante oben auf einem geneigten Deck)
   function aufbauKoerper(U, z0, z1, wandM, dachM, abstand, ziel, aus, versatz) {
     var h = z1 - z0, pts = [], k;
-    for (k = 0; k < U.xs.length; k++) pts.push(new T.Vector2(U.xs[k], -(U.halb(U.xs[k]) + (aus || 0))));
-    for (k = U.xs.length - 2; k > 0; k--) pts.push(new T.Vector2(U.xs[k], U.halb(U.xs[k]) + (aus || 0)));
+    for (k = 0; k < U.xs.length; k++) pts.push(new T.Vector2(U.xs[k], -Math.max(0.2, U.halb(U.xs[k]) + (aus || 0))));
+    for (k = U.xs.length - 2; k > 0; k--) pts.push(new T.Vector2(U.xs[k], Math.max(0.2, U.halb(U.xs[k]) + (aus || 0))));
     var geo = new T.ExtrudeGeometry(new T.Shape(pts), { depth: h, bevelEnabled: false, curveSegments: 1 });
     var p = geo.attributes.position, uv = geo.attributes.uv, seite = geo.groups[1] || { start: p.count, count: 0 };
     for (var i = 0; i < p.count; i++) {
@@ -1788,6 +1799,26 @@
     return (matCache[key] = m);
   }
 
+  // Viehdeck: offene Lüftungsschlitze mit schrägen Lamellen, reihen = Schlitze übereinander, ein Feld je Bildbreite
+  function lamellenMat(wand, reihen) {
+    var key = 'lam|' + wand + '|' + reihen;
+    if (matCache[key]) return matCache[key];
+    var c = document.createElement('canvas'), h = reihen * 48;
+    c.width = 64; c.height = h;
+    var k = c.getContext('2d');
+    k.fillStyle = wand; k.fillRect(0, 0, 64, h);
+    for (var r = 0; r < reihen; r++) {
+      var y = r * 48;
+      k.fillStyle = '#1c2023'; k.fillRect(7, y + 9, 50, 30);
+      k.fillStyle = I.mischenHex(wand, '#000000', 0.3);
+      for (var j = 0; j < 5; j++) k.fillRect(7, y + 11 + j * 6, 50, 2.5);
+      k.fillStyle = 'rgba(70,55,35,0.18)'; k.fillRect(0, y + 39, 64, 9);   // Schmutzkante unter dem Schlitz
+    }
+    var t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace; t.wrapS = T.RepeatWrapping; t.anisotropy = 8;
+    return (matCache[key] = new T.MeshStandardMaterial({ map: t, roughness: 0.75 }));
+  }
+
   function aufbautenBauen(m, st, far, g, fein) {
     var f = m.f, n = f.aufbauten.length;
     var zeigen = st.fertig ? n : Math.min(n, Math.ceil(st.stufe * (n + 0.6)));
@@ -1795,12 +1826,13 @@
     f.aufbauten.slice(0, zeigen).forEach(function (a, i) {
       var roh = !st.fertig && i === zeigen - 1 && st.stufe < 0.9;   // oberster Teil noch im Rohbau
       var U = aufbauUmriss(m, a), z0 = a.y0 * m.hd, z1 = a.y1 * m.hd, h = z1 - z0;
-      U.lehne = h * (a.rund ? 0.3 : 0.14);
-      var anzahl = a.fenster || a.luken || a.bullaugen, abstand = (U.x1 - U.x0) / (anzahl || 1);
+      U.lehne = h * (a.lamellen ? 0 : a.rund ? 0.3 : 0.14);
+      var anzahl = a.fenster || a.luken || a.bullaugen, abstand = a.lamellen ? 9 : (U.x1 - U.x0) / (anzahl || 1);
       var wand = roh ? M.ROH.aufbau : (a.farbe === 'rumpf' && st.lackiert ? far.rumpf : far.aufbau);
-      var wandM = anzahl ? bandMat(wand, a.reihen || 1, !!a.bullaugen, !roh && leuchten && !a.luken) : mat(wand);
+      var wandM = a.lamellen ? lamellenMat(wand, a.lamellen)
+        : anzahl ? bandMat(wand, a.reihen || 1, !!a.bullaugen, !roh && leuchten && !a.luken) : mat(wand);
       aufbauKoerper(U, z0, z1, wandM, jahresDach(roh ? M.ROH.rumpf : I.mischenHex(far.aufbau, '#9aa3aa', 0.25)), abstand, g);
-      if (roh) { geruest(U.x0, -U.hw, U.x1, U.hw, z0, z1, fein); return; }   // Deck im Bau: Grundierung, Gerüst außen herum
+      if (roh) { geruest(U, z0, z1, fein); return; }   // Deck im Bau: Grundierung, Gerüst außen herum
       var letzte = i === n - 1;
       if (letzte && st.lackiert) {   // Brücke: Nock quer über die volle Breite, Positionslichter an den Enden
         var xn = U.x1 - U.cF - U.lehne - 7, bn = U.halb(xn) + 3;
@@ -1828,10 +1860,6 @@
           [bx + bl * 0.15, bx + bl * 0.85].forEach(function (dx) { kasten(dx - 0.3, s * yB - 2.2 * s - 0.3, zB, dx + 0.3, s * yB + 0.3, zB + 4.5, mat('#8c939a'), fein); });   // Davits
         });
       }
-    }
-    if (st.fertig && (m.typ === 'kreuzfahrtschiff' || m.typ === 'grosskreuzer')) {
-      var pu = m.typ === 'grosskreuzer' ? [0.465, 0.545] : [0.4, 0.52], oben = obenAuf(m, (pu[0] + pu[1]) / 2).z;   // Becken zwischen Schornstein und Brücke
-      kasten(m.L * pu[0], -8, oben, m.L * pu[1], 8, oben + 0.4, mat('#47c1e8', { roughness: 0.1 }), g);
     }
   }
 
@@ -1899,8 +1927,48 @@
     return (emblemCache[key] = new T.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.4, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }));
   }
 
-  function ausstattungBauen(m, st, far, g) {
+  function ausstattungBauen(m, st, far, g, fein) {
     var f = m.f;
+    if (f.luefter && (st.technik > 0.5 || st.fertig)) {   // Lüfterhauben auf dem Viehdeck, je Seite eine Reihe, dazwischen ein Laufsteg
+      var lf = f.luefter, va = f.aufbauten.filter(function (a) { return a.lamellen; }).pop(), UL = aufbauUmriss(m, va), zl = va.y1 * m.hd + 0.3;
+      var hauben = mat(st.lackiert ? far.aufbau : M.ROH.aufbau), gitter = mat('#2e3338');
+      for (var k = 0; k < lf.n; k++) {
+        var xl = (lf.x0 + (lf.x1 - lf.x0) * (k + 0.5) / lf.n) * m.L;
+        [-1, 1].forEach(function (sd) {
+          var yl = sd * UL.halb(xl) * 0.55;
+          kasten(xl - 2.6, yl - 2.6, zl, xl + 2.6, yl + 2.6, zl + 3.6, hauben, fein);
+          kasten(xl - 2.1, yl - 2.1, zl + 3.6, xl + 2.1, yl + 2.1, zl + 4.6, gitter, fein);
+          kasten(xl - 2.9, yl - 2.9, zl + 4.6, xl + 2.9, yl + 2.9, zl + 5.1, hauben, fein);
+        });
+      }
+      kasten(lf.x0 * m.L, -1.4, zl, lf.x1 * m.L, 1.4, zl + 0.5, mat('#8c939a'), fein);   // Laufsteg
+    }
+    if (f.ladung === 'container') {   // Stapel in Reihen, Farbe je Container
+      var cf = ['#b03a2e', '#2e6f9e', '#c9a227', '#4f7f4a', '#d9d9d9', '#7a3b8c', '#c8662e', '#3d5a80'];
+      for (var bay = 0; bay < 8; bay++) {
+        var cx0 = (0.21 + bay * 0.085) * m.L, cx1 = cx0 + 0.08 * m.L, cHalb = M.breite((cx0 + cx1) / 2 / m.L, 1, m.f) * m.B / 2 - 1.2;
+        var reihen = Math.max(2, Math.floor(cHalb * 2 / 3.3)), cb = cHalb * 2 / reihen;
+        for (var r = 0; r < reihen; r++) {
+          var lagen = 1 + Math.floor(zufall(bay * 7 + r * 3 + 1) * 3.2);
+          for (var lg = 0; lg < lagen; lg++) {
+            var cy = -cHalb + r * cb, cz = m.top + 0.8 + lg * 3.1;
+            kasten(cx0, cy + 0.12, cz, cx1, cy + cb - 0.12, cz + 3, mat(cf[Math.floor(zufall(bay * 31 + r * 5 + lg * 11) * cf.length)]), fein);
+          }
+        }
+      }
+    }
+    if (f.ladung === 'kies') {   // offener Laderaum mit Süllrand, darin ein Kieshaufen
+      var kx0 = 0.2 * m.L, kx1 = 0.9 * m.L, kh = M.breite(0.55, 1, m.f) * m.B / 2 - 1.5, sull = mat('#3b3f44');
+      kasten(kx0, -kh, m.top, kx1, -kh + 0.8, m.top + 2, sull, fein);
+      kasten(kx0, kh - 0.8, m.top, kx1, kh, m.top + 2, sull, fein);
+      kasten(kx0, -kh, m.top, kx0 + 0.8, kh, m.top + 2, sull, fein);
+      kasten(kx1 - 0.8, -kh, m.top, kx1, kh, m.top + 2, sull, fein);
+      kasten(kx0 + 0.8, -kh + 0.8, m.top + 0.6, kx1 - 0.8, kh - 0.8, m.top + 1, mat('#b39a72', { roughness: 1 }), g);
+      [0.32, 0.55, 0.78].forEach(function (u) {
+        var berg = setzen(new T.Mesh(KUGEL_GLATT, mat('#c2a77c', { roughness: 1 })), g);
+        berg.scale.set(0.11 * m.L, kh * 0.8, 3.2); berg.position.set(u * m.L, 0, m.top + 0.8);
+      });
+    }
     if (f.kuppeln && (st.stufe > 0.1 || st.fertig)) {
       f.kuppeln.forEach(function (u, i) {
         if (!st.fertig && i / f.kuppeln.length > st.stufe * 1.3) return;
@@ -1928,7 +1996,7 @@
       var dom = setzen(new T.Mesh(KUGEL_GLATT, weissM), g);
       dom.scale.set(1.4, 1.4, 1.4); dom.position.set(mx + 2.5, 0, mz1 + 0.4);
       kasten(mx - 0.2, -3.5, mz1 - 6, mx + 0.2, 3.5, mz1 - 5.6, mat('#d8d8d8'), g);
-      if (st.flagge || st.fertig) {   // über die Toppen geflaggt
+      if ((st.flagge || st.fertig) && !st.deko) {   // über die Toppen geflaggt
         var farben = ['#ff4d4d', '#ffd23f', '#3ec1ff', '#ffffff'], top = [mx, mz1], enden = [[0, m.top + 4], [m.L, deckZ(m, 1) + 4]];
         enden.forEach(function (e) {
           for (var k = 1; k < 9; k++) {
@@ -1937,6 +2005,107 @@
           }
         });
       }
+    }
+  }
+
+  /* ---------- Sonnendeck: Außendeck oben auf Kreuzfahrtschiffen und Fähren ----------
+     Holzdeck auf dem höchsten langen Aufbau, frei ist, was nicht von Schornstein, Brücke oder Mast belegt ist.
+     Im größten freien Stück das Becken mit Whirlpools, an den Rändern Liegen mit Schirmen, achtern eine Rutsche oder ein
+     Sportplatz, dazu Leute (nur am fertigen Schiff). Auf den runden Heckterrassen darunter ebenfalls Liegen und Leute. */
+  var SCHIRM_GEO = null, LEUTE_FARBEN = ['#d23b2e', '#2f6fb0', '#f2c230', '#f4f2ec', '#3f9a54', '#e07a2f', '#7b4fa0', '#1f2a36'];
+  function sonnendeckBauen(m, sd, leute, ziel) {
+    var A = m.f.aufbauten, L = m.L, oi = 0;
+    A.forEach(function (a, i) { if (a.x1 - a.x0 > 0.3 && a.y1 >= A[oi].y1) oi = i; });
+    var a = A[oi], U = aufbauUmriss(m, a), z = a.y1 * m.hd + 0.3, weiss = mat('#f4f2ec'), n = 0;
+    // Holzdeck, etwas eingerückt
+    var holz = mat('#b48a5c', { roughness: 0.8 });
+    aufbauKoerper(U, z - 0.05, z + 0.12, holz, holz, 10, ziel, -1.4, U.lehne || 0);
+    // freie Stücke zwischen Schornsteinen, oberen Aufbauten und Mast
+    var belegt = [].concat(m.f.schornstein || []).map(function (sc) { return [sc.x0 - 0.012, sc.x1 + 0.012]; });
+    A.forEach(function (b, j) { if (j !== oi && b.y0 >= a.y1 - 0.01) belegt.push([b.x0 - 0.02, b.x1 + 0.01]); });
+    if (m.f.mast) belegt.push([m.f.mast.x - 0.012, m.f.mast.x + 0.012]);
+    var frei = [[a.x0 + 0.015, a.x1 - 0.03]];
+    belegt.forEach(function (bl) {
+      frei = [].concat.apply([], frei.map(function (fr) {
+        if (bl[1] <= fr[0] || bl[0] >= fr[1]) return [fr];
+        return [[fr[0], bl[0]], [bl[1], fr[1]]].filter(function (q) { return q[1] - q[0] > 0.012; });
+      }));
+    });
+    if (!frei.length) return;
+    var groesst = frei.reduce(function (p, q) { return q[1] - q[0] > p[1] - p[0] ? q : p; });
+    var hinten = frei[0], pool = null, sport = null;
+    if (sd.pool !== false) {
+      var pm = (groesst[0] + groesst[1]) / 2 * L, pl = Math.min((groesst[1] - groesst[0]) * L * 0.5, 0.09 * L), pb = U.halb(pm) * 0.42;
+      pool = [pm - pl / 2, pm + pl / 2, pb];
+      kasten(pool[0] - 1, -pb - 1, z, pool[1] + 1, pb + 1, z + 1, weiss, ziel);
+      kasten(pool[0], -pb, z + 1, pool[1], pb, z + 1.08, mat('#38b4dd', { roughness: 0.05, metalness: 0.1 }), ziel);
+      [-1, 1].forEach(function (sg) {   // Whirlpools vorn neben dem Becken
+        walze(pool[1] + 4.5, sg * pb * 0.55, z, z + 1, 2.6, weiss, ziel);
+        walze(pool[1] + 4.5, sg * pb * 0.55, z + 1, z + 1.08, 2.1, mat('#5cc8e8', { roughness: 0.05 }), ziel);
+      });
+    }
+    if (sd.platz && hinten !== groesst && (hinten[1] - hinten[0]) * L > 20) {   // Sportplatz mit Netz achtern
+      var sx0 = hinten[0] * L + 2, sx1 = hinten[1] * L - 2, sb = Math.min(U.halb((sx0 + sx1) / 2) - 3, 10);
+      sport = [sx0, sx1];
+      kasten(sx0, -sb, z + 0.1, sx1, sb, z + 0.25, mat('#3f7f5a'), ziel);
+      kasten(sx0 + 1, -sb + 1, z + 0.25, sx1 - 1, sb - 1, z + 0.3, mat('#4f9a6c'), ziel);
+      kasten((sx0 + sx1) / 2 - 0.15, -sb, z + 0.25, (sx0 + sx1) / 2 + 0.15, sb, z + 2.6, mat('#e8e8e2'), ziel);
+    }
+    if (sd.rutsche && hinten !== groesst && (hinten[1] - hinten[0]) * L > 14) {   // Wasserrutsche: zwei Schläuche um einen Turm
+      var rx = hinten[0] * L + 7, ry = 0, rh = 15;
+      walze(rx, ry, z, z + rh + 1.5, 1.7, weiss, ziel);
+      ['#f2b705', '#e2462f'].forEach(function (farbe, k) {
+        var pts = [];
+        for (var q = 0; q <= 1.0001; q += 0.04) {
+          var w = q * Math.PI * 4.4 + k * Math.PI;
+          pts.push(new T.Vector3(rx + Math.cos(w) * 4.6, -(ry + Math.sin(w) * 4.6), z + rh - q * (rh - 1.5)));
+        }
+        setzen(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 70, 0.95, 8, false), mat(farbe, { roughness: 0.3 })), ziel);
+      });
+      sport = [rx - 7, rx + 7];
+    }
+    // Liegen an beiden Rändern, jede dritte mit Schirm
+    if (!SCHIRM_GEO) { SCHIRM_GEO = new T.ConeGeometry(2.3, 0.9, 10); SCHIRM_GEO.rotateX(Math.PI / 2); SCHIRM_GEO.userData.geteilt = true; }
+    var polster = mat('#2f6fb0'), stoff = [mat('#f2c230'), mat('#e2462f'), mat('#f4f2ec')], stab = mat('#8c939a');
+    function liegen(x0, x1, zz, halb, aussen) {
+      for (var x = x0 + 2; x < x1 - 2; x += 3.4) {
+        if (sport && x > sport[0] - 2 && x < sport[1] + 2) continue;
+        [-1, 1].forEach(function (sg) {
+          var yy = sg * (halb(x) - aussen);
+          if (Math.abs(yy) < 3) return;
+          if (pool && x > pool[0] - 2 && x < pool[1] + 8 && Math.abs(yy) < pool[2] + 4) return;
+          kasten(x - 0.6, yy - 1.3, zz, x + 0.6, yy + 1.3, zz + 0.45, weiss, ziel);
+          kasten(x - 0.5, yy - 1.2, zz + 0.45, x + 0.5, yy + 1.2, zz + 0.6, polster, ziel);
+          if (++n % 3 === 0) {
+            walze(x, yy - sg * 1.8, zz, zz + 3.4, 0.12, stab, ziel);
+            var sch = setzen(new T.Mesh(SCHIRM_GEO, stoff[n % 3]), ziel);
+            sch.position.set(x, -(yy - sg * 1.8), zz + 3.6);
+          }
+        });
+      }
+    }
+    frei.forEach(function (fr) { liegen(fr[0] * L, fr[1] * L, z + 0.12, U.halb, 3.2); });
+    // Heckterrassen: wo der nächste Aufbau weiter vorn beginnt, ist achtern ein offenes Deck
+    var terrassen = [];
+    A.forEach(function (b, j) {
+      var drauf = A.filter(function (c) { return Math.abs(c.y0 - b.y1) < 0.01 && c.x1 - c.x0 > 0.3; })[0];
+      if (j === oi || !drauf || drauf.x0 - b.x0 < 0.025 || !b.rund) return;
+      var Ub = aufbauUmriss(m, b), zb = b.y1 * m.hd + 0.3;
+      terrassen.push({ x0: (b.x0 + 0.012) * L, x1: (drauf.x0 - 0.004) * L, z: zb, halb: Ub.halb });
+      liegen((b.x0 + 0.012) * L, (drauf.x0 - 0.004) * L, zb, Ub.halb, 2.8);
+    });
+    if (!leute) return;
+    // Leute: Körper in Freizeitfarben, Kopf hautfarben; verteilt über freie Stücke und Terrassen
+    var orte = frei.map(function (fr) { return { x0: fr[0] * L, x1: fr[1] * L, z: z + 0.12, halb: U.halb }; }).concat(terrassen);
+    var gesamt = orte.reduce(function (p, o) { return p + (o.x1 - o.x0); }, 0), kopf = mat('#e2b48e');
+    for (var i = 0; i < (sd.leute || 20); i++) {
+      var r = zufall(i * 3.1 + m.L) * gesamt, o = orte[0];
+      for (var k = 0; k < orte.length; k++) { o = orte[k]; if (r < o.x1 - o.x0) break; r -= o.x1 - o.x0; }
+      var px = o.x0 + Math.min(r, o.x1 - o.x0), hb = Math.max(1, o.halb(px) - 2.5), py = (zufall(i * 7.7 + 3) * 2 - 1) * hb;
+      if (pool && px > pool[0] - 1 && px < pool[1] + 1 && Math.abs(py) < pool[2] + 1) py = Math.sign(py || 1) * (pool[2] + 2);
+      var hoch = 1.7 + zufall(i * 1.9) * 0.5;
+      kasten(px - 0.45, py - 0.35, o.z, px + 0.45, py + 0.35, o.z + hoch, mat(LEUTE_FARBEN[i % LEUTE_FARBEN.length]), ziel);
+      kasten(px - 0.32, py - 0.32, o.z + hoch, px + 0.32, py + 0.32, o.z + hoch + 0.65, kopf, ziel);
     }
   }
 
@@ -2104,6 +2273,8 @@
       rauch: r.d > 0, schweissen: arbeitet && A.gewerk === 'stahl' ? 0.88 : 0 }, 0, benutzt);
     if (r.d > 0) mitSchleppern(m, 0);
     if (x) schiffZone('rep', m, 0);
+    var vor = r.d > 0 ? (x ? -360 : 360) : 0;   // kommt herein (−x) oder legt ab (+x)
+    kapselnMerken([{ ax: m.x - 35 + Math.min(0, vor), ay: m.y, bx: m.x + m.L + 90 + Math.max(0, vor), by: m.y, r: m.B / 2 + 35 }]);
   }
 
   /* ---------- Fahrten auf dem Wasser ---------------------------------------- */
@@ -2186,9 +2357,56 @@
     return { p: p, m: m, st: st };
   }
 
+  // Platz, den ein Schiff mit Schleppern und Lotsenboot jetzt und auf den nächsten Metern seines Wegs braucht:
+  // je Stützstelle eine Kapsel (Strecke Heck → Bug mit Radius), dazu ein Rahmen um alles zum schnellen Aussortieren.
+  // render-3d-leben.js lässt den Ems-Verkehr davor ausweichen oder warten. weiter < 0 = fährt rückwärts den Weg entlang
+  var hindernis = [];
+  function kapselnMerken(teile) {
+    var r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, teile: teile };
+    teile.forEach(function (t) {
+      r.x0 = Math.min(r.x0, t.ax - t.r, t.bx - t.r); r.x1 = Math.max(r.x1, t.ax + t.r, t.bx + t.r);
+      r.y0 = Math.min(r.y0, t.ay - t.r, t.by - t.r); r.y1 = Math.max(r.y1, t.ay + t.r, t.by + t.r);
+    });
+    hindernis.push(r);
+    return r;
+  }
+  function hindernisMerken(m, y0, d, weiter) {
+    var q = { L: m.L, B: m.B }, teile = [], hinten = weiter ? 35 : 10, vorn = weiter ? 90 : 10, jetzt = null;
+    var n = weiter ? Math.max(4, Math.ceil(Math.abs(weiter) / 120)) : 0;
+    for (var k = 0; k <= n; k++) {
+      var h = aufWeg(q, y0, Math.max(0, d + (n ? weiter * k / n : 0))), c = Math.cos(h), sn = Math.sin(h);
+      teile.push({ ax: q.x - c * hinten, ay: q.y - sn * hinten, bx: q.x + c * (m.L + vorn), by: q.y + sn * (m.L + vorn), r: m.B / 2 + (weiter ? 35 : 10) });
+      if (k === 0) jetzt = { x: q.x, y: q.y, c: c, s: sn, L: m.L, B: m.B };   // Lage jetzt, nur für Tests
+    }
+    kapselnMerken(teile).jetzt = jetzt;
+  }
+
+  // Eigene Schiffe passen auch auf: Liegt ein Boot vom Ems-Verkehr auf den nächsten Metern des Wegs, wartet das Schiff
+  // (höchstens WARTEN Sekunden, dann fährt es trotzdem). weiter < 0 = rückwärts den Weg entlang
+  var WARTEN = 20;
+  function wegFrei(m, y0, d, weiter, e, dt) {
+    var boote = WT.Leben3D && WT.Leben3D.boote ? WT.Leben3D.boote() : [], q = { L: m.L, B: m.B };
+    for (var k = 0; k <= 3; k++) {
+      var h = aufWeg(q, y0, Math.max(0, d + weiter * k / 3)), c = Math.cos(h), sn = Math.sin(h);
+      var t = { ax: q.x - c * 10, ay: q.y - sn * 10, bx: q.x + c * (m.L + 40), by: q.y + sn * (m.L + 40), r: m.B / 2 + 12 };
+      for (var i = 0; i < boote.length; i++) {
+        var b = boote[i], f = { x0: b.x - b.B / 2, x1: b.x + b.B / 2, y0: b.y - b.L / 2, y1: b.y + b.L / 2 };
+        for (var j = 0; j <= 12; j++) {
+          var px = t.ax + (t.bx - t.ax) * j / 12, py = t.ay + (t.by - t.ay) * j / 12;
+          if (Math.hypot(Math.max(f.x0 - px, 0, px - f.x1), Math.max(f.y0 - py, 0, py - f.y1)) < t.r) {
+            e.warte = (e.warte || 0) + dt;
+            return e.warte > WARTEN;
+          }
+        }
+      }
+    }
+    e.warte = 0;
+    return true;
+  }
+
   function schiffeZeichnen(s, dt, tempo, aus, z) {
     var benutzt = {}, warte = I.stapelWarte(), schlepperNr = 0, lotseNr = 0, dynZonen = [];
-    imDock = []; amKai = [];
+    imDock = []; amKai = []; hindernis = [];
     function mitSchleppern(m, h, lotsenboot) {
       var c = Math.cos(h), sn = Math.sin(h);
       schlepper(schlepperNr++, m.x + c * (m.L + 28), m.y + sn * (m.L + 28), h);
@@ -2229,7 +2447,7 @@
       var draussen = p.phase === 'probefahrt' && p.probefahrtRest > 0, ziel = draussen ? WEG_ENDE : 0;
       var v = 170 * Math.max(1, tempo) * dt, faehrt = false;
       if (r.d < 1 && Math.abs(zielY - r.y) > 0.5) { r.y += I.klemm(zielY - r.y, -v * 0.3, v * 0.3); faehrt = true; }
-      else if (Math.abs(ziel - r.d) > 1) { r.d += I.klemm(ziel - r.d, -v, v); faehrt = true; }
+      else if (Math.abs(ziel - r.d) > 1 && wegFrei(m, r.y, r.d, Math.sign(ziel - r.d) * 300, r, dt)) { r.d += I.klemm(ziel - r.d, -v, v); faehrt = true; }
       if (r.d > WEG_ENDE - 5) return;
       var h = aufWeg(m, r.y, r.d);
       m.zk = M.kielSchwimmend(m) + gezeit() + Math.sin(zt.echtT * 1.6 + p.id) * (s.wetter === 'sturm' ? 2.2 : 0.8);
@@ -2240,16 +2458,19 @@
       schiffZeigen('p' + p.id, m, st, h, benutzt);
       schiffZone(p.id, m, h);
       amKai.push({ p: p, m: m, h: h, liegt: !faehrt && r.d < 1 });
+      hindernisMerken(m, r.y, r.d, faehrt || draussen ? Math.sign(ziel - r.d || 1) * 170 * Math.max(1, tempo) * 5 : 0);   // auch kurz vor dem Ablegen
       if (faehrt) mitSchleppern(m, h, p.phase === 'probefahrt');
     });
     reparaturSchiff(s, dt, tempo, benutzt, mitSchleppern, schiffZone);
     leinenZeigen();
     geister = geister.filter(function (gs, k) {
-      if (!gs.taufe) gs.d += 150 * dt;
-      var m = M.masse(gs.typ, 0, 0, 0), h = aufWeg(m, gs.y, gs.d);
+      var m = M.masse(gs.typ, 0, 0, 0);
+      if (!gs.taufe && wegFrei(m, gs.y, gs.d, 300, gs, dt)) gs.d += 150 * dt;
+      var h = aufWeg(m, gs.y, gs.d);
       m.zk = M.kielSchwimmend(m) + gezeit();
       schiffZeigen('geist' + gs.nr, m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true, flagge: true, rauch: true }, h, benutzt);
       if (gs.taufe) taufeSchritt(gs, m);
+      hindernisMerken(m, gs.y, gs.d, 750);   // auch während der Taufe: die Ems wird schon freigemacht
       mitSchleppern(m, h, !gs.taufe);
       return gs.d < WEG_ENDE;
     });
@@ -2981,7 +3202,7 @@
     intern: { V: V, kasten: kasten, platte: platte, walze: walze, prisma: prisma, mat: mat, jahresMat: jahresMat, BM: BM,
       EINHEIT: EINHEIT, KUGEL: KUGEL, rundForm: rundForm, glaetten: glaetten, lampenMat: lampenMat, fensterMat: fensterMat, gebaeude: gebaeude, zufall: zufall,
       zone: zone, bild: bild, lichtPunkt: lichtPunkt, schiffBauen: schiffBauen, wellenKarte: wellenKarte,
-      welt3: function () { return welt3; }, lampen: function () { return lampen; },
+      welt3: function () { return welt3; }, lampen: function () { return lampen; }, hindernisse: function () { return hindernis; },
       imDock: function () { return imDock; }, amKai: function () { return amKai; }, taufeOrt: taufeOrt, gezeit: gezeit, kraene: function () { return kraene; },
       himmel: function () { return { sonne: sonneJetzt, sonnenFarbe: licht.sonne.color, dunst: welt3.fog.color, fern: welt3.fog.far }; } } };
 })(typeof window !== 'undefined' ? window : globalThis);

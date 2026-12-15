@@ -173,8 +173,8 @@
 
   /* ---------- Schiffsverkehr auf der Ems ------------------------------------ */
   var VERKEHR = [
-    { art: 'kies', x: 1140, v: -20, y: -200 },
-    { art: 'container', x: 1262, v: 16, y: -900 },
+    { art: 'kies', typ: 'kuemo', x: 1140, v: -20, y: -200 },
+    { art: 'container', typ: 'feeder', x: 1262, v: 16, y: -900 },
     { art: 'segel', x: 1330, v: -7, y: -600 },
     { art: 'motorboot', x: 1205, v: 46, y: -400 }
   ];
@@ -268,7 +268,9 @@
      wulst (Größe des Bugwulsts, 0 = keiner), heck (Überhang des runden Hecks), sprung (Deck steigt zum Bug an) },
      schornstein: einer oder eine Liste, je mit yc (Versatz quer, Anteil der Breite), b (halbe Breite), neig (nach hinten geneigt),
      emblem (Zeichen auf dem Schornstein: stern, welle, moewe, sonne, raute), schwung = [Höhe am Heck, Höhe am Bug, Dicke]
-     für einen geschwungenen Farbstreifen, rund an Aufbauten: 'vorn' oder 'beide' = runde Stirnseite, farbe: 'rumpf' = in Rumpffarbe. */
+     für einen geschwungenen Farbstreifen, rund an Aufbauten: 'vorn' oder 'beide' = runde Stirnseite, farbe: 'rumpf' = in Rumpffarbe,
+     lamellen = Reihen offener Lüftungsschlitze (Viehdecks). luefter = Lüfterhauben oben auf den Viehdecks { x0, x1, n }.
+     sonnendeck = Außendeck oben { pool (Standard ja), rutsche, platz (Sportplatz), leute }. ladung = 'kies' oder 'container' (Frachter). */
   var FORMEN = {
     hafenschlepper: {
       L: 95, H: 34, tiefgang: 0.5, oben: 3.0, breite: 0.34, fender: true,
@@ -289,14 +291,16 @@
       rumpfArt: { steven: 0.03, wulst: 0.8, sprung: 0.14 },
       rumpf: [[0, 1.05], [0.02, 0.5], [0.06, 0.12], [0.12, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.12]],
       deck: [[0.97, 1.08], [0.9, 1.0], [0.03, 1.0]],
-      aufbauten: [
-        { x0: 0.2, x1: 0.86, y0: 1.0, y1: 1.85, ab: 0.15, reihen: 3, luken: 16 },
-        { x0: 0.04, x1: 0.2, y0: 1.0, y1: 2.0, ab: 0.3, bullaugen: 3 },
-        { x0: 0.05, x1: 0.19, y0: 2.0, y1: 2.45, ab: 0.6, fenster: 3, rund: 'vorn' }
+      aufbauten: [   // Viehdecks mit Lüftungslamellen, bündig mit der Bordwand, darüber Lüfterhauben
+        { x0: 0.19, x1: 0.9, y0: 1.0, y1: 1.42, ab: 0, lamellen: 2 },
+        { x0: 0.2, x1: 0.88, y0: 1.42, y1: 1.82, ab: 0.05, lamellen: 2 },
+        { x0: 0.04, x1: 0.18, y0: 1.0, y1: 2.0, ab: 0.25, bullaugen: 3 },
+        { x0: 0.05, x1: 0.17, y0: 2.0, y1: 2.45, ab: 0.5, fenster: 3, rund: 'vorn' }
       ],
+      luefter: { x0: 0.24, x1: 0.85, n: 9 },
       schornstein: { x0: 0.075, x1: 0.135, y0: 2.45, y1: 2.95, ab: 0.6 },
       emblem: 'sonne',
-      mast: { x: 0.16, y0: 2.45, y1: 3.0 },
+      mast: { x: 0.15, y0: 2.45, y1: 3.0 },
       farben: { rumpf: '#2f5d45', boden: '#8f2e22', aufbau: '#efece2', schornstein: '#efece2', streifen: '#d9a42b', emblem: '#2f5d45' }
     },
     faehre: {
@@ -313,6 +317,7 @@
       schornstein: [{ x0: 0.16, x1: 0.25, y0: 2.35, y1: 3.1, yc: -0.2, b: 0.075 }, { x0: 0.16, x1: 0.25, y0: 2.35, y1: 3.1, yc: 0.2, b: 0.075 }],
       emblem: 'welle',
       mast: { x: 0.7, y0: 2.8, y1: 3.25 },
+      sonnendeck: { pool: false, leute: 22 },
       farben: { rumpf: '#f3f1ea', boden: '#1f3f6b', aufbau: '#f6f4ee', schornstein: '#1f5f9f', streifen: '#2f8fbf', emblem: '#f6f4ee' }
     },
     gastanker: {
@@ -346,7 +351,39 @@
       schornstein: { x0: 0.25, x1: 0.37, y0: 3.25, y1: 4.05, b: 0.11, neig: 0.3 },
       emblem: 'moewe',
       mast: { x: 0.69, y0: 3.65, y1: 4.1 },
+      sonnendeck: { rutsche: true, leute: 46 },
       farben: { rumpf: '#f4f2ec', boden: '#7a2a22', aufbau: '#f8f7f2', schornstein: '#178a8a', streifen: '#178a8a', emblem: '#f8f7f2' }
+    },
+    kuemo: {   // nur Ems-Verkehr: Küstenmotorschiff mit Kies im offenen Laderaum
+      L: 137, H: 15, tiefgang: 0.5, oben: 2.6, breite: 0.16,
+      rumpfArt: { steven: 0.03, wulst: 0.6, heck: 0.02, sprung: 0.12 },
+      rumpf: [[0, 1.05], [0.02, 0.5], [0.06, 0.12], [0.12, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.12]],
+      deck: [[0.97, 1.1], [0.9, 1.0], [0.03, 1.0]],
+      aufbauten: [
+        { x0: 0.03, x1: 0.16, y0: 1.0, y1: 1.6, ab: 0.15, bullaugen: 3 },
+        { x0: 0.04, x1: 0.15, y0: 1.6, y1: 2.1, ab: 0.3, fenster: 3, rund: 'vorn' }
+      ],
+      ladung: 'kies',
+      schornstein: { x0: 0.05, x1: 0.1, y0: 2.1, y1: 2.55, b: 0.09, neig: 0.2 },
+      emblem: 'welle',
+      mast: { x: 0.13, y0: 2.1, y1: 2.6 },
+      farben: { rumpf: '#24384f', boden: '#7a2a22', aufbau: '#efece2', schornstein: '#24384f', streifen: '#e9e5da', emblem: '#efece2' }
+    },
+    feeder: {   // nur Ems-Verkehr: kleines Containerschiff
+      L: 147, H: 15, tiefgang: 0.5, oben: 2.9, breite: 0.16,
+      rumpfArt: { steven: 0.035, wulst: 0.8, heck: 0.02, sprung: 0.1 },
+      rumpf: [[0, 1.05], [0.02, 0.5], [0.06, 0.12], [0.12, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.12]],
+      deck: [[0.97, 1.1], [0.9, 1.0], [0.03, 1.0]],
+      aufbauten: [
+        { x0: 0.03, x1: 0.17, y0: 1.0, y1: 1.7, ab: 0.1, bullaugen: 3 },
+        { x0: 0.04, x1: 0.16, y0: 1.7, y1: 2.35, ab: 0.2, fenster: 3 },
+        { x0: 0.05, x1: 0.15, y0: 2.35, y1: 2.8, ab: 0.3, fenster: 3, rund: 'vorn' }
+      ],
+      ladung: 'container',
+      schornstein: { x0: 0.055, x1: 0.1, y0: 2.8, y1: 3.2, b: 0.08, neig: 0.15 },
+      emblem: 'raute',
+      mast: { x: 0.13, y0: 2.8, y1: 3.3 },
+      farben: { rumpf: '#5a2a26', boden: '#2b2b2b', aufbau: '#f1ede2', schornstein: '#e9e6dd', streifen: '#f1ede2', emblem: '#5a2a26' }
     },
     grosskreuzer: {   // nur im freien Spiel: länger, ein Deck mehr, dunkler Rumpf
       L: 450, H: 66, tiefgang: 0.42, oben: 4.4, breite: 0.17,
@@ -364,6 +401,7 @@
       schornstein: [{ x0: 0.25, x1: 0.33, y0: 3.55, y1: 4.45, b: 0.1, neig: 0.25 }, { x0: 0.37, x1: 0.45, y0: 3.55, y1: 4.45, b: 0.1, neig: 0.25 }],
       emblem: 'stern',
       mast: { x: 0.68, y0: 3.92, y1: 4.4 },
+      sonnendeck: { platz: true, leute: 54 },
       farben: { rumpf: '#173d33', boden: '#7a2a22', aufbau: '#f6f3ea', schornstein: '#efe6cf', streifen: '#c08a4a', emblem: '#173d33', kappe: '#173d33' }
     }
   };

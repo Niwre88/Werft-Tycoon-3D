@@ -453,17 +453,92 @@
     gruppe.add(g);
     return g;
   }
-  function emsVerkehr(s) {
-    var lang = EMS.bis - EMS.von, t = zt.echtT;
+  /* Ems-Verkehr mit Ausweichen: Jedes Boot fährt auf seiner Spur, schaut voraus und prüft, ob eigene Schiffe (mit Schleppern,
+     Lotsenboot und dem Stück Weg, das sie gleich fahren, aus R.hindernisse()) oder andere Boote im Weg sind. Ist die Spur
+     belegt, sucht es die nächste freie Spur seitlich davon; gibt es keine, bremst es und wartet. Danach zurück auf die eigene Spur.
+     Frachter sind echte Schiffsmodelle aus render-3d.js (FORMEN.kuemo/feeder), Segel- und Motorboot einfache Teile. */
+  var EMS_SPUR = { links: 1088, rechts: 1362 };
+  function bootAnlegen(b, k, nr) {
+    var lang = EMS.bis - EMS.von, bt = { b: b, x: b.x, v: Math.abs(b.v), quer: 0, h: b.v > 0 ? Math.PI / 2 : -Math.PI / 2 };
+    bt.y = EMS.von + ((((b.y + k * lang / 2 + b.v * zt.echtT - EMS.von) % lang) + lang) % lang);
+    if (b.typ) {
+      bt.m = M.masse(b.typ, 0, 0, 0);
+      bt.g = R.schiffBauen(bt.m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true, deko: true });
+      bt.L = bt.m.L; bt.B = bt.m.B;
+      gruppe.add(bt.g);
+    } else {
+      bt.g = bootBauen(b.art); bt.L = M.BOOTE[b.art].L; bt.B = 9;
+    }
+    bt.nr = nr;
+    return bt;
+  }
+  function ueberlappt(a, r) { return a.x0 < r.x1 && a.x1 > r.x0 && a.y0 < r.y1 && a.y1 > r.y0; }
+  // Wie tief Kapseln (Strecke mit Radius) in ein Rechteck ragen; Punkte alle 20 Einheiten entlang der Strecke
+  function kapselTiefe(f, teile) {
+    var tief = 0;
+    teile.forEach(function (t) {
+      var l = Math.hypot(t.bx - t.ax, t.by - t.ay), n = Math.max(1, Math.ceil(l / 20));
+      for (var i = 0; i <= n; i++) {
+        var px = t.ax + (t.bx - t.ax) * i / n, py = t.ay + (t.by - t.ay) * i / n;
+        var d = Math.hypot(Math.max(f.x0 - px, 0, px - f.x1), Math.max(f.y0 - py, 0, py - f.y1));
+        if (d < t.r) tief = Math.max(tief, t.r - d + 1);
+      }
+    });
+    return tief;
+  }
+  function emsVerkehr(s, dt) {
+    var lang = EMS.bis - EMS.von, t = zt.echtT, hin = R.hindernisse ? R.hindernisse() : [];
+    dt = I.klemm(dt || 0, 0, 0.1);
     M.VERKEHR.forEach(function (b, i) {
-      [0, 1].forEach(function (k) {   // jedes Boot zweimal, versetzt
-        var nr = i * 2 + k, g = boote[nr] || (boote[nr] = bootBauen(b.art));
-        var y = EMS.von + ((((b.y + k * lang / 2 + b.v * t - EMS.von) % lang) + lang) % lang);
-        var wellen = s.wetter === 'sturm' ? 1.5 : 0.4;
-        stellen(g, b.x, y, M.WZ + R.gezeit() + Math.sin(t * 1.3 + nr) * wellen, b.v > 0 ? Math.PI / 2 : -Math.PI / 2);
-        if (hell < 0.5 && b.art !== 'segel') R.lichtPunkt(b.x, y, M.WZ + 26, 9, 'rgba(255,230,170,0.7)');
-        if (b.art !== 'segel' && E && Math.random() < 0.08) E.rauchAus(b.x, y - Math.sign(b.v) * M.BOOTE[b.art].L * 0.3, M.WZ + 24, false, 0.7);
-      });
+      [0, 1].forEach(function (k) { var nr = i * 2 + k; if (!boote[nr]) boote[nr] = bootAnlegen(b, k, nr); });
+    });
+    var platz = boote.map(function (bt) { return { x0: bt.x - bt.B / 2 - 6, x1: bt.x + bt.B / 2 + 6, y0: bt.y - bt.L / 2 - 6, y1: bt.y + bt.L / 2 + 6 }; });
+    boote.forEach(function (bt, nr) {
+      var b = bt.b, dir = Math.sign(b.v), blick = bt.L / 2 + 60 + Math.abs(b.v) * 6;
+      function feld(x, von, bis) {   // Streifen auf Spur x von „von“ bis „bis“ voraus (negativ = hinter der Mitte)
+        var y0 = bt.y + dir * von, y1 = bt.y + dir * bis;
+        return { x0: x - bt.B / 2 - 10, x1: x + bt.B / 2 + 10, y0: Math.min(y0, y1), y1: Math.max(y0, y1) };
+      }
+      function belegt(f, auchBoote) {   // wie stark ein Streifen belegt ist (wie tief Schiffe und Boote hineinragen)
+        var summe = 0;
+        hin.forEach(function (h) { if (ueberlappt(f, h)) summe += kapselTiefe(f, h.teile); });
+        if (auchBoote) platz.forEach(function (p, q) { if (q !== nr && ueberlappt(f, p)) summe += Math.min(f.x1, p.x1) - Math.max(f.x0, p.x0) + 1; });
+        return summe;
+      }
+      // Spur wählen: am liebsten die eigene, sonst die nächste freie; ist keine frei, die am wenigsten belegte
+      var lo = EMS_SPUR.links + bt.B / 2, hi = EMS_SPUR.rechts - bt.B / 2, ziel = null, kosten = Infinity;
+      if (!belegt(feld(b.x, -bt.L / 2 - 15, blick), true)) ziel = b.x;
+      else {
+        for (var x = lo; x <= hi + 0.1; x += 12) {
+          var k2 = belegt(feld(x, -bt.L / 2 - 15, blick), true) * 1000 + Math.abs(x - bt.x);
+          if (k2 < kosten) { kosten = k2; ziel = x; }
+        }
+      }
+      // Bremsen nur, wenn vorn etwas quert, das nicht ohnehin schon über dem Boot liegt (wer überholt wird, fährt weiter und weicht aus)
+      var vorn = belegt(feld(bt.x, bt.L / 2, bt.L / 2 + 25 + bt.v * 3), true) > 0, drauf = belegt(feld(bt.x, -bt.L / 2, bt.L / 2), false) > 0;
+      var vSoll = drauf ? Math.max(Math.abs(b.v), 15) * 3 : vorn ? 0 : Math.abs(b.v);   // wer schon im Weg ist, macht zügig Platz
+      bt.v += (vSoll - bt.v) * Math.min(1, dt * 0.9);
+      bt.quer = I.klemm((ziel - bt.x) * 1.2, -50, 50);
+      bt.x += bt.quer * dt;
+      bt.y += dir * bt.v * dt;
+      if (bt.y < EMS.von || bt.y > EMS.bis) { bt.y = bt.y < EMS.von ? bt.y + lang : bt.y - lang; bt.x = b.x; bt.v = Math.abs(b.v); }
+      var hSoll = Math.atan2(dir * Math.max(bt.v, 4), bt.quer);
+      bt.h += Math.atan2(Math.sin(hSoll - bt.h), Math.cos(hSoll - bt.h)) * Math.min(1, dt * 2);
+      var wellen = s.wetter === 'sturm' ? 1.5 : 0.4, bob = Math.sin(t * 1.3 + nr) * wellen, g = bt.g;
+      if (bt.m) {   // Schiffsmodell: Heck im Ursprung, Bug nach +x
+        var c2 = Math.cos(bt.h), s2 = Math.sin(bt.h), sm = g.userData.schaum, fahrt = I.klemm(bt.v / 25, 0, 1);
+        g.position.set(bt.x - c2 * bt.L / 2, -(bt.y - s2 * bt.L / 2), M.kielSchwimmend(bt.m) + R.gezeit() + bob);
+        g.rotation.z = -bt.h;
+        if (sm) {
+          sm.welle.visible = fahrt > 0.1; sm.welle.scale.set(0.4 + fahrt * 0.6, 0.6 + fahrt * 0.6, 1);
+          if (sm.kiel) { sm.kiel.visible = sm.welle.visible; sm.kiel.scale.set(sm.L * (0.6 + fahrt * 1.2), sm.B * (1.6 + fahrt), 1); }
+        }
+        var rr = g.userData.rauch;
+        if (rr && E && Math.random() < 0.08) E.rauchAus(bt.x + c2 * (rr[0] - bt.L / 2), bt.y + s2 * (rr[0] - bt.L / 2), g.position.z + rr[1], false, 0.8);
+      } else {
+        stellen(g, bt.x, bt.y, M.WZ + R.gezeit() + bob, bt.h);
+        if (hell < 0.5 && b.art !== 'segel') R.lichtPunkt(bt.x, bt.y, M.WZ + 26, 9, 'rgba(255,230,170,0.7)');
+      }
     });
     bojen.forEach(function (e, i) {
       var b = M.BOJEN[i];
@@ -1036,7 +1111,7 @@
     schafeZeigen();
     moewenZeigen(s, dt);
     tiereDerSaison(s, dt);
-    emsVerkehr(s);
+    emsVerkehr(s, dt);
     kanalVerkehr(dt);
     wolkenZeigen(s, wetter, dt);
     parkenZeigen();
@@ -1044,5 +1119,5 @@
     return ausbauZonen;
   }
 
-  WT.Leben3D = { schritt: schritt, blockwagen: blockwagen };
+  WT.Leben3D = { schritt: schritt, blockwagen: blockwagen, boote: function () { return boote; } };
 })(typeof window !== 'undefined' ? window : globalThis);
