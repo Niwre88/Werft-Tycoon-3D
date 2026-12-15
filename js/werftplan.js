@@ -290,9 +290,9 @@
       rumpf: [[0, 1.05], [0.02, 0.5], [0.06, 0.12], [0.12, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.12]],
       deck: [[0.97, 1.08], [0.9, 1.0], [0.03, 1.0]],
       aufbauten: [
-        { x0: 0.2, x1: 0.88, y0: 1.0, y1: 1.95, ab: 0.05, reihen: 3, luken: 16 },
+        { x0: 0.2, x1: 0.86, y0: 1.0, y1: 1.85, ab: 0.15, reihen: 3, luken: 16 },
         { x0: 0.04, x1: 0.2, y0: 1.0, y1: 2.0, ab: 0.3, bullaugen: 3 },
-        { x0: 0.05, x1: 0.19, y0: 2.0, y1: 2.45, ab: 0.6, fenster: 3 }
+        { x0: 0.05, x1: 0.19, y0: 2.0, y1: 2.45, ab: 0.6, fenster: 3, rund: 'vorn' }
       ],
       schornstein: { x0: 0.075, x1: 0.135, y0: 2.45, y1: 2.95, ab: 0.6 },
       emblem: 'sonne',
@@ -306,9 +306,9 @@
       rumpf: [[0, 1.1], [0.01, 0.45], [0.05, 0.1], [0.1, 0], [0.84, 0], [0.94, 0.25], [1.0, 1.2]],
       deck: [[0.96, 1.12], [0.9, 1.05], [0.02, 1.05]],
       aufbauten: [
-        { x0: 0.06, x1: 0.88, y0: 1.05, y1: 1.7, ab: 0.05, reihen: 1, luken: 22 },
-        { x0: 0.12, x1: 0.86, y0: 1.7, y1: 2.35, ab: 0.3, fenster: 12 },
-        { x0: 0.5, x1: 0.82, y0: 2.35, y1: 2.8, ab: 0.6, fenster: 6, rund: 'vorn' }
+        { x0: 0.06, x1: 0.86, y0: 1.05, y1: 1.7, ab: 0.05, reihen: 1, luken: 22 },
+        { x0: 0.12, x1: 0.82, y0: 1.7, y1: 2.35, ab: 0.35, fenster: 12, rund: 'vorn' },
+        { x0: 0.5, x1: 0.78, y0: 2.35, y1: 2.8, ab: 0.75, fenster: 6, rund: 'vorn' }
       ],
       schornstein: [{ x0: 0.16, x1: 0.25, y0: 2.35, y1: 3.1, yc: -0.2, b: 0.075 }, { x0: 0.16, x1: 0.25, y0: 2.35, y1: 3.1, yc: 0.2, b: 0.075 }],
       emblem: 'welle',
@@ -331,39 +331,39 @@
       farben: { rumpf: '#33404b', boden: '#9e3121', aufbau: '#f1ede2', schornstein: '#e9e6dd', streifen: '#d0562f', kuppel: '#e9e6dd', emblem: '#d0562f' }
     },
     kreuzfahrtschiff: {
-      L: 420, H: 58, tiefgang: 0.45, oben: 4.7, breite: 0.17,
+      L: 420, H: 58, tiefgang: 0.45, oben: 4.1, breite: 0.17,
       rumpfArt: { profil: [[0, 0.5], [0.07, 0.9], [0.17, 1], [0.62, 1], [0.8, 0.84], [0.93, 0.44], [1, 0]], steven: 0.075, wulst: 0.9, heck: 0.03, sprung: 0.05 },
       schwung: [0.48, 0.8, 0.07],
       rumpf: [[0, 1.15], [0.01, 0.5], [0.05, 0.1], [0.1, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.25]],
       deck: [[0.97, 1.18], [0.9, 1.1], [0.02, 1.1]],
       aufbauten: [   // achtern Terrassen, vorn runde Stirnseiten
-        { x0: 0.03, x1: 0.92, y0: 1.1, y1: 1.75, ab: 0.05, reihen: 2, luken: 30 },
-        { x0: 0.07, x1: 0.89, y0: 1.75, y1: 2.45, ab: 0.2, fenster: 26, rund: 'beide' },
-        { x0: 0.12, x1: 0.87, y0: 2.45, y1: 3.15, ab: 0.35, fenster: 24, rund: 'beide' },
-        { x0: 0.18, x1: 0.85, y0: 3.15, y1: 3.75, ab: 0.5, fenster: 20, rund: 'beide' },
-        { x0: 0.62, x1: 0.83, y0: 3.75, y1: 4.15, ab: 0.7, fenster: 6, rund: 'vorn' }
+        { x0: 0.03, x1: 0.9, y0: 1.1, y1: 1.65, ab: 0.05, reihen: 2, luken: 30 },
+        { x0: 0.06, x1: 0.87, y0: 1.65, y1: 2.2, ab: 0.25, fenster: 26, rund: 'beide' },
+        { x0: 0.1, x1: 0.84, y0: 2.2, y1: 2.75, ab: 0.45, fenster: 24, rund: 'beide' },
+        { x0: 0.15, x1: 0.8, y0: 2.75, y1: 3.25, ab: 0.7, fenster: 20, rund: 'beide' },
+        { x0: 0.55, x1: 0.77, y0: 3.25, y1: 3.65, ab: 0.95, fenster: 6, rund: 'vorn' }
       ],
-      schornstein: { x0: 0.25, x1: 0.37, y0: 3.75, y1: 4.55, b: 0.13, neig: 0.3 },
+      schornstein: { x0: 0.25, x1: 0.37, y0: 3.25, y1: 4.05, b: 0.11, neig: 0.3 },
       emblem: 'moewe',
-      mast: { x: 0.74, y0: 4.15, y1: 4.6 },
+      mast: { x: 0.69, y0: 3.65, y1: 4.1 },
       farben: { rumpf: '#f4f2ec', boden: '#7a2a22', aufbau: '#f8f7f2', schornstein: '#178a8a', streifen: '#178a8a', emblem: '#f8f7f2' }
     },
     grosskreuzer: {   // nur im freien Spiel: länger, ein Deck mehr, dunkler Rumpf
-      L: 450, H: 66, tiefgang: 0.42, oben: 5.2, breite: 0.17,
+      L: 450, H: 66, tiefgang: 0.42, oben: 4.4, breite: 0.17,
       rumpfArt: { profil: [[0, 0.48], [0.08, 0.9], [0.18, 1], [0.6, 1], [0.79, 0.84], [0.93, 0.42], [1, 0]], steven: 0.085, wulst: 0.9, heck: 0.035, sprung: 0.06 },
       rumpf: [[0, 1.15], [0.01, 0.5], [0.05, 0.1], [0.1, 0], [0.86, 0], [0.95, 0.3], [1.0, 1.25]],
       deck: [[0.97, 1.18], [0.9, 1.1], [0.02, 1.1]],
       aufbauten: [   // wie ein klassischer Ozeandampfer: Terrassen achtern, zwei Schornsteine
-        { x0: 0.03, x1: 0.92, y0: 1.1, y1: 1.7, ab: 0.05, reihen: 2, luken: 32, farbe: 'rumpf' },   // hoher dunkler Rumpf
-        { x0: 0.06, x1: 0.9, y0: 1.7, y1: 2.3, ab: 0.2, fenster: 28, rund: 'beide' },
-        { x0: 0.1, x1: 0.88, y0: 2.3, y1: 2.9, ab: 0.3, fenster: 26, rund: 'beide' },
-        { x0: 0.14, x1: 0.86, y0: 2.9, y1: 3.5, ab: 0.4, fenster: 24, rund: 'beide' },
-        { x0: 0.19, x1: 0.84, y0: 3.5, y1: 4.05, ab: 0.5, fenster: 20, rund: 'beide' },
-        { x0: 0.62, x1: 0.82, y0: 4.05, y1: 4.45, ab: 0.7, fenster: 6, rund: 'vorn' }
+        { x0: 0.03, x1: 0.91, y0: 1.1, y1: 1.62, ab: 0.05, reihen: 2, luken: 32, farbe: 'rumpf' },   // hoher dunkler Rumpf
+        { x0: 0.06, x1: 0.88, y0: 1.62, y1: 2.12, ab: 0.25, fenster: 28, rund: 'beide' },
+        { x0: 0.1, x1: 0.85, y0: 2.12, y1: 2.62, ab: 0.4, fenster: 26, rund: 'beide' },
+        { x0: 0.14, x1: 0.82, y0: 2.62, y1: 3.1, ab: 0.6, fenster: 24, rund: 'beide' },
+        { x0: 0.19, x1: 0.78, y0: 3.1, y1: 3.55, ab: 0.8, fenster: 20, rund: 'beide' },
+        { x0: 0.56, x1: 0.76, y0: 3.55, y1: 3.92, ab: 1.0, fenster: 6, rund: 'vorn' }
       ],
-      schornstein: [{ x0: 0.24, x1: 0.32, y0: 4.05, y1: 4.95, b: 0.12, neig: 0.25 }, { x0: 0.35, x1: 0.43, y0: 4.05, y1: 4.95, b: 0.12, neig: 0.25 }],
+      schornstein: [{ x0: 0.25, x1: 0.33, y0: 3.55, y1: 4.45, b: 0.1, neig: 0.25 }, { x0: 0.37, x1: 0.45, y0: 3.55, y1: 4.45, b: 0.1, neig: 0.25 }],
       emblem: 'stern',
-      mast: { x: 0.73, y0: 4.45, y1: 4.95 },
+      mast: { x: 0.68, y0: 3.92, y1: 4.4 },
       farben: { rumpf: '#173d33', boden: '#7a2a22', aufbau: '#f6f3ea', schornstein: '#efe6cf', streifen: '#c08a4a', emblem: '#173d33', kappe: '#173d33' }
     }
   };

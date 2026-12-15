@@ -1728,17 +1728,64 @@
     });
   }
 
-  // Runde Stirnseite eines Aufbaus: flache Halbellipse mit umlaufendem Glasband (Aussichtssalon)
-  function stirnRund(art, x0, x1, r, z0, z1, farbe, g) {
-    var glas = mat('#3d5868', { roughness: 0.1, metalness: 0.5 }), tief = Math.min(r * 0.5, (x1 - x0) * 0.2), h = z1 - z0;
-    (art === 'beide' ? [x0, x1] : [x1]).forEach(function (x) {
-      var vorn = x === x1, t = vorn ? tief : tief * 0.55;   // achtern flacher und ohne Glasband
-      var k = walze(x, 0, z0, z1, r, mat(farbe), g);
-      k.scale.x = t / r;
-      if (!vorn) return;
-      var b = walze(x, 0, z0 + h * 0.35, z0 + h * 0.7, r + 0.3, glas, g);
-      b.scale.x = (t + 0.3) / (r + 0.3);
-    });
+  // Aufbau von oben: folgt der Rumpfform (zum Bug schmaler), um ab eingerückt, vorn rund (bei rund weit ausladend), achtern abgerundet.
+  // halb(x) = halbe Breite an der Stelle x, xs = Stützstellen, bogen = Bogenlänge entlang der Seite (für das Fensterband)
+  function aufbauUmriss(m, a) {
+    var x0 = a.x0 * m.L, x1 = a.x1 * m.L, len = x1 - x0, ein = 1 + (a.ab || 0) * m.B * 0.22;
+    function rumpfHalb(x) { return Math.max(2, M.breite(I.klemm(x / m.L, 0, 1), 1, m.f) * m.B / 2 - ein); }
+    var hw = rumpfHalb((x0 + x1) / 2);
+    var cF = a.rund ? Math.min(hw * 1.1, len * 0.3) : Math.min(hw * 0.5, len * 0.2);
+    var cA = a.rund === 'beide' ? Math.min(hw * 0.6, len * 0.2) : Math.min(hw * 0.2, len * 0.1);
+    function ende(q) { return Math.pow(Math.max(0, 1 - Math.pow(q, 2.4)), 1 / 2.4); }   // Superellipse: voller als ein Halbkreis
+    function halb(x) {
+      var q = 1;
+      if (x > x1 - cF) q = ende((x - x1 + cF) / cF);
+      if (x < x0 + cA) q = Math.min(q, ende((x0 + cA - x) / cA));
+      return rumpfHalb(x) * q;
+    }
+    var xs = [], k;
+    for (k = 0; k <= 10; k++) xs.push(x0 + cA * (1 - Math.cos(k / 10 * Math.PI / 2)));
+    for (k = 1; k < 24; k++) xs.push(x0 + cA + (len - cA - cF) * k / 24);
+    for (k = 0; k <= 16; k++) xs.push(x1 - cF + cF * Math.sin(k / 16 * Math.PI / 2));
+    var bogen = [0];
+    for (k = 1; k < xs.length; k++) bogen.push(bogen[k - 1] + Math.hypot(xs[k] - xs[k - 1], halb(xs[k]) - halb(xs[k - 1])));
+    return { x0: x0, x1: x1, cF: cF, cA: cA, hw: hw, halb: halb, xs: xs, bogen: bogen, lehne: 0 };
+  }
+  // Wie weit ein Punkt nach vorn geneigt zurückweicht (0 hinten, 1 an der Nase)
+  function vornGewicht(U, x) { return I.klemm((x - (U.x1 - U.cF * 1.6)) / (U.cF * 1.6), 0, 1); }
+  // Körper eines Aufbaus aus dem Umriss: Wände leicht eingezogen, Front nach hinten geneigt (lehne), Fensterband rundum.
+  // aus = Rand nach außen (Deckskante), versatz = feste Neigung von unten an (für die Kante oben auf einem geneigten Deck)
+  function aufbauKoerper(U, z0, z1, wandM, dachM, abstand, ziel, aus, versatz) {
+    var h = z1 - z0, pts = [], k;
+    for (k = 0; k < U.xs.length; k++) pts.push(new T.Vector2(U.xs[k], -(U.halb(U.xs[k]) + (aus || 0))));
+    for (k = U.xs.length - 2; k > 0; k--) pts.push(new T.Vector2(U.xs[k], U.halb(U.xs[k]) + (aus || 0)));
+    var geo = new T.ExtrudeGeometry(new T.Shape(pts), { depth: h, bevelEnabled: false, curveSegments: 1 });
+    var p = geo.attributes.position, uv = geo.attributes.uv, seite = geo.groups[1] || { start: p.count, count: 0 };
+    for (var i = 0; i < p.count; i++) {
+      var x = p.getX(i), y = p.getY(i), q = p.getZ(i) / h, w = vornGewicht(U, x);
+      if (i >= seite.start && i < seite.start + seite.count) {   // Fensterband: Bogenlänge entlang der Seite
+        var j = 1;
+        while (j < U.xs.length - 1 && U.xs[j] < x) j++;
+        var t = I.klemm((x - U.xs[j - 1]) / Math.max(1e-6, U.xs[j] - U.xs[j - 1]), 0, 1);
+        uv.setXY(i, (U.bogen[j - 1] + (U.bogen[j] - U.bogen[j - 1]) * t) / abstand, q);
+      } else uv.setXY(i, x / 30, y / 30);
+      p.setX(i, x - ((versatz || 0) + U.lehne * q) * w);
+      p.setY(i, y * (1 - 0.03 * q));
+    }
+    glaetten(geo, 40);
+    var k3 = new T.Mesh(geo, [dachM, wandM]);
+    k3.position.z = z0;
+    return setzen(k3, ziel);
+  }
+  // Fensterband: ein Fenster je Bildbreite, wiederholt sich entlang des Aufbaus
+  function bandMat(wand, reihen, rund, leuchtet) {
+    var key = ['band', wand, reihen, rund, leuchtet].join('|');
+    if (matCache[key]) return matCache[key];
+    var t = fensterBild(wand, 1, reihen, rund).map(function (b) { var c = b.clone(); c.wrapS = T.RepeatWrapping; c.needsUpdate = true; return c; });
+    var m = new T.MeshStandardMaterial({ map: t[0], roughness: 0.6 });
+    if (leuchtet) { m.emissiveMap = t[1]; m.emissive = new T.Color('#ffffff'); m.emissiveIntensity = 0; nachtMats.push(m); }
+    if (!rund) innenRaum(m, 1, reihen);
+    return (matCache[key] = m);
   }
 
   function aufbautenBauen(m, st, far, g, fein) {
@@ -1747,29 +1794,33 @@
     var leuchten = st.elektro > 0.4 || st.fertig;
     f.aufbauten.slice(0, zeigen).forEach(function (a, i) {
       var roh = !st.fertig && i === zeigen - 1 && st.stufe < 0.9;   // oberster Teil noch im Rohbau
-      var wf = Math.max(0.55, 0.9 - i * 0.07);
-      var x0 = a.x0 * m.L, x1 = a.x1 * m.L, y0 = -m.B / 2 * wf, y1 = m.B / 2 * wf, z0 = a.y0 * m.hd, z1 = a.y1 * m.hd;
-      var anzahl = a.fenster || a.luken || a.bullaugen, wand = a.farbe === 'rumpf' && st.lackiert ? far.rumpf : far.aufbau;
-      if (roh) {   // Deck im Bau: Grundierung, Fensteröffnungen ohne Glas, Gerüst außen herum
-        if (anzahl) gebaeude([x0, y0, x1, y1], z0, z1 - z0, M.ROH.aufbau, M.ROH.rumpf, anzahl, 0, a.reihen || 1, g, !!a.bullaugen, true);
-        else kasten(x0, y0, z0, x1, y1, z1, mat(M.ROH.aufbau), g);
-        geruest(x0, y0, x1, y1, z0, z1, fein);
-      } else if (!anzahl) kasten(x0, y0, z0, x1, y1, z1, mat(wand), g);
-      else gebaeude([x0, y0, x1, y1], z0, z1 - z0, wand, I.mischenHex(far.aufbau, '#9aa3aa', 0.25), anzahl, 0,
-        a.reihen || 1, g, !!a.bullaugen, !leuchten || !!a.luken);
-      if (!roh && a.rund) stirnRund(a.rund, x0, x1, y1, z0, z1, far.aufbau, g);
-      if (!roh && a.fenster && i === n - 1) kasten(x1 - 7, y0 - 3, z1 - 1.6, x1, y1 + 3, z1 - 0.6, mat(far.aufbau), g);   // Brückennock
-      if (!roh && i === n - 1 && st.lackiert) schiffsLichter(x1, y0 - (a.fenster ? 3 : 0), y1 + (a.fenster ? 3 : 0), z1, fein);
-      if (!roh && st.lackiert) {   // Deckskante mit Reling oben herum
-        kasten(x0 - 0.6, y0 - 0.8, z1 - 0.4, x1 + 0.6, y1 + 0.8, z1 + 0.3, mat(I.mischenHex(far.aufbau, '#6b737b', 0.35)), fein);
-        reling([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], z1 + 0.3, mat('#eeeeea'), fein);
+      var U = aufbauUmriss(m, a), z0 = a.y0 * m.hd, z1 = a.y1 * m.hd, h = z1 - z0;
+      U.lehne = h * (a.rund ? 0.3 : 0.14);
+      var anzahl = a.fenster || a.luken || a.bullaugen, abstand = (U.x1 - U.x0) / (anzahl || 1);
+      var wand = roh ? M.ROH.aufbau : (a.farbe === 'rumpf' && st.lackiert ? far.rumpf : far.aufbau);
+      var wandM = anzahl ? bandMat(wand, a.reihen || 1, !!a.bullaugen, !roh && leuchten && !a.luken) : mat(wand);
+      aufbauKoerper(U, z0, z1, wandM, jahresDach(roh ? M.ROH.rumpf : I.mischenHex(far.aufbau, '#9aa3aa', 0.25)), abstand, g);
+      if (roh) { geruest(U.x0, -U.hw, U.x1, U.hw, z0, z1, fein); return; }   // Deck im Bau: Grundierung, Gerüst außen herum
+      var letzte = i === n - 1;
+      if (letzte && st.lackiert) {   // Brücke: Nock quer über die volle Breite, Positionslichter an den Enden
+        var xn = U.x1 - U.cF - U.lehne - 7, bn = U.halb(xn) + 3;
+        if (a.fenster) kasten(xn, -bn, z1 - 1.6, xn + 6, bn, z1 - 0.6, mat(far.aufbau), g);
+        schiffsLichter(xn + 7, -(a.fenster ? bn : U.halb(xn)), a.fenster ? bn : U.halb(xn), z1, fein);
+      }
+      if (st.lackiert) {   // Deckskante, oben ein wenig über die Wand hinaus, mit Reling
+        aufbauKoerper(U, z1 - 0.4, z1 + 0.3, mat(I.mischenHex(far.aufbau, '#6b737b', 0.35)), mat(I.mischenHex(far.aufbau, '#6b737b', 0.35)), 10, g, 0.7, U.lehne);
+        var rand = [];
+        for (var k = 0; k < U.xs.length; k += 2) rand.push([U.xs[k] - U.lehne * vornGewicht(U, U.xs[k]), U.halb(U.xs[k]) * 0.97]);
+        var zur = rand.slice().reverse().map(function (r) { return [r[0], -r[1]]; });
+        reling(rand.concat(zur, [rand[0]]), z1 + 0.3, mat('#eeeeea'), fein);
       }
     });
     var boote = { kreuzfahrtschiff: [8, 0.2, 0.075], grosskreuzer: [9, 0.18, 0.07], faehre: [5, 0.3, 0.09] }[m.typ];
     if (boote && zeigen >= 2 && st.lackiert) {
-      var zB = f.aufbauten[1].y0 * m.hd + 1.5, yB = m.B / 2 * 0.86 + 1.5;
+      var zB = f.aufbauten[1].y0 * m.hd + 1.5, U1 = aufbauUmriss(m, f.aufbauten[1]);
       for (var b = 0; b < boote[0]; b++) {
-        var bx = m.L * (boote[1] + b * boote[2]);
+        var bx = m.L * (boote[1] + b * boote[2]), yB = U1.halb(bx + m.L * 0.025) + 1.6;   // an der Seitenwand des zweiten Decks
+        if (yB < 3) continue;
         [1, -1].forEach(function (s) {
           var bl = m.L * 0.05;
           kasten(bx, s * yB - 1.5, zB, bx + bl, s * yB + 1.5, zB + 1.8, mat('#f07a1a'), fein);
@@ -1779,8 +1830,8 @@
       }
     }
     if (st.fertig && (m.typ === 'kreuzfahrtschiff' || m.typ === 'grosskreuzer')) {
-      var oben = obenAuf(m, 0.46).z;
-      kasten(m.L * 0.4, -8, oben, m.L * 0.52, 8, oben + 0.4, mat('#47c1e8', { roughness: 0.1 }), g);
+      var pu = m.typ === 'grosskreuzer' ? [0.465, 0.545] : [0.4, 0.52], oben = obenAuf(m, (pu[0] + pu[1]) / 2).z;   // Becken zwischen Schornstein und Brücke
+      kasten(m.L * pu[0], -8, oben, m.L * pu[1], 8, oben + 0.4, mat('#47c1e8', { roughness: 0.1 }), g);
     }
   }
 
@@ -1892,8 +1943,8 @@
   // Sonderwünsche an Deck, oben auf dem höchsten Aufbau an der Stelle u (0 = Heck, 1 = Bug)
   function oben(m, u) {
     var z = deckZ(m, u), b = M.breite(u, 1, m.f) * m.B / 2;
-    m.f.aufbauten.forEach(function (a, i) {
-      if (u >= a.x0 && u <= a.x1 && a.y1 * m.hd > z) { z = a.y1 * m.hd; b = m.B / 2 * Math.max(0.55, 0.9 - i * 0.07); }
+    m.f.aufbauten.forEach(function (a) {
+      if (u >= a.x0 && u <= a.x1 && a.y1 * m.hd > z) { z = a.y1 * m.hd; b = Math.max(2, aufbauUmriss(m, a).halb(u * m.L)); }
     });
     return { z: z, b: b };
   }
