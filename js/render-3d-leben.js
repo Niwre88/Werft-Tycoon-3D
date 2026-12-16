@@ -882,13 +882,35 @@
   /* ---------- Ausbauten: was an Gebäuden dazukommt, Baustellen, Dockhalle 2 im Bau -------- */
   // Dockhallen-Kräne und der Schwerlastkran am Pier entstehen in render-3d.js (hallenBauen).
   var ausbauGruppe = null, ausbauStand = '', turmkran = null, ausbauZonen = [];
+  // Die letzten acht Schiffe der Chronik als Modelle. Jedes wird nur einmal gebaut und rückt danach auf, höchstens eins je Bild.
+  var teich = [];   // [{ c: Eintrag der Chronik, g: Modell }]
+  function modellteich(s) {
+    var CH = M.CHRONIK, liste = (s.chronik || []).slice(-8);
+    teich = teich.filter(function (t) {
+      var bleibt = liste.indexOf(t.c) >= 0;
+      if (!bleibt) wegwerfen(t.g);
+      return bleibt;
+    });
+    liste.forEach(function (c, i) {
+      var t = teich.filter(function (x) { return x.c === c; })[0], m = M.masse(c.typ, 0, 0, 0), k = 21 / m.L;
+      if (!t) {
+        if (!R.bauFrei()) return;
+        t = { c: c, g: R.schiffBauen(m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true, extras: c.extras || [] }) };
+        t.g.scale.set(k, k, k);
+        teich.push(t);
+        gruppe.add(t.g);
+      }
+      t.g.position.set(CH.x0 + 3 + (i % 4) * 24, -(CH.y0 + 11 + Math.floor(i / 4) * 18), 1.7 - m.tw * m.top * k);   // bis zur Wasserlinie eingetaucht
+    });
+  }
   function ausbauten(s) {
     var L = WT.Logic, A = L.ausbauStand(s), stufe = function (id) { return L.ausbauStufe(s, id); };
     fertigungStufe = stufe('fertigung');
     var baut = function (id) { return A[id] && A[id].bauBis != null; };
     var d = A.dockhalle2, A2 = WT.DATA.ausbau.dockhalle2.stufen[0];
     var f = d && d.bauBis != null ? I.klemm(1 - (d.bauBis - s.woche) / A2.wochen, 0, 1) : 0;
-    var stand = Object.keys(WT.DATA.ausbau).map(function (id) { return stufe(id) + (baut(id) ? 'b' : ''); }).join('|') + '|' + Math.round(f * 10) + '|' + (s.gf ? s.gf.id : '') + '|' + (s.chronik || []).length;
+    var stand = Object.keys(WT.DATA.ausbau).map(function (id) { return stufe(id) + (baut(id) ? 'b' : ''); }).join('|') + '|' + Math.round(f * 10) + '|' + (s.gf ? s.gf.id : '');
+    modellteich(s);
     if (stand === ausbauStand) return;
     ausbauStand = stand;
     if (ausbauGruppe) wegwerfen(ausbauGruppe);
@@ -999,16 +1021,9 @@
       R.walze(tx, ty, 55, 56.5, 9.5, mat('#3f4a52'), g);
     }
     // Werftchronik: Modellteich mit den letzten acht Schiffen (wie die Schiffsnachbauten in Papenburgs Kanälen)
-    var CH = M.CHRONIK, liste = (s.chronik || []).slice(-8);
+    var CH = M.CHRONIK;   // die Schiffe darin: modellteich
     R.kasten(CH.x0, CH.y0, 0, CH.x1, CH.y1, 1.6, mat('#b9b6ae'), g);   // Steinkante
     R.kasten(CH.x0 + 2, CH.y0 + 2, 1.6, CH.x1 - 2, CH.y1 - 2, 1.7, mat('#3d6f8e', { roughness: 0.15, metalness: 0.2 }), g);
-    liste.forEach(function (c, i) {
-      var m = M.masse(c.typ, 0, 0, 0), laenge = 21, k = laenge / m.L;
-      var modell = R.schiffBauen(m, { sicht: 1, stufe: 1, maschine: 1, elektro: 1, technik: 1, lackiert: true, fertig: true, extras: c.extras || [] });
-      modell.scale.set(k, k, k);
-      modell.position.set(CH.x0 + 3 + (i % 4) * 24, -(CH.y0 + 11 + Math.floor(i / 4) * 18), 1.7 - m.tw * m.top * k);   // bis zur Wasserlinie eingetaucht
-      g.add(modell);
-    });
     R.zone(ausbauZonen, 'chronik', CH.x0, CH.y0, 0, CH.x1, CH.y1, CH.h);
     // Rohbau eines Neubaus: Bodenplatte und Stützen
     function rohbau(r) {

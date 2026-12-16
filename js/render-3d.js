@@ -309,32 +309,37 @@
   // Normalen weich rechnen: an gleicher Stelle werden die Flächen gemittelt, die weniger als grad voneinander abweichen.
   // Stärkere Knicke bleiben scharf. Für Körper ohne Index (z. B. ExtrudeGeometry).
   function glaetten(g, grad) {
-    var p = g.attributes.position, anz = p.count, grenze = Math.cos(grad * Math.PI / 180);
-    var fn = new Float32Array(anz * 3), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), orte = new Map();
-    for (var t = 0; t < anz; t += 3) {
-      a.fromBufferAttribute(p, t); b.fromBufferAttribute(p, t + 1); c.fromBufferAttribute(p, t + 2);
-      c.sub(b); a.sub(b); c.cross(a);   // Länge = doppelte Fläche (größere Flächen zählen mehr)
-      for (var k = 0; k < 3; k++) { fn[(t + k) * 3] = c.x; fn[(t + k) * 3 + 1] = c.y; fn[(t + k) * 3 + 2] = c.z; }
+    var p = g.attributes.position, anz = p.count, grenze = Math.cos(grad * Math.PI / 180), i, j, k;
+    var q = new Int32Array(anz * 3), min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (i = 0; i < anz; i++) {
+      q[i * 3] = Math.round(p.getX(i) * 50); q[i * 3 + 1] = Math.round(p.getY(i) * 50); q[i * 3 + 2] = Math.round(p.getZ(i) * 50);
+      for (k = 0; k < 3; k++) { min[k] = Math.min(min[k], q[i * 3 + k]); max[k] = Math.max(max[k], q[i * 3 + k]); }
     }
-    for (var i = 0; i < anz; i++) {
-      var key = Math.round(p.getX(i) * 50) + '|' + Math.round(p.getY(i) * 50) + '|' + Math.round(p.getZ(i) * 50);
-      if (!orte.has(key)) orte.set(key, []);
-      orte.get(key).push(i);
+    // Flächennormale je Ecke (Länge = doppelte Fläche, größere Flächen zählen mehr) und ihre Länge
+    var fn = new Float32Array(anz * 3), lang = new Float32Array(anz), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
+    for (i = 0; i < anz; i += 3) {
+      a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+      c.sub(b); a.sub(b); c.cross(a);
+      for (k = i; k < i + 3; k++) { fn[k * 3] = c.x; fn[k * 3 + 1] = c.y; fn[k * 3 + 2] = c.z; lang[k] = c.length(); }
+    }
+    // Ecken am gleichen Ort verketten: erste je Ort in orte, dann immer weiter[i] (-1 = Ende)
+    var nx = max[0] - min[0] + 1, ny = max[1] - min[1] + 1, orte = new Map(), weiter = new Int32Array(anz), ort = new Float64Array(anz);
+    for (i = 0; i < anz; i++) {
+      ort[i] = q[i * 3] - min[0] + nx * (q[i * 3 + 1] - min[1] + ny * (q[i * 3 + 2] - min[2]));
+      var erste = orte.get(ort[i]);
+      weiter[i] = erste === undefined ? -1 : erste;
+      orte.set(ort[i], i);
     }
     var nor = new Float32Array(anz * 3);
-    orte.forEach(function (liste) {
-      liste.forEach(function (i) {
-        a.set(fn[i * 3], fn[i * 3 + 1], fn[i * 3 + 2]).normalize();
-        var sx = 0, sy = 0, sz = 0;
-        liste.forEach(function (j) {
-          b.set(fn[j * 3], fn[j * 3 + 1], fn[j * 3 + 2]);
-          var l = b.length();
-          if (l > 0 && a.dot(b) / l >= grenze) { sx += b.x; sy += b.y; sz += b.z; }
-        });
-        c.set(sx, sy, sz).normalize();
-        nor[i * 3] = c.x; nor[i * 3 + 1] = c.y; nor[i * 3 + 2] = c.z;
-      });
-    });
+    for (i = 0; i < anz; i++) {
+      var x = fn[i * 3], y = fn[i * 3 + 1], z = fn[i * 3 + 2], sx = 0, sy = 0, sz = 0;
+      for (j = orte.get(ort[i]); j >= 0; j = weiter[j]) {
+        var u = fn[j * 3], v = fn[j * 3 + 1], w = fn[j * 3 + 2];
+        if (lang[i] * lang[j] > 0 && x * u + y * v + z * w >= grenze * lang[i] * lang[j]) { sx += u; sy += v; sz += w; }
+      }
+      c.set(sx, sy, sz).normalize();
+      nor[i * 3] = c.x; nor[i * 3 + 1] = c.y; nor[i * 3 + 2] = c.z;
+    }
     g.setAttribute('normal', new T.BufferAttribute(nor, 3));
     return g;
   }
@@ -970,36 +975,42 @@
   // Gleiche Materialien werden zu einem Körper zusammengefasst: wenige Zeichenaufrufe für Hunderte Häuser.
   function zusammenfassen(quelle) {
     quelle.updateMatrixWorld(true);
-    var toepfe = new Map(), v = new T.Vector3(), nm = new T.Matrix3();
-    quelle.traverse(function (o) {
+    var toepfe = new Map(), nm = new T.Matrix3(), g = new T.Group();
+    function anzahlVon(geo) { return geo.index ? geo.index.count : geo.attributes.position.count; }
+    quelle.traverse(function (o) {   // erst zählen, damit die Felder gleich die richtige Größe haben
       if (!o.isMesh) return;
-      var geo = o.geometry, mats = Array.isArray(o.material) ? o.material : [o.material], idx = geo.index;
-      var anzahl = idx ? idx.count : geo.attributes.position.count;
-      var teile = geo.groups.length ? geo.groups : [{ start: 0, count: anzahl, materialIndex: 0 }];
-      nm.getNormalMatrix(o.matrixWorld);
-      teile.forEach(function (t) {
-        var m = mats[t.materialIndex] || mats[0], topf = toepfe.get(m);
-        if (!topf) toepfe.set(m, topf = { pos: [], nor: [], uv: [], schatten: false });
+      var geo = o.geometry, mats = [].concat(o.material), anzahl = anzahlVon(geo);
+      (geo.groups.length ? geo.groups : [{ start: 0, count: anzahl, materialIndex: 0 }]).forEach(function (t) {
+        var m = mats[t.materialIndex] || mats[0], topf = toepfe.get(m), bis = Math.min(t.start + t.count, anzahl);
+        if (!topf) toepfe.set(m, topf = { n: 0, teile: [], schatten: false });
         topf.schatten = topf.schatten || o.castShadow;
-        for (var i = t.start; i < Math.min(t.start + t.count, anzahl); i++) {
-          var k = idx ? idx.getX(i) : i;
-          v.fromBufferAttribute(geo.attributes.position, k).applyMatrix4(o.matrixWorld);
-          topf.pos.push(v.x, v.y, v.z);
-          v.fromBufferAttribute(geo.attributes.normal, k).applyMatrix3(nm).normalize();
-          topf.nor.push(v.x, v.y, v.z);
-          if (geo.attributes.uv) topf.uv.push(geo.attributes.uv.getX(k), geo.attributes.uv.getY(k)); else topf.uv.push(0, 0);
+        topf.n += bis - t.start;
+        topf.teile.push({ o: o, von: t.start, bis: bis });
+      });
+    });
+    toepfe.forEach(function (topf, m) {
+      var pos = new Float32Array(topf.n * 3), nor = new Float32Array(topf.n * 3), uvs = new Float32Array(topf.n * 2), n = 0;
+      topf.teile.forEach(function (t) {
+        var A = t.o.geometry.attributes, idx = t.o.geometry.index, e = t.o.matrixWorld.elements, f = nm.getNormalMatrix(t.o.matrixWorld).elements;
+        var P = A.position.array, N = A.normal.array, U = A.uv && A.uv.array;
+        for (var i = t.von; i < t.bis; i++, n++) {
+          var k = idx ? idx.array[i] : i, x = P[k * 3], y = P[k * 3 + 1], z = P[k * 3 + 2];
+          pos[n * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
+          pos[n * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+          pos[n * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+          x = N[k * 3]; y = N[k * 3 + 1]; z = N[k * 3 + 2];
+          var a = f[0] * x + f[3] * y + f[6] * z, b = f[1] * x + f[4] * y + f[7] * z, c = f[2] * x + f[5] * y + f[8] * z, l = Math.sqrt(a * a + b * b + c * c) || 1;
+          nor[n * 3] = a / l; nor[n * 3 + 1] = b / l; nor[n * 3 + 2] = c / l;
+          if (U) { uvs[n * 2] = U[k * 2]; uvs[n * 2 + 1] = U[k * 2 + 1]; }
         }
       });
-      if (!geo.userData.geteilt) geo.dispose();
-    });
-    var g = new T.Group();
-    toepfe.forEach(function (topf, m) {
       var geo = new T.BufferGeometry();
-      geo.setAttribute('position', new T.Float32BufferAttribute(topf.pos, 3));
-      geo.setAttribute('normal', new T.Float32BufferAttribute(topf.nor, 3));
-      geo.setAttribute('uv', new T.Float32BufferAttribute(topf.uv, 2));
+      geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new T.BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new T.BufferAttribute(uvs, 2));
       setzen(new T.Mesh(geo, m), g, topf.schatten);
     });
+    quelle.traverse(function (o) { if (o.isMesh && !o.geometry.userData.geteilt) o.geometry.dispose(); });
     return g;
   }
   // Weniger Zeichenaufträge: unbewegte Einzelteile einer Gruppe mit gleichem Material zu einem Körper zusammenfassen.
@@ -1715,7 +1726,7 @@
     var fein = new T.Group();   // kleine Teile, am Ende zu wenigen Körpern zusammengefasst
     aufbautenBauen(m, st, far, g, fein);
     ausstattungBauen(m, st, far, g, fein);
-    if (f.sonnendeck && st.lackiert && (st.fertig || st.stufe > 0.9)) {
+    if (f.sonnendeck && st.lackiert && (st.fertig || st.stufe >= 0.9)) {
       var deckPlan = sonnendeckBauen(m, f.sonnendeck, fein);
       if (deckPlan && st.fertig) {   // Leute gibt es nur am fertigen Schiff
         g.userData.deck = deckPlan;
@@ -2326,15 +2337,39 @@
     }
   }
 
+  // Höchstens ein Schiffsmodell je Bild neu bauen, sonst ruckelt es; wer warten muss, zeigt so lange das alte Modell
+  var bauBild = -1;
+  function bauFrei() {
+    if (bauBild === bildNr) return false;
+    bauBild = bildNr;
+    return true;
+  }
+  // Alles, woran man einen Baufortschritt sieht (Schwellen wie in schiffBauen, aufbautenBauen und ausstattungBauen)
+  function sichtbarerStand(m, st) {
+    var f = m.f, n = f.aufbauten.length, x = st.extras || [], teile = [m.typ, m.name, st.sicht, !!st.lackiert, x.join(',')];
+    if (!st.lackiert || st.naehte) teile.push('naht' + st.sektionen);
+    if (st.fertig) return teile.concat('fertig').join('|');
+    var kuppeln = st.stufe > 0.1 && f.kuppeln ? f.kuppeln.filter(function (u, i) { return i / f.kuppeln.length <= st.stufe * 1.3; }).length : 0;
+    return teile.concat(Math.min(n, Math.ceil(st.stufe * (n + 0.6))), st.stufe >= 0.9, x.length > 0 && st.stufe > 0.7, kuppeln,
+      st.maschine > 0.4, st.technik > 0.5, st.elektro > 0.4, !!st.flagge).join('|');
+  }
+
   // Zeichnet ein Schiff: Modell aus dem Zwischenspeicher, neu gebaut nur bei sichtbarer Änderung
   function schiffZeigen(id, m, st, kurs, benutzt) {
-    var n = f2(st.stufe), schluessel = [m.typ, m.name, st.sicht, st.lackiert, st.fertig, st.naehte, st.flagge, n,
-      st.maschine > 0.4, st.technik > 0.5, st.elektro > 0.4, st.sektionen, (st.extras || []).join(',')].join('|');
-    var e = modelle[id];
+    var schluessel = sichtbarerStand(m, st), e = modelle[id];
     if (!e || e.schluessel !== schluessel) {
-      if (e) modellWeg(id);
-      e = modelle[id] = { schluessel: schluessel, gruppe: schiffBauen(m, st) };
-      welt3.add(e.gruppe);
+      // Dasselbe Schiff unter anderer Nummer (Dock → Ausdocken → Pier → Abfahrt)? Dann das fertige Modell übernehmen
+      var gleich = Object.keys(modelle).filter(function (x) { return x !== id && !benutzt[x] && modelle[x].schluessel === schluessel; })[0];
+      if (gleich || !e || bauFrei()) {
+        if (e) modellWeg(id);
+        if (gleich) { modelle[id] = modelle[gleich]; delete modelle[gleich]; }
+        else {
+          bauBild = bildNr;
+          modelle[id] = { schluessel: schluessel, gruppe: schiffBauen(m, st) };
+          welt3.add(modelle[id].gruppe);
+        }
+        e = modelle[id];
+      }
     }
     benutzt[id] = true;
     var h = kurs || 0, g = e.gruppe;
@@ -2363,7 +2398,6 @@
     }
     return g;
   }
-  function f2(x) { return Math.round((x || 0) * 20) / 20; }
   function modellWeg(id) {
     var e = modelle[id];
     welt3.remove(e.gruppe);
@@ -2825,7 +2859,7 @@
     // Ultra: zweite, grobe Schattenkarte für die Ferne (leuchtet nicht selbst, siehe Kaskaden in render-3d-effekte.js)
     licht.fern = new T.DirectionalLight('#ffffff', 0);
     licht.fern.castShadow = false;
-    licht.fern.shadow.autoUpdate = false;   // siehe bildZeichnen
+    licht.sonne.shadow.autoUpdate = licht.fern.shadow.autoUpdate = false;   // siehe bildZeichnen
     licht.fern.shadow.mapSize.set(4096, 4096);
     var fc = licht.fern.shadow.camera;
     fc.left = -1500; fc.right = 1500; fc.top = 1500; fc.bottom = -1500; fc.near = 10; fc.far = 7000;
@@ -2892,8 +2926,8 @@
     licht.sonne.intensity = 3.6 * I.klemm(z.hoehe * 4, 0, 1) * (1 - wetter.wolken * 0.6);
     schattenNachfuehren();
     licht.sonne.position.copy(licht.sonne.target.position).addScaledVector(sonnenDir, 3000);
-    licht.sonne.castShadow = grafik > 0 && licht.sonne.intensity > 0.2;
-    licht.fern.castShadow = licht.sonne.castShadow && grafik === 3;
+    // Nachts ruhen die Schattenkarten nur (bildZeichnen). castShadow umschalten hieße: alle Shader neu übersetzen, das ruckelt
+    schattenAn = licht.sonne.intensity > 0.2;
     licht.fern.position.copy(licht.fern.target.position).addScaledVector(sonnenDir, 3000);
     licht.mond.intensity = 0.7 * I.klemm(mh * 4, 0, 1) * (1 - wetter.wolken * 0.5) * (1 - z.hell);
     licht.mond.position.copy(licht.sonne.target.position).addScaledVector(mondDir, 3000);
@@ -3317,7 +3351,7 @@
   var nachAus = false;
   // Grafikstufe aus den Einstellungen (0 niedrig, 1 mittel, 2 hoch, 3 ultra): Auflösung, Schatten, Nachbearbeitung.
   // Ultra nur am PC (auf Handys gilt dort Hoch): Spiegelung im Wasser, Kaskaden-Schatten, Kantenglättung, mehr Bildpunkte.
-  var grafik = -1, bildNr = 0;
+  var grafik = -1, bildNr = 0, schattenAn = true;
   function grafikStufe() {
     var e = WT.Main && WT.Main.einstellungen && WT.Main.einstellungen(), g = e && e.grafik != null ? e.grafik : 3;
     var fein = renderer.capabilities.maxTextureSize >= 8192 && !(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
@@ -3329,16 +3363,19 @@
     breite = 0;   // groesseAnpassen rechnet die Bildgröße neu
     var gr = g >= 2 && fein ? 4096 : g === 1 ? 2048 : 1024;
     licht.sonne.castShadow = g > 0;
+    licht.fern.castShadow = g === 3;
     if (licht.sonne.shadow.mapSize.x !== gr) {
       licht.sonne.shadow.mapSize.set(gr, gr);
       if (licht.sonne.shadow.map) { licht.sonne.shadow.map.dispose(); licht.sonne.shadow.map = null; }
     }
   }
   function bildZeichnen() {
+    var ungerade = ++bildNr % 2 === 1;
     renderer.shadowMap.needsUpdate = true;
-    bildNr++;
-    licht.fern.shadow.needsUpdate = bildNr % 2 === 1;   // ferne Schatten nur in jedem zweiten Bild, das sieht man nicht
-    if (E) E.spiegeln(renderer, welt3, kamera, bogen ? wasserTeile.concat(bogen) : wasserTeile, M.WZ + gezeit(), grafik === 3 ? 0.5 : 0);   // Regenbogen nicht spiegeln
+    licht.sonne.shadow.needsUpdate = schattenAn || !licht.sonne.shadow.map;
+    licht.fern.shadow.needsUpdate = ungerade && schattenAn || !licht.fern.shadow.map;   // ferne Schatten nur in jedem zweiten Bild, das sieht man nicht
+    // Spiegelung in den Bildern dazwischen: Das Wasser merkt sich, von wo aus gespiegelt wurde, sie bleibt also auch bei Kamerafahrt am Platz
+    if (E && !(ungerade && grafik === 3 && E.spiegelAn())) E.spiegeln(renderer, welt3, kamera, bogen ? wasserTeile.concat(bogen) : wasserTeile, M.WZ + gezeit(), grafik === 3 ? 0.5 : 0);   // Regenbogen nicht spiegeln
     if (WT.Nach3D && !nachAus && grafik > 0) {
       try {
         WT.Nach3D.zeichnen(renderer, welt3, kamera, { ao: grafik >= 2, staerke: 1.4, radius: I.klemm(kam.ab * 0.012, 4, 30),
@@ -3388,7 +3425,7 @@
     // Bausteine für render-3d-leben.js und emsfahrt-3d.js
     intern: { V: V, kasten: kasten, platte: platte, walze: walze, prisma: prisma, mat: mat, jahresMat: jahresMat, BM: BM,
       EINHEIT: EINHEIT, KUGEL: KUGEL, rundForm: rundForm, glaetten: glaetten, lampenMat: lampenMat, fensterMat: fensterMat, gebaeude: gebaeude, zufall: zufall,
-      zone: zone, bild: bild, lichtPunkt: lichtPunkt, schiffBauen: schiffBauen, wellenKarte: wellenKarte,
+      zone: zone, bild: bild, lichtPunkt: lichtPunkt, schiffBauen: schiffBauen, bauFrei: bauFrei, wellenKarte: wellenKarte,
       buendeln: buendeln, lebt: lebt, welt3: function () { return welt3; }, kamera: function () { return kamera; }, deckSchiffe: function () { return deckSchiffe; }, winter: function () { return winter; }, nass: function () { return nass; }, lampen: function () { return lampen; }, hindernisse: function () { return hindernis; },
       imDock: function () { return imDock; }, amKai: function () { return amKai; }, taufeOrt: taufeOrt, gezeit: gezeit, kraene: function () { return kraene; },
       himmel: function () { return { sonne: sonneJetzt, sonnenFarbe: licht.sonne.color, dunst: welt3.fog.color, fern: welt3.fog.far }; } } };
