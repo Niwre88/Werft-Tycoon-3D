@@ -737,7 +737,7 @@
     }
     var f = new T.Mesh(FAHNE, m);
     f.position.copy(V(x, y, z)); f.scale.set(l, 1, h);
-    return setzen(f, ziel);
+    return setzen(lebt(f), ziel);
   }
   // Kasten mit Fenstern: lang = Anzahl an den y-Seiten, kurz = an den x-Seiten; dunkel = leuchten nachts nicht
   function gebaeude(r, z0, h, wand, dach, lang, kurz, reihen, ziel, rund, dunkel) {
@@ -839,7 +839,7 @@
       for (var i = 0; i < uv.count; i++) uv.setY(i, (pos.getY(i) + (t[0] + t[1]) / 2 + 6000) / 12000);   // Bildkoordinaten wie bei einer Fläche
       var w = new T.Mesh(geo, wasserMat);
       w.position.set((K + M.UFER) / 2, (t[0] + t[1]) / 2, M.WZ);
-      return setzen(w, g, false);
+      return lebt(setzen(w, g, false));
     });
     // Nasser, dunkler Streifen mit Algen an Kaimauer und Ufer: bei Ebbe sichtbar
     kasten(M.UFER - 0.1, -W, M.WZ - GEZEIT.hub, M.UFER + 0.3, W, M.WZ + GEZEIT.hub * 0.8, mat('#4a4636'), g);
@@ -939,7 +939,7 @@
     for (var tx = M.TOR_X + 20; tx < K; tx += 46) baum(tx + zufall(tx) * 10, G.y1 + 10, 9 + zufall(tx + 1) * 3, g);
     landschaft(g);
     festeZonen = z;   // Häuser des Orts: ortBauen (wachsen mit der Werft)
-    return g;
+    return buendeln(g);
   }
 
   /* ---------- Fahrbahnmarkierung: gestrichelte Mittellinie auf langen Straßen ---- */
@@ -999,6 +999,27 @@
       geo.setAttribute('normal', new T.Float32BufferAttribute(topf.nor, 3));
       geo.setAttribute('uv', new T.Float32BufferAttribute(topf.uv, 2));
       setzen(new T.Mesh(geo, m), g, topf.schatten);
+    });
+    return g;
+  }
+  // Weniger Zeichenaufträge: unbewegte Einzelteile einer Gruppe mit gleichem Material zu einem Körper zusammenfassen.
+  // Was später bewegt, aus- oder eingeblendet wird, vorher mit lebt(teil) kennzeichnen. Durchsichtiges bleibt einzeln.
+  function lebt(o) { o.userData.lebt = true; return o; }
+  function buendeln(g) {
+    var toepfe = new Map();
+    g.children.forEach(function (o) {
+      if (!o.isMesh || o.isInstancedMesh || o.userData.lebt || !o.visible || o.renderOrder || o.children.length) return;
+      var mats = [].concat(o.material);
+      if (mats.some(function (m) { return m.transparent; })) return;
+      var key = mats.map(function (m) { return m.id; }).join() + o.castShadow;
+      if (!toepfe.has(key)) toepfe.set(key, []);
+      toepfe.get(key).push(o);
+    });
+    toepfe.forEach(function (teile) {
+      if (teile.length < 2) return;
+      var roh = new T.Group();
+      teile.forEach(function (o) { roh.add(o); });
+      zusammenfassen(roh).children.slice().forEach(function (o) { g.add(o); });
     });
     return g;
   }
@@ -1168,6 +1189,8 @@
       var seil = kasten(-0.3, -0.3, 0, 0.3, 0.3, 1, mat('#222222'), kran);
       var last = kasten(-9.5, -16, 0, 9.5, 16, 12, mat(M.ROH.rumpf), kran);   // Block quer zum Schiff, wie auf dem Stapel
       g.add(kran);
+      Object.keys(seiten).forEach(function (k) { seiten[k].forEach(lebt); });
+      stapel.concat(docktor, flut, rolltor).forEach(lebt);
       hallen.push({ h: h, seiten: seiten, tor: tor, docktor: docktor, flut: flut, kran: kran, katze: katze, seil: seil, last: last,
         rolltor: rolltor, sockel: sockel, auf: 0, stapel: stapel, animT: null });
       zone(z, 'halle:' + i, h.x0, h.y0, -gr.t, h.x1, h.y1, h.h + 3);
@@ -1187,7 +1210,7 @@
       kasten(-52, -7, zk - 10, -38, 7, zk + 4, mat('#6b6f73'), dreh);       // Gegengewicht
       kasten(-1.5, -1.5, zk + 4, 1.5, 1.5, zk + 26, farbe, dreh);
       dreh.add(tanne(0, 0, zk + 26, 24));   // Weihnachtsbaum oben am Kran (nur im Advent)
-      var seil = kasten(-0.3, -0.3, 0, 0.3, 0.3, 1, mat('#222222'), dreh);
+      var seil = lebt(kasten(-0.3, -0.3, 0, 0.3, 0.3, 1, mat('#222222'), dreh));
       // Last am Haken: je Gewerk ein anderes Ausrüstungsteil unter einer gelben Traverse mit Anschlagseilen
       var last = new T.Group(), teile = {};
       kasten(-7, -0.8, 11.5, 7, 0.8, 12.7, mat('#e0a526'), last);   // Traverse
@@ -1213,11 +1236,11 @@
       });
       var warn = new T.MeshStandardMaterial({ color: '#5a1a10', emissive: '#ff3c28', emissiveIntensity: 0 });
       kasten(-1.5, -1.5, zk + 26, 1.5, 1.5, zk + 28, warn, dreh);
-      g.add(dreh);
+      g.add(buendeln(dreh));
       return { k: k, dreh: dreh, seil: seil, last: last, teile: teile, reich: reich, zk: zk, warn: warn };
     });
     hallenZonen = z;
-    return g;
+    return buendeln(g);
   }
 
   // aus: seitlicher Ausschlag der Last am unteren Ende (quer = entlang y, sonst entlang x)
@@ -1696,11 +1719,12 @@
       var deckPlan = sonnendeckBauen(m, f.sonnendeck, fein);
       if (deckPlan && st.fertig) {   // Leute gibt es nur am fertigen Schiff
         g.userData.deck = deckPlan;
-        if (deckPlan.platz && deckPlan.platz.ball) g.add(deckPlan.platz.ball);
+        if (deckPlan.platz && deckPlan.platz.ball) g.add(lebt(deckPlan.platz.ball));
       }
     }
     if (st.lackiert && sicht >= 1) rumpfDetails(m, us, fein);
-    g.add(zusammenfassen(fein));
+    zusammenfassen(fein).children.slice().forEach(function (o) { g.add(o); });
+    buendeln(g);
     if (st.lackiert && sicht >= 1) schaumBauen(m, g);
     if (st.lackiert && sicht >= 1 && m.name) {
       var hell = new T.Color(far.rumpf), w = m.L * 0.2, yb = M.breite(0.64, 0.6, m.f) * m.B / 2 + 0.4;
@@ -1996,7 +2020,7 @@
       walze(mx, 0, ma.y0 * m.hd, mz1, 0.7, mat('#d8d8d8'), g);
       var radar = kasten(-5, -0.6, -0.6, 5, 0.6, 0.6, mat('#f4f4f4'), g);
       radar.position.set(mx, 0, mz1 - 3);
-      g.userData.radar = radar;
+      g.userData.radar = lebt(radar);
       // Antennen: zwei Funkstäbe, Satellitenkuppel, kleine Rahe mit Signalleuchten
       var weissM = mat('#f4f4f4');
       [-1.6, 1.6].forEach(function (d) { walze(mx - 2, d, mz1 - 1, mz1 + 7, 0.12, weissM, g); });
@@ -2029,15 +2053,75 @@
       sh.vertexShader = 'varying vec3 vPlanke;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlanke = position;');
       sh.fragmentShader = 'varying vec3 vPlanke;\n' + sh.fragmentShader.replace('#include <color_fragment>', [
         '#include <color_fragment>',
-        'float pq = vPlanke.y / 0.9, pr = floor(pq), pl = vPlanke.x / 11.0 + fract(pr * 0.37), pn = smoothstep(0.7, 0.15, fwidth(pq));',
-        'float pt = fract(sin(pr * 12.9 + floor(pl) * 78.2) * 4375.5), pf = max(step(0.9, fract(pq)), step(0.985, fract(pl)));',
+        'float pq = vPlanke.y / 0.5, pr = floor(pq), pl = vPlanke.x / 9.0 + fract(pr * 0.37), pn = smoothstep(0.7, 0.15, fwidth(pq));',
+        'float pt = fract(sin(pr * 12.9 + floor(pl) * 78.2) * 4375.5), pf = max(step(0.9, fract(pq)), step(0.99, fract(pl)));',
         'diffuseColor.rgb *= 1.0 + pn * ((pt - 0.5) * 0.28 - pf * 0.4);'
+      ].join('\n')).replace('#include <emissivemap_fragment>', [   // nachts Lichtinseln der Decklampen (alle 10 Einheiten, siehe liegen)
+        '#include <emissivemap_fragment>',
+        'float insel = 0.5 + 0.5 * cos(vPlanke.x * 0.62832);',
+        'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * (0.16 + 0.34 * insel * insel) * smoothstep(0.6, 0.15, weltWerte.w);'
       ].join('\n'));
     };
     planken.customProgramCacheKey = function () { return 'planken'; };
     return planken;
   }
-  var SCHIRM_GEO = null;
+  // Beckenwasser: Fliesen am Grund (je nach Blickwinkel versetzt, dadurch wirkt es tief), tanzende Lichtnetze, kleine Wellen.
+  // sprudeln: Whirlpool mit Blasen
+  var beckenMats = {};
+  function beckenMat(sprudeln) {
+    var m = beckenMats[sprudeln];
+    if (m) return m;
+    m = beckenMats[sprudeln] = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.09 });
+    m.defines.OHNE_SCHNEE = '';
+    m.onBeforeCompile = function (sh) {
+      sh.vertexShader = 'varying vec3 vBecken; varying vec3 vBlick;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nvBecken = position; vBlick = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;');
+      sh.fragmentShader = 'varying vec3 vBecken; varying vec3 vBlick;\n' + sh.fragmentShader.replace('#include <color_fragment>', [
+        '#include <color_fragment>',
+        'float bt = weltWerte.y; vec2 bq = vBecken.xy; vec3 bv = normalize(vBlick);',
+        'vec2 bw = vec2(cos(bq.x * 1.3 + bt * 1.7) + cos(dot(bq, vec2(0.9, 1.6)) - bt * 2.1), cos(bq.y * 1.5 - bt * 1.4) + cos(dot(bq, vec2(-1.4, 1.1)) + bt * 1.9));',
+        'vec2 grund = bq + bv.xy / max(0.3, -bv.z) * 1.6 + bw * 0.09;',
+        'float nahGenug = smoothstep(0.5, 0.12, max(fwidth(bq.x), fwidth(bq.y)));',
+        'vec2 fl = abs(fract(grund / 0.9) - 0.5); float fuge = smoothstep(0.43, 0.48, max(fl.x, fl.y)) * nahGenug;',
+        'vec2 lp = grund * 0.95 + vec2(sin(grund.y * 1.2 + bt * 0.9), cos(grund.x * 1.1 - bt * 0.8)) * 0.8;',
+        'float netz = pow(1.0 - 0.5 * abs(sin(lp.x + bt * 0.4) + sin(lp.y - bt * 0.3)), 5.0);',
+        'vec3 wasser = mix(vec3(0.05, 0.42, 0.56), vec3(0.13, 0.62, 0.7), 0.5 + 0.5 * sin(grund.x * 0.35 + grund.y * 0.2));',
+        'wasser *= 1.0 - 0.16 * fuge; wasser += vec3(0.2, 0.26, 0.24) * netz * (0.35 + 0.65 * nahGenug);',
+        sprudeln ? 'vec2 bz = bq * 2.6 + bw * 0.5; float blasen = sin(bz.x * 1.9 + bt * 5.0) * sin(bz.y * 2.1 - bt * 4.3) + sin(bz.x * 3.7 - bt * 6.1) * sin(bz.y * 3.3 + bt * 5.2); wasser = mix(wasser, vec3(0.8, 0.9, 0.92), smoothstep(0.1, 1.1, blasen) * 0.75);'
+          : 'float bahn = abs(mod(grund.y + 2.3, 4.6) - 2.3); wasser = mix(wasser, vec3(0.03, 0.16, 0.34), smoothstep(0.24, 0.16, bahn) * 0.7);',   // dunkle Bahnlinien
+        'diffuseColor.rgb = wasser;'
+      ].join('\n')).replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(bw * 0.07, 0.0, 0.0)).xyz);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.55 * smoothstep(0.6, 0.15, weltWerte.w);');   // nachts von unten beleuchtet
+    };
+    m.customProgramCacheKey = function () { return 'becken' + sprudeln; };
+    return m;
+  }
+  // Runder Körper aus einem Profil [[Radius, Höhe], …], außen von unten nach oben
+  function drehkoerper(x, y, z, profil, m, ziel) {
+    var geo = new T.LatheGeometry(profil.map(function (p) { return new T.Vector2(p[0], p[1]); }), profil[0][0] > 1 ? 36 : 9).toNonIndexed();
+    geo.rotateX(Math.PI / 2);
+    var k = setzen(new T.Mesh(glaetten(geo, 50), m), ziel);
+    k.position.set(x, -y, z);
+    return k;
+  }
+  var decklampe = null;
+  // Sonnenschirm aus acht Stoffbahnen, dazwischen leicht durchhängend, mit kurzem Volant. teil 0/1: jede zweite Bahn
+  var SCHIRM = [];
+  function schirmGeo(teil) {
+    if (SCHIRM[teil]) return SCHIRM[teil];
+    var pos = [], idx = [], R = 3.4;
+    for (var p = teil; p < 8; p += 2) for (var i = 0; i <= 6; i++) for (var j = 0; j <= 6; j++) {
+      var ro = Math.min(1, i / 5), w = (p + j / 6) / 8 * 2 * Math.PI, bauch = Math.sin(j / 6 * Math.PI), rr = R * ro * (1 - 0.05 * bauch * ro);
+      pos.push(Math.cos(w) * rr, Math.sin(w) * rr, 0.75 - 1.15 * ro * ro - 0.25 * ro - 0.1 * ro * bauch - (i === 6 ? 0.3 + 0.12 * bauch : 0));
+      if (i < 6 && j < 6) { var a = pos.length / 3 - 1; idx.push(a, a + 7, a + 8, a, a + 8, a + 1); }
+    }
+    var g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    g.userData.geteilt = true;
+    return (SCHIRM[teil] = g);
+  }
   function sonnendeckBauen(m, sd, ziel) {
     var A = m.f.aufbauten, L = m.L, oi = 0;
     A.forEach(function (a, i) { if (a.x1 - a.x0 > 0.3 && a.y1 >= A[oi].y1) oi = i; });
@@ -2063,14 +2147,27 @@
     if (sd.pool !== false) {
       var pm = (groesst[0] + groesst[1]) / 2 * L, pl = Math.min((groesst[1] - groesst[0]) * L * 0.5, 0.09 * L), pb = U.halb(pm) * 0.42;
       pool = [pm - pl / 2, pm + pl / 2, pb];
-      plan.pool = [pool[0], pool[1], pb, z + 1.08];
+      plan.pool = [pool[0], pool[1], pb, z + 0.95];
       plan.sperren.push([pool[0] - 1, pool[1] + 1, -pb - 1, pb + 1], [pool[1] + 1.5, pool[1] + 9.5, -pb * 0.6 - 4, pb * 0.6 + 4]);
-      kasten(pool[0] - 1, -pb - 1, z, pool[1] + 1, pb + 1, z + 1, weiss, ziel);
-      kasten(pool[0], -pb, z + 1, pool[1], pb, z + 1.08, mat('#38b4dd', { roughness: 0.05, metalness: 0.1 }), ziel);
+      // Beckenrand mit blauer Fliesenkante, Wasser etwas tiefer, an den Ecken Leitern aus Edelstahl
+      [[pool[0] - 1, -pb - 1, pool[1] + 1, -pb], [pool[0] - 1, pb, pool[1] + 1, pb + 1], [pool[0] - 1, -pb, pool[0], pb], [pool[1], -pb, pool[1] + 1, pb]].forEach(function (k) {
+        kasten(k[0], k[1], z, k[2], k[3], z + 1.35, weiss, ziel);
+      });
+      [[pool[0], -pb, pool[1], -pb + 0.12], [pool[0], pb - 0.12, pool[1], pb], [pool[0], -pb, pool[0] + 0.12, pb], [pool[1] - 0.12, -pb, pool[1], pb]].forEach(function (k) {
+        kasten(k[0], k[1], z + 0.5, k[2], k[3], z + 1.2, mat('#1d5f96', { roughness: 0.3 }), ziel);
+      });
+      platte(pool[0], -pb, pool[1], pb, z + 0.95, beckenMat(false), ziel);
+      var stahl = mat('#c9d0d5', { metalness: 0.7, roughness: 0.25 });
+      [[pool[0] + 2, 1], [pool[1] - 2, -1]].forEach(function (l) {
+        [-0.45, 0.45].forEach(function (d) {
+          var bogen = [[-0.5, 1.3], [-0.45, 2.6], [0.1, 3.0], [0.55, 2.6], [0.6, 0.7]].map(function (q) { return new T.Vector3(l[0] + d, l[1] * (pb + 0.4 - q[0] - 0.5), z + q[1]); });
+          setzen(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(bogen), 14, 0.08, 7), stahl), ziel);
+        });
+      });
       [-1, 1].forEach(function (sg) {   // Whirlpools vorn neben dem Becken
-        walze(pool[1] + 5.5, sg * pb * 0.6, z, z + 1.2, 4, weiss, ziel);
-        walze(pool[1] + 5.5, sg * pb * 0.6, z + 1.2, z + 1.28, 3.4, mat('#5cc8e8', { roughness: 0.05 }), ziel);
-        plan.whirl.push([pool[1] + 5.5, sg * pb * 0.6, z + 1.28, 2.2]);
+        drehkoerper(pool[1] + 5.5, sg * pb * 0.6, z, [[4, 0], [4.05, 1.2], [3.95, 1.45], [3.7, 1.5], [3.45, 1.45], [3.38, 1.2], [3.38, 0.6]], weiss, ziel);
+        drehkoerper(pool[1] + 5.5, sg * pb * 0.6, z, [[3.4, 1.12], [0, 1.12]], beckenMat(true), ziel);
+        plan.whirl.push([pool[1] + 5.5, sg * pb * 0.6, z + 1.12, 2.2]);
       });
     }
     if (sd.platz && hinten !== groesst && (hinten[1] - hinten[0]) * L > 20) {   // Sportplatz mit Netz achtern
@@ -2098,8 +2195,14 @@
       plan.sperren.push([rx - 6, rx + 6, -6, 6]);
     }
     // Liegen an beiden Rändern, jede dritte mit Schirm
-    if (!SCHIRM_GEO) { SCHIRM_GEO = new T.ConeGeometry(3.3, 1.3, 14); SCHIRM_GEO.rotateX(Math.PI / 2); SCHIRM_GEO.userData.geteilt = true; }
-    var polster = mat('#2f6fb0'), stoff = [mat('#f2c230'), mat('#e2462f'), mat('#f4f2ec')], stab = mat('#8c939a');
+    var zweiseitig = { side: T.DoubleSide, roughness: 0.9 }, polster = mat('#2f6fb0'), stab = mat('#8c939a');
+    var stoff = ['#f2c230', '#e2462f', '#2f8f9a'].map(function (f) { return mat(f, zweiseitig); }), hellStoff = mat('#f6f3ea', zweiseitig);
+    var tuecher = ['#e9e4d4', '#e58a5a', '#7fb8a8', '#d9c24f'].map(function (f) { return mat(f, { roughness: 1 }); });
+    function schirm(x, y, zz, farbe) {
+      walze(x, y, zz, zz + 5.9, 0.13, stab, ziel);
+      [farbe, hellStoff].forEach(function (m, teil) { setzen(new T.Mesh(schirmGeo(teil), m), ziel).position.set(x, -y, zz + 5.3); });
+      drehkoerper(x, y, zz, [[0.75, 0], [0.75, 0.18], [0.15, 0.35], [0, 0.35]], stab, ziel);   // Fuß
+    }
     function liegen(x0, x1, zz, halb, aussen) {
       for (var x = x0 + 2.5; x < x1 - 2; x += 5) {
         if (sport && x > sport[0] - 3 && x < sport[1] + 3) continue;
@@ -2112,16 +2215,28 @@
           var lehne = kasten(x - 0.75, yy - 0.9, zz, x + 0.75, yy + 0.9, zz + 0.25, polster, ziel);   // Rückenlehne, schräg nach außen
           lehne.position.set(x, -(yy + sg * 1.1), zz + 1.3);
           lehne.rotation.x = -sg * 0.5;
-          plan.liegen.push({ x: x, y: -(yy + sg * 0.3), z: zz + 0.9 });
+          var tuch = zufall(x * 1.7 + yy);   // auf manchen Liegen liegt ein Handtuch
+          if (tuch < 0.55) {
+            kasten(x - 0.6, yy - 1.75, zz + 0.88, x + 0.6, yy + 1.75, zz + 0.95, tuecher[Math.floor(tuch * 7.2)], ziel);
+            var kopfteil = kasten(x - 0.6, yy - 0.8, zz, x + 0.6, yy + 0.8, zz + 0.06, tuecher[Math.floor(tuch * 7.2)], ziel);
+            kopfteil.position.set(x, -(yy + sg * 1.05), zz + 1.46);
+            kopfteil.rotation.x = -sg * 0.5;
+          }
+          plan.liegen.push({ x: x, y: -(yy + sg * 0.3), z: zz + 0.94 });
           if (++n % 3 === 0) {
-            walze(x + 2.4, yy - sg * 0.6, zz, zz + 5.2, 0.16, stab, ziel);
-            var sch = setzen(new T.Mesh(SCHIRM_GEO, stoff[(n / 3) % 3]), ziel);
-            sch.position.set(x + 2.4, -(yy - sg * 0.6), zz + 5.5);
+            schirm(x + 2.4, yy - sg * 0.6, zz, stoff[(n / 3) % 3]);
           }
         });
       }
     }
     frei.forEach(function (fr) { liegen(fr[0] * L, fr[1] * L, z + 0.12, U.halb, 4.6); });
+    if (!decklampe) decklampe = lampenMat('#ffd9a0');
+    for (var lx = Math.ceil(frei[0][0] * L / 10) * 10; lx < frei[frei.length - 1][1] * L; lx += 10) [-1, 1].forEach(function (sg) {   // Lampen an der Reling
+      var ly = sg * (U.halb(lx) - 1.6);
+      if (Math.abs(ly) < 4) return;
+      walze(lx, ly, z, z + 4.4, 0.09, weiss, ziel);
+      drehkoerper(lx, ly, z + 4.3, [[0.1, 0], [0.42, 0.25], [0.42, 0.5], [0.1, 0.75], [0, 0.75]], decklampe, ziel);
+    });
     // Heckterrassen: wo der nächste Aufbau weiter vorn beginnt, ist achtern ein offenes Deck
     var terrassen = [];
     A.forEach(function (b, j) {
@@ -2140,6 +2255,35 @@
       plan.sperren.push([sc.x0 * L, sc.x1 * L, yc - bw, yc + bw]);
     });
     if (m.f.mast && m.f.mast.y0 <= a.y1 + 0.01) plan.sperren.push([m.f.mast.x * L - 1, m.f.mast.x * L + 1, -1, 1]);
+    // Bar mit Hockern rundherum in einer Lücke der Deckmitte, wenn Platz genug ist: möglichst nah am Becken
+    var luecke = null, von = plan.orte[0].x0;
+    plan.sperren.filter(function (s) { return s[2] < 6 && s[3] > -6; }).sort(function (p, q) { return p[0] - q[0]; }).concat([[plan.orte[0].x1]]).forEach(function (s) {
+      if (s[0] - von > 16 && (!luecke || !pool || s[0] <= pool[0])) luecke = [von, s[0]];
+      von = Math.max(von, s[1] || 0);
+    });
+    if (luecke) barBauen((luecke[0] + luecke[1]) / 2);
+    function barBauen(bx) {
+      var bz = z + 0.12, holzBar = mat('#7a4f30', { roughness: 0.6 }), platteBar = mat('#efe9dc', { roughness: 0.3 }), k;
+      drehkoerper(bx, 0, bz, [[3.2, 0], [3.2, 2.5], [2.5, 2.5], [2.5, 0]], holzBar, ziel);
+      drehkoerper(bx, 0, bz, [[2.3, 2.5], [3.65, 2.5], [3.72, 2.62], [3.65, 2.74], [2.3, 2.74], [2.3, 2.5]], platteBar, ziel);   // Theke
+      for (k = 0; k < 12; k++) drehkoerper(bx + Math.cos(k * 0.5236) * 3.45, Math.sin(k * 0.5236) * 3.45, bz + 5.75, [[0.05, 0], [0.2, 0.15], [0.2, 0.3], [0, 0.45]], decklampe, ziel);   // Lichterkette am Dachrand
+      for (k = 0; k < 4; k++) walze(bx + Math.cos(k * 1.571 + 0.785) * 2.5, Math.sin(k * 1.571 + 0.785) * 2.5, bz, bz + 6.6, 0.13, weiss, ziel);
+      [stoff[2], hellStoff].forEach(function (s, teil) {   // Dach wie ein großer, flacher Schirm
+        var d = setzen(new T.Mesh(schirmGeo(teil), s), ziel);
+        d.position.set(bx, 0, bz + 7.4); d.scale.set(1.12, 1.12, 1.1);
+      });
+      plan.bar = { x: bx, z: bz, hocker: [] };
+      for (k = 0; k < 10; k++) {
+        var w = k / 10 * 2 * Math.PI, hx = bx + Math.cos(w) * 4.75, hy = Math.sin(w) * 4.75;
+        drehkoerper(hx, -hy, bz, [[0.5, 0], [0.5, 0.08], [0.1, 0.16], [0.1, 1.55], [0.5, 1.6], [0.55, 1.72], [0.45, 1.82], [0, 1.84]], k % 2 ? stab : holzBar, ziel);
+        plan.bar.hocker.push([hx, hy, w + Math.PI]);
+      }
+      for (k = 0; k < 9; k++) {   // Gläser und Flaschen auf der Theke
+        w = k * 0.698 + 0.2;
+        drehkoerper(bx + Math.cos(w) * 3.1, Math.sin(w) * 3.1, bz + 2.74, k % 3 ? [[0.1, 0], [0.16, 0.45], [0, 0.4]] : [[0.13, 0], [0.13, 0.5], [0.05, 0.7], [0.05, 0.9], [0, 0.9]], mat(['#3f7f4a', '#f2c9a0', '#e9803a'][k % 3], { roughness: 0.15 }), ziel);
+      }
+      plan.sperren.push([bx - 5.4, bx + 5.4, -5.4, 5.4]);
+    }
     return plan;
   }
 
@@ -2681,6 +2825,7 @@
     // Ultra: zweite, grobe Schattenkarte für die Ferne (leuchtet nicht selbst, siehe Kaskaden in render-3d-effekte.js)
     licht.fern = new T.DirectionalLight('#ffffff', 0);
     licht.fern.castShadow = false;
+    licht.fern.shadow.autoUpdate = false;   // siehe bildZeichnen
     licht.fern.shadow.mapSize.set(4096, 4096);
     var fc = licht.fern.shadow.camera;
     fc.left = -1500; fc.right = 1500; fc.top = 1500; fc.bottom = -1500; fc.near = 10; fc.far = 7000;
@@ -3006,10 +3151,14 @@
     return [R.LI + (tmp.x + 1) / 2 * R.W, (1 - tmp.y) / 2 * R.H];
   }
   // Lichtschein auf der 2D-Fläche, kleiner in der Ferne. r: Größe in der Startansicht
+  var strahl = new T.Ray(), tmp2 = new T.Vector3();
   function lichtPunkt(x, y, z, r, farbe) {
     var q = bild(x, y, z);
     if (!q) return;
     var d = kamera.position.distanceTo(tmp.set(x, -y, z || 0));
+    // Liegt ein Schiff davor, scheint das Licht nicht hindurch
+    strahl.origin.copy(kamera.position); strahl.direction.copy(tmp).sub(kamera.position).normalize();
+    if (zonen.some(function (zo) { return /^schiff/.test(zo.id) && !zo.box.containsPoint(tmp) && strahl.intersectBox(zo.box, tmp2) && tmp2.distanceTo(kamera.position) < d; })) return;
     I.licht({ x: q[0], y: q[1], r: I.klemm(r * kam.start.ab / d, r * 0.2, r * 2), farbe: farbe });
   }
   function treffer(bx, by) {
@@ -3168,7 +3317,7 @@
   var nachAus = false;
   // Grafikstufe aus den Einstellungen (0 niedrig, 1 mittel, 2 hoch, 3 ultra): Auflösung, Schatten, Nachbearbeitung.
   // Ultra nur am PC (auf Handys gilt dort Hoch): Spiegelung im Wasser, Kaskaden-Schatten, Kantenglättung, mehr Bildpunkte.
-  var grafik = -1;
+  var grafik = -1, bildNr = 0;
   function grafikStufe() {
     var e = WT.Main && WT.Main.einstellungen && WT.Main.einstellungen(), g = e && e.grafik != null ? e.grafik : 3;
     var fein = renderer.capabilities.maxTextureSize >= 8192 && !(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
@@ -3187,6 +3336,8 @@
   }
   function bildZeichnen() {
     renderer.shadowMap.needsUpdate = true;
+    bildNr++;
+    licht.fern.shadow.needsUpdate = bildNr % 2 === 1;   // ferne Schatten nur in jedem zweiten Bild, das sieht man nicht
     if (E) E.spiegeln(renderer, welt3, kamera, bogen ? wasserTeile.concat(bogen) : wasserTeile, M.WZ + gezeit(), grafik === 3 ? 0.5 : 0);   // Regenbogen nicht spiegeln
     if (WT.Nach3D && !nachAus && grafik > 0) {
       try {
@@ -3238,7 +3389,7 @@
     intern: { V: V, kasten: kasten, platte: platte, walze: walze, prisma: prisma, mat: mat, jahresMat: jahresMat, BM: BM,
       EINHEIT: EINHEIT, KUGEL: KUGEL, rundForm: rundForm, glaetten: glaetten, lampenMat: lampenMat, fensterMat: fensterMat, gebaeude: gebaeude, zufall: zufall,
       zone: zone, bild: bild, lichtPunkt: lichtPunkt, schiffBauen: schiffBauen, wellenKarte: wellenKarte,
-      welt3: function () { return welt3; }, kamera: function () { return kamera; }, deckSchiffe: function () { return deckSchiffe; }, winter: function () { return winter; }, nass: function () { return nass; }, lampen: function () { return lampen; }, hindernisse: function () { return hindernis; },
+      buendeln: buendeln, lebt: lebt, welt3: function () { return welt3; }, kamera: function () { return kamera; }, deckSchiffe: function () { return deckSchiffe; }, winter: function () { return winter; }, nass: function () { return nass; }, lampen: function () { return lampen; }, hindernisse: function () { return hindernis; },
       imDock: function () { return imDock; }, amKai: function () { return amKai; }, taufeOrt: taufeOrt, gezeit: gezeit, kraene: function () { return kraene; },
       himmel: function () { return { sonne: sonneJetzt, sonnenFarbe: licht.sonne.color, dunst: welt3.fog.color, fern: welt3.fog.far }; } } };
 })(typeof window !== 'undefined' ? window : globalThis);

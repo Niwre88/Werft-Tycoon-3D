@@ -17,9 +17,10 @@
   /* ---------- Körper bauen --------------------------------------------------- */
   // Körperteile, gleiche Nummern wie im Shader
   var RUMPF = 0, KOPF = 1, HAAR = 2, LANGHAAR = 3, HELM = 4, HUT = 5, AUGE = 6, BEIN_L = 7, BEIN_R = 8, SCHUH_L = 9, SCHUH_R = 10,
-    ARM_L = 11, ARM_R = 12, ROCK = 13;
+    ARM_L = 11, ARM_R = 12, ROCK = 13, REIF = 14;
   // Was eine Person trägt (Summe dieser Werte)
-  var KURZARM = 1, KURZHOSE = 2, MIT_HELM = 4, LANG = 8, MIT_ROCK = 16, MIT_HUT = 32, STREIFEN = 64, FRAU = 128, BADE = 256;
+  var KURZARM = 1, KURZHOSE = 2, MIT_HELM = 4, LANG = 8, MIT_ROCK = 16, MIT_HUT = 32, STREIFEN = 64, FRAU = 128, BADE = 256,
+    KIND = 512, MIT_REIF = 1024, BRILLE = 2048, RINGEL = 4096;
   var HUEFTE = 0.52, KNIE = 0.285, SCHULTER = 0.805, ELLBOGEN = 0.645;
 
   // Glatte Kurve durch Stützwerte (Catmull-Rom), t von 0 bis Anzahl − 1
@@ -96,6 +97,8 @@
       if (fein) ei(s, l ? ARM_L : ARM_R, 0.027, ya * 1.06, 0.452, 0.008, 0.008, 0.02, 6);   // Daumen
     });
     schlauch(s, ROCK, [[0.6, 0, 0, 0.056, 0.078], [0.54, -0.002, 0, 0.074, 0.095], [0.44, 0, 0, 0.092, 0.108], [0.33, 0, 0, 0.108, 0.12], [0.331, 0, 0, 0.1, 0.112], [0.42, 0, 0, 0.05, 0.06]], n, r);
+    schlauch(s, REIF, [[0.71, 0, 0, 0.1, 0.12], [0.69, 0, 0, 0.14, 0.16], [0.71, 0, 0, 0.18, 0.2], [0.735, 0, 0, 0.19, 0.21], [0.76, 0, 0, 0.18, 0.2],
+      [0.78, 0, 0, 0.14, 0.16], [0.76, 0, 0, 0.1, 0.12]], n, fein ? 20 : 10);   // Schwimmreif
     var g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(s.pos, 3));
     g.setAttribute('teil', new T.Float32BufferAttribute(s.teil, 1));
@@ -125,8 +128,9 @@
     '}',
     'void mensch(inout vec3 p, inout vec3 n) {',
     '  int t = int(teil + 0.5); float z = p.z;',
-    '  bool weg = (t == 2 && traegt(32.0)) || (t == 3 && !traegt(8.0)) || (t == 4 && !traegt(4.0)) || (t == 5 && !traegt(32.0)) || (t == 13 && !traegt(16.0));',
+    '  bool weg = (t == 2 && traegt(32.0)) || (t == 3 && !traegt(8.0)) || (t == 4 && !traegt(4.0)) || (t == 5 && !traegt(32.0)) || (t == 13 && !traegt(16.0)) || (t == 14 && !traegt(1024.0));',
     '  if (weg) { p = vec3(0.0, 0.0, 0.6); return; }',
+    '  if (traegt(512.0) && t >= 1 && t <= 6) p = vec3(p.xy * 1.3, (p.z - 0.86) * 1.3 + 0.86);',   // Kind: größerer Kopf
     '  if (traegt(128.0)) {',   // Frau: schmalere Schultern und Taille, breitere Hüfte, Brust
     '    if (t == 0) { p.y *= 1.0 + 0.07 * smoothstep(0.6, 0.52, z) - 0.13 * smoothstep(0.55, 0.63, z) * smoothstep(0.73, 0.65, z) - 0.1 * smoothstep(0.72, 0.8, z);',
     '      p.x *= 1.0 - 0.1 * smoothstep(0.55, 0.63, z) * smoothstep(0.7, 0.65, z); p.x += step(0.0, p.x) * 0.02 * smoothstep(0.69, 0.735, z) * smoothstep(0.785, 0.745, z) * smoothstep(0.1, 0.04, abs(p.y)); }',
@@ -145,7 +149,7 @@
     '      float a = aLage.z * v, c = cos(a), s = sin(a); p -= vec3(0.0, v * 0.112, 0.805);',
     '      p = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c) + vec3(0.0, v * 0.112, 0.805); n = vec3(n.x, n.y * c - n.z * s, n.y * s + n.z * c);',
     '      dreh(p, n, 0.805, l ? aArm.x : aArm.y);',
-    '    } else if (t >= 1) {',
+    '    } else if (t >= 1 && t != 14) {',
     '      float c = cos(aLage.y), s = sin(aLage.y); p.xy = mat2(c, s, -s, c) * p.xy; n.xy = mat2(c, s, -s, c) * n.xy;',
     '      dreh(p, n, 0.86, aLage.x * (aLage.x < -0.5 ? 0.35 : 0.6));',   // Kopf bleibt aufrechter als der Rücken
     '    }',
@@ -166,10 +170,12 @@
     '    if (z > kragen) return haut;',
     '    if (bade) return frau ? (z > 0.775 ? haut : hose) : (z > 0.56 ? haut : hose);',
     '    if (traegt(64.0) && ((z > 0.625 && z < 0.65) || (z > 0.715 && z < 0.74))) return vec3(0.75, 0.78, 0.7);',   // Reflexstreifen
-    '    return z < 0.55 && !traegt(16.0) ? hose : oben;',
+    '    if (z < 0.55 && !traegt(16.0)) return hose;',
+    '    return traegt(4096.0) && mod(z * 45.0, 2.0) < 1.0 ? vec3(0.84, 0.83, 0.8) : oben;',
     '  }',
     '  if (t == 1) {',   // Gesicht: Lippen und Augenbrauen, nur vorn
     '    float vorn = step(0.035, vRuhe.x), ay = abs(vRuhe.y);',
+    '    if (traegt(2048.0) && vorn > 0.5 && abs(z - 0.936) < 0.0095 - 0.006 * step(ay, 0.006) && ay < 0.043) return vec3(0.015, 0.014, 0.016);',   // Sonnenbrille
     '    float lippe = vorn * smoothstep(1.0, 0.6, length(vec2(ay / 0.019, (z - 0.886 - ay * ay * 13.0) / 0.0055)));',
     '    float braue = vorn * smoothstep(1.0, 0.6, length(vec2((ay - 0.023) / 0.0135, (z - 0.951 + (ay - 0.02) * 0.05 + ay * ay * 2.0) / 0.0036)));',
     '    return mix(mix(haut, haut * vec3(0.72, 0.42, 0.4), lippe * 0.8), (traegt(4.0) ? vec3(0.06, 0.04, 0.03) : haar * 0.6), braue * 0.75);',
@@ -177,11 +183,13 @@
     '  if (t == 2) return traegt(4.0) ? vec3(0.06, 0.04, 0.03) : haar;',
     '  if (t == 3 || t == 4) return haar;',
     '  if (t == 5) return z > 0.966 && z < 0.98 ? oben : vec3(0.72, 0.55, 0.3);',
+    '  if (t == 6 && traegt(2048.0)) return vec3(0.015, 0.014, 0.016);',
+    '  if (t == 14) return mod(floor(atan(vRuhe.y, vRuhe.x) * 1.2733 + 8.0), 2.0) < 1.0 ? oben : vec3(0.86, 0.85, 0.82);',
     '  if (t == 6) return length(vec2(abs(vRuhe.y) - 0.0215, z - 0.935)) < 0.0052 ? vec3(0.03, 0.02, 0.015) : vec3(0.75, 0.73, 0.7);',
     '  if (t == 7 || t == 8) { float saum = bade ? (frau ? 0.5 : 0.41) : (traegt(16.0) ? 0.5 : (traegt(2.0) ? 0.345 : 0.0));',
     '    if (traegt(64.0) && z > 0.15 && z < 0.175) return vec3(0.75, 0.78, 0.7); return z < saum ? haut : hose; }',
     '  if (t == 9 || t == 10) return bade ? haut : (traegt(2.0) || traegt(16.0) ? vec3(0.62, 0.58, 0.5) : vec3(0.035, 0.03, 0.028));',
-    '  if (t == 11 || t == 12) { if (z < 0.487 || bade) return haut; return traegt(1.0) && z < 0.715 ? haut : oben; }',
+    '  if (t == 11 || t == 12) { if (z < 0.487 || bade) return haut; if (traegt(1.0) && z < 0.715) return haut; return traegt(4096.0) && mod(z * 45.0, 2.0) < 1.0 ? vec3(0.84, 0.83, 0.8) : oben; }',
     '  return oben;',
     '}'
   ].join('\n');
@@ -223,8 +231,8 @@
   var JACKEN = ['#7a2f2a', '#26415e', '#3d4a3a', '#51483f', '#b58a2c', '#5b3b5e', '#20252b'];
   // art: 'arbeit' (Overall mit Reflexstreifen und Helm), 'alltag', 'urlaub', 'bade', 'winter'. oben/kopf: feste Farben.
   var personen = {};
-  function person(nr, art, oben, kopf) {
-    var key = nr + '|' + art + '|' + oben + '|' + kopf, p = personen[key];
+  function person(nr, art, oben, kopf, kind) {
+    var key = nr + '|' + art + '|' + oben + '|' + kopf + '|' + kind, p = personen[key];
     if (p) return p;
     function z(k) { return zufall(nr * 7.13 + k * 3.7 + art.length); }
     var frau = z(1) < (art === 'arbeit' ? 0.2 : 0.5), t = frau ? FRAU : 0, stoff = oben || aus(art === 'winter' ? JACKEN : BUNT, z(4)), hose = aus(HOSEN, z(5));
@@ -239,8 +247,14 @@
     }
     if (art === 'alltag') { if (z(8) < 0.4) t += KURZARM; if (frau && z(7) < 0.25) t += MIT_ROCK; }
     if (art === 'bade') { t += BADE; hose = aus(BUNT, z(5)); }
+    if ((art === 'urlaub' || art === 'bade') && z(12) < 0.35) t += BRILLE;
+    if ((art === 'urlaub' || art === 'alltag') && !(t & MIT_ROCK) && z(13) < 0.25) t += RINGEL;
+    if (kind) {
+      t = (t & ~(FRAU | BRILLE)) | KIND;
+      if (art === 'bade' && z(14) < 0.6) t |= MIT_REIF;
+    }
     if (kopf) { t += MIT_HELM; haar = kopf; t = t & ~LANG; }
-    p = personen[key] = { farben: [zahl(aus(HAUT, Math.pow(z(2), 1.5))), zahl(stoff), zahl(hose), zahl(haar)], trage: t, gross: (frau ? 0.95 : 1.02) + (z(10) - 0.5) * 0.08 };
+    p = personen[key] = { farben: [zahl(aus(HAUT, Math.pow(z(2), 1.5))), zahl(stoff), zahl(hose), zahl(haar)], trage: t, gross: kind ? 0.56 + z(10) * 0.14 : (frau ? 0.95 : 1.02) + (z(10) - 0.5) * 0.08 };
     return p;
   }
 
@@ -287,9 +301,13 @@
       setzeH(1.52 + bein, 1.5, bein * 2, 0.02, 0.25, 0.3, 0.3, 0.5, -1.1, Math.sin(t * 0.2 + nr) * 0.4, 0.16, -HUEFTE + 0.05);
       if (zufall(nr + 0.1) < 0.4) { h[4] = h[5] = 1.0; h[6] = h[7] = 1.1; h[10] = 0; }   // liest
     },
+    sitzen: function (t, nr) {   // auf dem Barhocker, ein Arm auf der Theke, die andere Hand am Glas
+      var trinkt = Math.max(0, Math.sin(t * 0.4 + nr * 2.3) - 0.6) * 2.5;
+      setzeH(1.25, 1.15, 1.0, 0.9, 0.75, 0.7 + trinkt * 0.3, 0.8, 0.8 + trinkt * 1.1, 0.12, Math.sin(t * 0.5 + nr * 1.9) * 0.7, 0.12, 0);
+    },
     schwimmen: function (t, nr) {   // Brustschwimmen; Hüfte auf Höhe 0 (Wasserlinie)
       var s = Math.sin(t * 2.2 + nr), z = Math.max(0, s);
-      setzeH(-0.1 + z * 0.5, -0.1 + z * 0.5, z * 1.2, z * 1.2, 2.5 - z * 0.9, 2.5 - z * 0.9, z * 1.3, z * 1.3, 1.35, 0, 0.1 + Math.max(0, -s) * 0.8, -HUEFTE - 0.03);
+      setzeH(-1.5 + z * 0.12, -1.56 + z * 0.2, 0.05 + z * 0.2, 0.1 + z * 0.1, 2.6 - z * 0.9, 2.6 - z * 0.9, z * 1.3, z * 1.3, 1.42, 0, 0.1 + Math.max(0, -s) * 0.8, -HUEFTE - 0.015);
     },
     baden: function (t, nr) {   // steht bis zur Brust im Wasser
       var s = Math.sin(t * 1.3 + nr * 2);
@@ -367,7 +385,7 @@
   /* ---------- Leben auf dem Sonnendeck ------------------------------------------------
      deck (aus sonnendeckBauen in render-3d.js), Maße auf dem Schiff, x zum Bug:
      rand (Streifen für Liegen am Deckrand), orte [{x0, x1, z, halb(x)}], sperren [[x0, x1, y0, y1]], pool [x0, x1, halbe Breite, Wasserhöhe], whirl [[x, y, z, Abstand]], liegen [{x, y, z}],
-     platz {x0, x1, b, z, ball}, anzahl. Wer geht, sucht sich ein Ziel, geht um Becken und andere Leute herum und bleibt dort
+     platz {x0, x1, b, z, ball}, bar {x, z, hocker [[x, y, Blickrichtung]]}, anzahl. Wer geht, sucht sich ein Ziel, geht um Becken und andere Leute herum und bleibt dort
      etwas stehen. lage: hell 0..1, nass, kalt. */
   var GROSS = 3.8, GEHEN = 2.9;   // Höhe und Tempo auf dem Schiff (etwas größer als maßstäblich, damit man sie sieht)
   function frei(deck, o, x, y) {
@@ -385,52 +403,75 @@
     for (var i = 1; i <= 16; i++) if (!frei(deck, o, x0 + (x1 - x0) * i / 16, y0 + (y1 - y0) * i / 16)) return false;
     return true;
   }
-  // Ecken um Becken, Schornsteine und Sportplatz: darüber führen die Wege, wenn es geradeaus nicht geht
+  // Ecken um Becken, Schornsteine und Sportplatz: darüber führen die Wege, wenn es geradeaus nicht geht.
+  // Welche Ecken einander sehen, wird einmal je Deck berechnet.
   function ecken(deck, o) {
     if (o.ecken) return o.ecken;
-    o.ecken = [];
+    var E = o.ecken = [];
     if (!o.terrasse) deck.sperren.forEach(function (s) {
-      [[s[0] - 1.6, s[2] - 1.6], [s[0] - 1.6, s[3] + 1.6], [s[1] + 1.6, s[2] - 1.6], [s[1] + 1.6, s[3] + 1.6]].forEach(function (e) { if (frei(deck, o, e[0], e[1])) o.ecken.push(e); });
+      [[s[0] - 1.6, s[2] - 1.6], [s[0] - 1.6, s[3] + 1.6], [s[1] + 1.6, s[2] - 1.6], [s[1] + 1.6, s[3] + 1.6]].forEach(function (e) { if (frei(deck, o, e[0], e[1])) E.push({ p: e, nach: [] }); });
     });
-    return o.ecken;
+    E.forEach(function (a) { E.forEach(function (b) { if (a !== b && sicht(deck, o, a.p, b.p)) a.nach.push(b); }); });
+    return E;
   }
-  function wegSuchen(deck, o, von, nach) {   // Breitensuche über die Ecken, Ergebnis: Punkte nacheinander
-    function sicht(a, b) { return wegFrei(deck, o, a[0], a[1], b[0], b[1]); }
-    if (sicht(von, nach)) return [nach];
-    var E = ecken(deck, o), woher = E.map(function () { return null; }), reihe = [];
-    E.forEach(function (e, i) { if (sicht(von, e)) { woher[i] = -1; reihe.push(i); } });
-    while (reihe.length) {
-      var i = reihe.shift();
-      if (sicht(E[i], nach)) {
+  function sicht(deck, o, a, b) { return wegFrei(deck, o, a[0], a[1], b[0], b[1]); }
+  function weit(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+  // Kürzester Weg über die Ecken (Dijkstra). Eine zufällige Lieblingsseite verteilt die Leute auf Backbord und Steuerbord.
+  function wegSuchen(deck, o, von, nach) {
+    if (sicht(deck, o, von, nach)) return [nach];
+    var seite = Math.random() < 0.5 ? -1 : 1, offen = [], E = ecken(deck, o);
+    E.forEach(function (e) { e.vor = null; e.fertig = false; e.d = sicht(deck, o, von, e.p) ? weit(von, e.p) : Infinity; if (e.d < Infinity) offen.push(e); });
+    while (offen.length) {
+      offen.sort(function (a, b) { return b.d - a.d; });
+      var e = offen.pop();
+      if (e.fertig) continue;
+      e.fertig = true;
+      if (sicht(deck, o, e.p, nach)) {
         var weg = [nach];
-        for (var k = i; k >= 0; k = woher[k]) weg.unshift(E[k]);
+        for (; e; e = e.vor) weg.unshift(e.p);
         return weg;
       }
-      E.forEach(function (e, j) { if (woher[j] === null && sicht(E[i], e)) { woher[j] = i; reihe.push(j); } });
+      e.nach.forEach(function (n) {
+        var d = e.d + weit(e.p, n.p) * (n.p[1] * seite > 0 ? 1 : 1.6);
+        if (d < n.d) { n.d = d; n.vor = e; offen.push(n); }
+      });
     }
     return null;
   }
+  // Ziel dort, wo gerade wenig los ist
   function neuesZiel(deck, l) {
-    for (var i = 0; i < 5; i++) {
-      var z = platzSuchen(deck, l.o), weg = z && Math.hypot(z[0] - l.x, z[1] - l.y) > 5 && wegSuchen(deck, l.o, [l.x, l.y], z);
-      if (weg) { l.weg = weg; l.ziel = weg.shift(); return; }
+    var best = null, voll = Infinity;
+    for (var i = 0; i < 4; i++) {
+      var z = platzSuchen(deck, l.o);
+      if (!z || weit(z, [l.x, l.y]) < 5) continue;
+      var n = deck.leute.filter(function (a) { return a !== l && a.x != null && (Math.hypot(a.x - z[0], a.y - z[1]) < 8 || (a.ende && weit(a.ende, z) < 8)); }).length;
+      if (n < voll) { voll = n; best = z; }
     }
+    var weg = best && wegSuchen(deck, l.o, [l.x, l.y], best);
+    if (weg) { l.ende = best; l.weg = weg; l.ziel = weg.shift(); return; }
     l.ziel = null; l.pause = 1 + Math.random() * 2;
   }
   function deckBesetzen(deck, nr0) {
     var leute = deck.leute = [], gesamt = deck.orte.reduce(function (a, o) { return a + o.x1 - o.x0; }, 0);
-    var liegen = deck.liegen.slice(), i;
+    var liegen = deck.liegen.slice(), i, bad = 0, hocker = deck.bar ? deck.bar.hocker.slice() : [];
     function ortWahl() {
       var r = Math.random() * gesamt;
       for (var k = 0; k < deck.orte.length; k++) { if (r < deck.orte[k].x1 - deck.orte[k].x0) return deck.orte[k]; r -= deck.orte[k].x1 - deck.orte[k].x0; }
       return deck.orte[0];
     }
     if (deck.platz) for (i = 0; i < 4; i++) leute.push({ art: 'spiel', nr: nr0 + 900 + i, seite: i < 2 ? -1 : 1, quer: i % 2 ? 0.5 : -0.5 });
+    if (deck.bar) leute.push({ art: 'wirt', nr: nr0 + 950 });
     for (i = 0; i < deck.anzahl; i++) {
       var q = i % 20, l = { nr: nr0 + i, pause: Math.random() * 4, phase: Math.random() * 6, w: Math.random() * 6 }, p;
       if (q < 4 && liegen.length) { l.art = 'liege'; l.l = liegen.splice(Math.floor(Math.random() * liegen.length), 1)[0]; leute.push(l); continue; }
       if (q === 4 && deck.whirl.length) { l.art = 'whirl'; l.l = deck.whirl[i % deck.whirl.length]; l.w = i * 1.9; leute.push(l); continue; }
-      if (q < 8 && deck.pool) { l.art = 'bad'; l.x = Math.random(); l.y = Math.random() * 2 - 1; l.schwimmt = q === 5; leute.push(l); continue; }
+      if (q < 8 && deck.pool) {
+        l.art = 'bad'; bad++; l.schwimmt = q === 5; l.kind = q === 7;
+        l.bx = (0.5 + bad * 0.7549) % 1;   // gleichmäßig verteilt, damit sich niemand überdeckt
+        l.by = l.schwimmt ? 0.35 + Math.floor(i / 20) % 4 * 0.2 : (0.5 + bad * 0.5698) % 1 * 1.15 - 0.95;   // Schwimmer haben eigene Bahnen
+        leute.push(l); continue;
+      }
+      if (q > 17 && hocker.length) { l.art = 'bar'; l.l = hocker.splice(Math.floor(Math.random() * hocker.length), 1)[0]; leute.push(l); continue; }
       l.o = ortWahl();
       if (q < 10) {   // an der Reling, Blick aufs Wasser
         l.art = 'reling'; l.s = i % 2 ? 1 : -1; l.x = l.o.x0 + 2 + Math.random() * (l.o.x1 - l.o.x0 - 4); l.y = l.s * (l.o.halb(l.x) - 1.5);
@@ -441,6 +482,8 @@
       if (!p) continue;
       l.x = p[0]; l.y = p[1]; l.art = 'geht';
       leute.push(l);
+      if (q === 17) l.kind = true;   // Kind läuft allein herum, rennt auch mal
+      if (q === 15 || q === 16) leute.push({ art: 'mit', mit: l, kind: q === 16, seite: i % 40 < 20 ? 1 : -1, nr: l.nr + 500, x: l.x, y: l.y - 0.5, o: l.o, w: l.w, phase: 0 });   // Paar oder Kind an der Seite
       if (q === 10 || q === 11) {   // Grüppchen: zwei, drei Leute im Gespräch
         l.art = 'gruppe'; l.w = Math.random() * 6;
         for (var k = 1; k < 2 + q % 2; k++) {
@@ -473,7 +516,7 @@
     if (d < 0.6) { l.ziel = null; l.pause = Math.random() < 0.5 ? 0.1 : 2 + Math.random() * 7; return; }
     dx /= d; dy /= d;
     deck.leute.forEach(function (a) {   // anderen ausweichen: rechts vorbei
-      if (a === l || a.o !== l.o || a.x == null) return;
+      if (a === l || a.o !== l.o || a.x == null || a.mit === l || a.art === 'spiel') return;
       var ax = a.x - l.x, ay = a.y - l.y, ab = Math.hypot(ax, ay);
       if (ab > 3.6 || ab < 0.01) return;
       var k = (3.6 - ab) / 3.6 * 1.5;
@@ -487,8 +530,23 @@
       if (!frei(deck, l.o, nx, ny)) { neuesZiel(deck, l); return; }
       l.w = winkelZu(l.w, Math.atan2(l.ziel[1] - l.y, l.ziel[0] - l.x), dt * 8);
     }
-    l.phase += schritte(Math.hypot(nx - l.x, ny - l.y), GROSS);
+    l.phase += schritte(Math.hypot(nx - l.x, ny - l.y), GROSS * (l.kind ? 0.63 : 1));
+    if (!l.spur) l.spur = [];
+    if (!l.spur.length || weit(l.spur[0], [nx, ny]) > 1) { l.spur.unshift([nx, ny]); l.spur.length = Math.min(l.spur.length, 14); }
     l.x = nx; l.y = ny; l.tempo = tempo;
+  }
+  // Wer zu jemandem gehört, geht neben ihm her; wird es eng, auf seiner Spur hinterher
+  function mitgehen(deck, l, dt) {
+    var f = l.mit, spur = f.spur || [], hier = [l.x, l.y], z = [f.x - Math.sin(f.w) * l.seite * 1.9, f.y + Math.cos(f.w) * l.seite * 1.9];
+    if (!sicht(deck, l.o, hier, z)) z = spur.filter(function (p, i) { return i > 1 && sicht(deck, l.o, hier, p); })[0] || hier;
+    var d = weit(hier, z), v = d > (f.tempo > 0 ? 0.1 : 0.7) ? Math.min(d, Math.min(GEHEN * 1.6, (f.tempo || 1.5) * 0.7 + d * 0.9) * dt) : 0;
+    l.tempo = v / Math.max(dt, 1e-3);
+    if (v > 0) {
+      var dx = (z[0] - l.x) / d, dy = (z[1] - l.y) / d;
+      if (frei(deck, l.o, l.x + dx * v, l.y + dy * v)) { l.x += dx * v; l.y += dy * v; }
+      l.phase += schritte(v, GROSS * (l.kind ? 0.63 : 1));
+      l.w = winkelZu(l.w, d > 0.8 ? Math.atan2(dy, dx) : f.w, dt * 5);
+    } else l.w = winkelZu(l.w, Math.atan2(f.y - l.y, f.x - l.x), dt * 2);   // stehen: einander ansehen
   }
   function spielen(deck, l, t, dt, s, basis) {   // zwei gegen zwei, der Ball fliegt übers Netz
     var P = deck.platz, mitte = (P.x0 + P.x1) / 2, weit = (P.x1 - P.x0) / 4, takt = t / 1.5, flug = Math.floor(takt), f = takt - flug;
@@ -509,22 +567,27 @@
     var anteil = lage.nass ? 0.2 : (lage.hell < 0.35 ? 0.45 : (lage.kalt ? 0.5 : 1)), badezeit = sommer && lage.hell > 0.45;
     if (deck.platz && deck.platz.ball) deck.platz.ball.visible = badezeit;
     deck.leute.forEach(function (l, i) {
-      if (l.art === 'liege' || l.art === 'bad' || l.art === 'whirl' || l.art === 'spiel') { if (!badezeit) return; }
-      else if (zufall(i + 0.9) > anteil) return;
+      if (l.art === 'bar' || l.art === 'wirt') { if (!sommer) return; }   // die Bar hat auch abends offen
+      else if (l.art === 'liege' || l.art === 'bad' || l.art === 'whirl' || l.art === 'spiel') { if (!badezeit) return; }
+      else if (zufall((l.mit ? l.mit.nr : l.nr) + 0.9) > anteil) return;
       if (l.art === 'spiel') return spielen(deck, l, t, dt, s, basis);
       if (l.art === 'liege') return s.setze(l.l.x, l.l.y, l.l.z, l.l.y > 0 ? -Math.PI / 2 : Math.PI / 2, GROSS, person(l.nr, l.nr % 4 ? 'bade' : 'urlaub'), 'liegen', t, l.nr, basis);
+      if (l.art === 'bar') return s.setze(l.l[0], l.l[1], deck.bar.z, l.l[2], GROSS, person(l.nr, 'urlaub'), 'sitzen', t, l.nr, basis);
+      if (l.art === 'wirt') return s.setze(deck.bar.x, 0, deck.bar.z, Math.sin(t * 0.23) * 2.5, GROSS, person(l.nr, 'alltag', '#f4f2ec'), 'reden', t, l.nr, basis);
       if (l.art === 'whirl') return s.setze(l.l[0] + Math.cos(l.w) * l.l[3], l.l[1] + Math.sin(l.w) * l.l[3], l.l[2], l.w + Math.PI, GROSS, person(l.nr, 'bade'), 'baden', t * 0.6, l.nr, basis);
       if (l.art === 'bad') {
-        var P = deck.pool, lang = P[1] - P[0] - 5, px, py = l.y * (P[2] - 1.8), w;
+        var P = deck.pool, lang = P[1] - P[0] - 5, px, py = l.by * (P[2] - 1.8), w;
         if (l.schwimmt) {   // Bahnen schwimmen
-          var bahn = (t * 1.8 / Math.max(1, lang) + l.x) % 2;
+          var bahn = (t * 1.8 / Math.max(1, lang) + l.bx * 2) % 2;
           px = P[0] + 2.5 + (bahn < 1 ? bahn : 2 - bahn) * lang; w = bahn < 1 ? 0 : Math.PI;
-        } else { px = P[0] + 2.5 + l.x * lang + Math.sin(t * 0.13 + l.nr) * 0.6; w = l.w + Math.sin(t * 0.2 + l.nr); }
-        return s.setze(px, py, P[3], w, GROSS, person(l.nr, 'bade'), l.schwimmt ? 'schwimmen' : 'baden', t, l.nr, basis);
+        } else { px = P[0] + 2.5 + l.bx * lang + Math.sin(t * 0.13 + l.nr) * 0.6; w = l.w + Math.sin(t * 0.2 + l.nr); }
+        return s.setze(px, py, P[3], w, GROSS, person(l.nr, 'bade', null, null, l.kind), l.schwimmt ? 'schwimmen' : 'baden', t, l.nr, basis);
       }
-      if (l.art === 'geht') gehe(deck, l, dt, GEHEN * (0.8 + zufall(l.nr) * 0.4));
-      var geht = l.art === 'geht' && l.tempo > 0, hal = l.art === 'reling' ? 'reling' : (l.art === 'gruppe' ? 'reden' : (geht ? 'gehen' : 'stehen'));
-      s.setze(l.x, l.y, l.o.z, l.art === 'reling' ? l.s * Math.PI / 2 : l.w, GROSS, person(l.nr, art), hal, geht ? l.phase : t, l.nr, basis);
+      var rennt = l.kind && l.art === 'geht' && (t * 0.1 + l.nr * 0.37) % 1 < 0.45;
+      if (l.art === 'geht') gehe(deck, l, dt, GEHEN * (rennt ? 1.9 : 0.8 + zufall(l.nr) * 0.4));
+      if (l.art === 'mit') mitgehen(deck, l, dt);
+      var geht = (l.art === 'geht' || l.art === 'mit') && l.tempo > 0.2, hal = l.art === 'reling' ? 'reling' : (l.art === 'gruppe' ? 'reden' : (geht ? (rennt ? 'rennen' : 'gehen') : 'stehen'));
+      s.setze(l.x, l.y, l.o.z, l.art === 'reling' ? l.s * Math.PI / 2 : l.w, GROSS, person(l.nr, art, null, null, l.kind), hal, geht ? l.phase : t, l.nr, basis);
     });
   }
 

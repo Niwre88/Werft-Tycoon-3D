@@ -40,7 +40,7 @@
   // Ein Fahrzeug in Varianten (z. B. beladen/leer); nur die gewählte ist sichtbar
   function modell(name, variante, bauen) {
     var e = modelle[name] || (modelle[name] = {});
-    if (!e[variante]) { e[variante] = bauen(); gruppe.add(e[variante]); }
+    if (!e[variante]) { e[variante] = R.buendeln(bauen()); gruppe.add(e[variante]); }
     Object.keys(e).forEach(function (k) { e[k].visible = k === variante; });
     return e[variante];
   }
@@ -49,7 +49,7 @@
   function rundum(g, z) {
     var l = R.kasten(-2, -1, z, 0, 1, z + 1.4, rundumMat, g);
     l.castShadow = false;
-    g.userData.rundum = l;
+    g.userData.rundum = R.lebt(l);
     return g;
   }
 
@@ -147,7 +147,8 @@
     rohr([2.6, 5.4, -1.2], [2.6, 5.4, 1.2], 0.13, schwarz);
     var sitz = new T.Mesh(R.KUGEL, schwarz); sitz.scale.set(0.95, 0.5, 0.25); sitz.position.set(-1.5, 0, 5); g.add(sitz);
     g.traverse(function (o) { o.castShadow = true; });
-    gruppe.add(g);
+    g.userData.raeder.forEach(R.buendeln);
+    gruppe.add(R.buendeln(g));
     return g;
   }
   // Hund: runder Körper, Kopf mit Schnauze und Ohren, vier Beine und Schwanz
@@ -164,9 +165,9 @@
       bein.add(k); g.add(bein);
       return bein;
     });
-    g.userData.schwanz = rund(-2.6, 0, 3.4, 0.22, 0.22, 1, fell);
+    g.userData.schwanz = R.lebt(rund(-2.6, 0, 3.4, 0.22, 0.22, 1, fell));
     g.userData.schwanz.rotation.y = -0.6;
-    gruppe.add(g);
+    gruppe.add(R.buendeln(g));
     return g;
   }
   function hund(x, y, h, weg, geht) {
@@ -242,7 +243,7 @@
         var g = new T.Group(), holz = mat('#b08d5a'), rohr = mat('#a7a9ab');
         for (var x = xa; x <= xb; x += 30) R.walze(x, ys, m.zk, m.zk + m.top + 4, 0.5, rohr, g);
         [0.35, 0.85].forEach(function (q) { R.kasten(xa, ys - 2.5, m.zk + m.top * q - 0.6, xb, ys + 2.5, m.zk + m.top * q, holz, g); });
-        gruppe.add(g);
+        gruppe.add(R.buendeln(g));
         gerueste[e.i] = { key: key, g: g };
       }
       gerueste[e.i].g.visible = true;
@@ -314,8 +315,8 @@
     wolle.scale.set(3.3, 1.9, 1.5); wolle.position.z = 2.8;
     wolle.castShadow = wolle.receiveShadow = true;
     g.add(wolle);
-    var kopf = R.kasten(3, -0.9, 2.2, 4.6, 0.9, 3.8, schwarz, g);
-    gruppe.add(g);
+    var kopf = R.lebt(R.kasten(3, -0.9, 2.2, 4.6, 0.9, 3.8, schwarz, g));
+    gruppe.add(R.buendeln(g));
     return { g: g, kopf: kopf };
   }
   function schafeZeigen() {
@@ -453,7 +454,7 @@
     kiel.scale.set(B.L * 1.3, B.L * 0.5, 1);
     kiel.position.set(-B.L / 2, 0, 0.3);
     g.add(kiel);
-    gruppe.add(g);
+    gruppe.add(R.buendeln(g));
     return g;
   }
   /* Ems-Verkehr mit Ausweichen: Jedes Boot fährt auf seiner Spur, schaut voraus und prüft, ob eigene Schiffe (mit Schleppern,
@@ -583,7 +584,7 @@
         R.kasten(m[0] - 0.8, -br, zr - 0.8, m[0] + 0.8, br, zr + 0.8, mat('#efe7d2'), brigg);
       });
     });
-    gruppe.add(brigg);
+    gruppe.add(R.buendeln(brigg));
     [[205, '#3d3a33'], [255, '#2d4a5e']].forEach(function (k) {   // Kähne am Ufer
       var g = new T.Group();
       g.position.set(k[0], -(Kn.y1 - 5), wz);
@@ -594,7 +595,7 @@
     // Stemmtore der Schleuse: zu = quer über den Kanal, offen = zwei Flügel an der Mauer
     var holz = mat('#4a3b2c');
     Kn.tore.forEach(function (x) {
-      var zu = R.kasten(x - 1, Kn.y0, wz - 1, x + 1, Kn.y1, wz + 2, holz, gruppe);
+      var zu = R.lebt(R.kasten(x - 1, Kn.y0, wz - 1, x + 1, Kn.y1, wz + 2, holz, gruppe));
       var offen = new T.Group();
       R.kasten(x - 9, Kn.y0, wz - 1, x, Kn.y0 + 1.5, wz + 2, holz, offen);
       R.kasten(x - 9, Kn.y1 - 1.5, wz - 1, x, Kn.y1, wz + 2, holz, offen);
@@ -715,7 +716,7 @@
         sg.add(kb);
       }
       schattenWolken.push({ g: sg, x: SCHATTEN.x0 + R.zufall(j * 31) * (SCHATTEN.x1 - SCHATTEN.x0), y: SCHATTEN.y0 + R.zufall(j * 37) * (SCHATTEN.y1 - SCHATTEN.y0) });
-      gruppe.add(sg);
+      gruppe.add(R.buendeln(sg));
     }
   }
   var schattenWolken = [], SCHATTEN = { x0: -900, x1: 1700, y0: -1100, y1: 1200 };
@@ -1064,7 +1065,7 @@
       R.kasten(112, -6, -100, 128, 6, -90, mat('#7d858c'), turmkran);
       g.add(turmkran);
     }
-    gruppe.add(g);
+    gruppe.add(R.buendeln(g));
   }
   // Gruppe aus der Szene nehmen und ihre eigenen Formen freigeben
   function wegwerfen(g) {
@@ -1088,6 +1089,7 @@
     wolkenBauen();
     parkplatzBauen(165, -120, 28, 2, 42, 7, 5, 4, 56);                                // hinter der Halle
     parkplatzBauen(M.PARKPLATZ.x0 + 4, M.PARKPLATZ.y0 + 4, 13, 4, 37, 3, 3, 6, 52);   // am Werkstor
+    R.buendeln(gruppe);
   }
 
   function schritt(s, dt, z, wetter, aus) {
