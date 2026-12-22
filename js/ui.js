@@ -181,6 +181,10 @@
       case 'gebot':
         M.aktion(function (s) { return L.gebotSetzen(s, Number(d.id), d.wert); });
         break;
+      case 'kran':
+        tippZeigen(null);
+        M.kranStarten(Number(d.id));
+        break;
       case 'reparatur-an':
         M.aktion(function (s) { return L.reparaturAnnehmen(s); });
         break;
@@ -496,6 +500,7 @@
       '<div><h3>Qualität (weiße Marke = Vertrag)</h3><div class="zeilen">' + qual + '</div></div></div>' +
       '<div class="chips">' + chips + '</div>' +
       '<div class="tempo"><span class="klein">Arbeitstempo:</span>' + tempo + '</div>' +
+      (kranKnopf(s, p) ? '<div class="tempo">' + kranKnopf(s, p) + '<span class="klein">freiwillig, einmal je Schiff</span></div>' : '') +
       (partner ? '<div class="tempo partner"><span class="klein">Partnerwerften:</span>' + partner + '</div>' : '') +
       '</div>';
   }
@@ -767,9 +772,10 @@
       '<label><input type="checkbox" data-einst="farbenblind"' + (E.farbenblind ? ' checked' : '') + '>Farbenblind-Modus: Blau, Gelb, Orange statt Grün, Gelb, Rot, dazu ✓ ! ✗</label></div>' +
       '<h3>Ton</h3><div class="einst">' +
       '<label><input type="checkbox" data-einst="ton"' + (E.ton ? ' checked' : '') + '>Töne an (Horn, Kasse, Warnungen)</label>' +
-      '<label><input type="checkbox" data-einst="geraeusche"' + (E.geraeusche ? ' checked' : '') + '>Leise Werftgeräusche (Schweißen, Möwen)</label>' +
-      '<label><input type="checkbox" data-einst="musik"' + (E.musik ? ' checked' : '') + '>Musik (Walzer, Arbeitslied, Nachtwache, Krise)</label>' +
+      '<label><input type="checkbox" data-einst="geraeusche"' + (E.geraeusche ? ' checked' : '') + '>Geräusche der Umgebung (Halle, Wasser, Wetter, Tiere, Sonnendeck)</label>' +
+      '<label><input type="checkbox" data-einst="musik"' + (E.musik ? ' checked' : '') + '>Musik im Hintergrund</label>' +
       '<label>Lautstärke <input type="range" min="0" max="1" step="0.05" value="' + E.lautstaerke + '" data-einst="lautstaerke"></label>' +
+      '<label>Geräusche leiser / lauter <input type="range" min="0" max="1" step="0.05" value="' + E.geraeuscheLaut + '" data-einst="geraeuscheLaut"></label>' +
       '<label>Musik leiser / lauter <input type="range" min="0" max="1" step="0.05" value="' + E.musikLaut + '" data-einst="musikLaut"></label>' +
       '</div>' +
       (document.querySelector('link[rel="manifest"]') ? '<h3>Aufs Handy legen</h3><p class="klein">Öffne diese Seite auf dem Handy im Browser ' +
@@ -1058,6 +1064,7 @@
       '1. Auftrag annehmen (Anfragen unten links). Die Dockhalle muss frei sein. Fähren und Gastanker gibt es erst mit mehr Ruf.\n' +
       '2. Lieferanten wählen: billig und unzuverlässig, solide, oder teuer, pünktlich und zum Festpreis.\n' +
       '3. Blockbau mit Stahlbau: Platten schneiden und Paneele schweißen, Sektionen bauen (Elektro verlegt gleichzeitig die Leitungen), Blöcke fügen, Blöcke im Dock montieren. Leitungen, die beim Sektionsbau nicht fertig werden, kosten später im fertigen Rumpf 50 % mehr Arbeit.\n' +
+      'Wenn du magst, setzt du im Dock ein paar Blöcke selbst: „Selbst an den Kran“ in der Auftragskarte, einmal je Schiff. Ohne Spalt gesetzt spart es Arbeit und hebt die Qualität, schief gesetzt kostet es Nacharbeit.\n' +
       '4. Nach Klassenabnahme wird ausgedockt: Das Dock wird geflutet, das Schiff schwimmt zum Ausrüstungspier. Die Halle ist frei für den nächsten Auftrag.\n' +
       '5. Ausrüstung am Pier: Maschine, Elektro, Technik (braucht halbfertige Elektrik), Innenausbau.\n' +
       '6. Emsüberführung: Das fertige Schiff muss die Ems hinab. Tiefe Schiffe brauchen einen Aufstau am Sperrwerk, der große Stau ist nur im Herbst und Winter erlaubt. Sturm und Nebel erhöhen das Risiko einer Grundberührung.\n\n' +
@@ -1278,6 +1285,12 @@
         return '<span>' + sym(g) + ' ' + D.gewerke[g].name + '</span>' + zaehler(s, g, 'stamm') + zaehler(s, g, 'leih');
       }).join('') + '</div>';
   }
+  // Minispiel: Blöcke im Dock selbst absetzen (freiwillig, einmal je Schiff)
+  function kranKnopf(s, p) {
+    var w = WT.Render3D && WT.Render3D.moeglich() && L.kranWerte(s, p);
+    return w ? '<button class="kran-knopf" data-aktion="kran" data-id="' + p.id + '" title="Freiwillig: Setz ' + (w.anzahl > 1 ? w.anzahl + ' Blöcke' : 'einen Block') +
+      ' selbst ins Dock. Sauber gesetzt spart Arbeit und hebt die Qualität, schief kostet Nacharbeit.">' + sym('kran') + ' Selbst an den Kran</button>' : '';
+  }
   function tempoZeile(s, p) { return '<div><div class="klein">Tempo „' + esc(p.name) + '":</div><div class="zeile">' + tempoKnoepfe(s, p) + '</div></div>'; }
 
   // Werftchronik: Summen, Rekorde und die letzten Schiffe
@@ -1460,7 +1473,7 @@
         var warte = WT.Render.intern.stapelWarte().filter(function (w) { return w.dock === nr; })[0], wp = warte && L.projekt(s, warte.id);
         return { titel: sym('anker') + ' Dockhalle ' + (nr + 1),
           text: p ? schiffZeile(s, p) : (wp ? '<div><b>„' + esc(wp.name) + '"</b> ist fertig und wartet aufs Ausdocken.</div>' : '<div>Leer, bereit für das nächste Schiff.</div>'),
-          knoepfe: (p ? personalTabelle(s, ['stahl']) + tempoZeile(s, p) : '') + ausbauEintrag(s, 'docks') +
+          knoepfe: (p ? kranKnopf(s, p) + personalTabelle(s, ['stahl']) + tempoZeile(s, p) : '') + ausbauEintrag(s, 'docks') +
             '<button data-aktion="hineinschauen" data-id="' + nr + '">' + sym('auge') + ' Hineinschauen</button>' };
       case 'bauplatz':
         return { titel: sym('kran') + ' Erweiterungsfläche', text: '<div class="klein">Hier ist Platz für eine zweite, größere Dockhalle.</div>',
@@ -1496,7 +1509,7 @@
   var tut = null;   // { art: 'tour' | Schlüssel aus TUT_WANN, nr } solange eine Karte offen ist
 
   function tutorialPruefen(s) {
-    if (tut || !s.tutorial || s.status !== 'laeuft' || WT.Emsfahrt.offen()) return;   // nicht über dem Minispiel
+    if (tut || !s.tutorial || s.status !== 'laeuft' || WT.Emsfahrt.offen() || WT.Kran.offen()) return;   // nicht über dem Minispiel
     var g = s.tutorial.gesehen;
     if (!g.tour) { if (!s.entscheidung) tutZeigen('tour', 0); return; }   // Tour erst nach dem Willkommensfenster
     for (var art in TUT_WANN) if (!g[art] && TUT_WANN[art](s)) { tutZeigen(art, 0); return; }

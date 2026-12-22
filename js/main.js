@@ -114,7 +114,7 @@
   }
 
   function pausiert() {
-    return tempo === 0 || !!stand.entscheidung || stand.status !== 'laeuft' || WT.UI.modalOffen() || WT.UI.tutorialOffen() || WT.UI.fotoOffen() || WT.Emsfahrt.offen();
+    return tempo === 0 || !!stand.entscheidung || stand.status !== 'laeuft' || WT.UI.modalOffen() || WT.UI.tutorialOffen() || WT.UI.fotoOffen() || WT.Emsfahrt.offen() || WT.Kran.offen();
   }
 
   // Jede Spieleraktion läuft hier durch: Logik ausführen, speichern, Anzeige neu.
@@ -185,7 +185,7 @@
         if (annehmbar(stand)) autoPause('ausdocken');
         else toast('Ausgedockt: „' + (p ? p.name : 'Schiff') + '" geht an den Ausrüstungspier.');
       }
-      if (sig.typ === 'phaseFertig') { if (einst.pause.phase) autoPause('phase'); else if (p) toast(D.phasen[sig.phase] + ' der „' + p.name + '" fertig.'); }
+      if (sig.typ === 'phaseFertig') { if (einst.pause.phase) autoPause('phase'); else if (p) toast(D.phasen[sig.phase] + ' der „' + p.name + '" fertig.' + (sig.phase === 'bloecke' ? ' Im Dock kannst du selbst an den Kran.' : '')); }
       if (sig.typ === 'standortFertig') { klang('kasse'); toast('Standortauftrag fertig: Geld ist da.'); }
       if (sig.typ === 'meister') { klang('schlecht'); autoPause('ausbau', sig.text); }
       if (sig.typ === 'forschung') { klang('gut'); autoPause('ausbau', 'Forschung fertig: ' + sig.name + '.'); }
@@ -196,6 +196,22 @@
       if (sig.typ === 'stoerfallNeu') klang('warnung');
       if (sig.typ === 'stoerfall') { klang(sig.behoben ? 'gut' : 'schlecht'); toast(sig.text); }
       if (sig.typ === 'ziel') { klang('gut'); toast('Werftziel erreicht: ' + sig.text + ' (' + sig.belohnung + ')'); }
+    });
+  }
+
+  // Minispiel „Selbst an den Kran“: freiwillig, einmal je Schiff während der Blockmontage
+  function kranStarten(id) {
+    var w = L.kranWerte(stand, L.projekt(stand, id));
+    if (!w || WT.Kran.offen()) return;
+    if (WT.UI.fotoOffen()) WT.UI.fotomodus(false);
+    WT.Kran.starten(w, function (ergebnis) {
+      var text = '';
+      aktion(function (s) {
+        var sig = L.kranFertig(s, id, ergebnis);
+        sig.forEach(function (x) { if (x.typ === 'kranText') text = x.text; });
+        return sig;
+      });
+      return text;
     });
   }
 
@@ -273,7 +289,7 @@
   function platzText(n) { var x = platzInfo(n); return x ? JSON.stringify(x.stand) : null; }
 
   function spielstandSetzen(s) {
-    if (WT.Emsfahrt.offen()) return;   // nicht mitten in der Emsfahrt tauschen
+    if (WT.Emsfahrt.offen() || WT.Kran.offen()) return;   // nicht mitten im Minispiel tauschen
     stand = s;
     stoerfallSchalter();
     sammler = 0;
@@ -319,7 +335,8 @@
     }
     WT.UI.tempoAnzeigen(tempo, pausiert(), pauseGrund, !halt && eiltGerade());
     stoerfallUhr(dt, halt);
-    if (!WT.Emsfahrt.offen()) WT.Render.zeichne(stand, dt, halt ? 0 : tempo);   // das Minispiel deckt die Werft ganz ab
+    WT.Kran.bild(dt / 1000);
+    if (!WT.Emsfahrt.offen()) WT.Render.zeichne(stand, dt, WT.Kran.offen() ? 1 : halt ? 0 : tempo);   // das Minispiel deckt die Werft ganz ab
     window.requestAnimationFrame(bild);
   }
 
@@ -367,7 +384,7 @@
   }
 
   WT.Main = {
-    bestenliste: bestenliste,
+    bestenliste: bestenliste, kranStarten: kranStarten,
     aktion: aktion, stand: function () { return stand; }, neustart: neustart, tempo: function () { return tempo; },
     weiter: function () { tempoSetzen(vorPause); },
     einstellungen: function () { return einst; }, einstellungSetzen: einstellungSetzen, stoerfallBeheben: stoerfallBeheben,

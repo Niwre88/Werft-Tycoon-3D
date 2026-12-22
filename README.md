@@ -10,6 +10,7 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 
 
 ## Worum es geht
 - Schiffe entstehen im Blockbau: Platten schneiden, Sektionen, Blöcke, Montage in der überdachten Dockhalle.
+- Wer mag, setzt sich selbst an den Brückenkran und stellt Rumpfblöcke möglichst ohne Spalt ins Dock.
 - Ausdocken, Ausrüstung am Pier, Überführung über die Ems (auf Wunsch selbst am Steuer), Probefahrt, Ablieferung.
 - Personal je Gewerk (Stamm oder Leiharbeit), Lieferanten, Baukredit, schwankender Stahlpreis.
 - Ereignisse mit Entscheidungen, Störfälle, Werftziele, Erschöpfung bei zu viel Druck, eine Krise, die man überstehen muss.
@@ -34,7 +35,8 @@ Die 3D-Fassung von [Werft-Tycoon](https://github.com/Niwre88/Werft-Tycoon). Die 
 
 ## Die 3D-Werft
 Frei drehbare Werft mit Hallen, Kränen, Fahrzeugen, Leuten, Verkehr auf Ems und Fehnkanal, Schatten und Spiegelungen.
-Die Emsfahrt „Selbst ans Steuer“ fährst du ebenfalls in 3D.
+Die Emsfahrt „Selbst ans Steuer“ fährst du ebenfalls in 3D, und am Kran arbeitest du direkt in der Dockhalle.
+Geräusche kommen von dort, wo etwas passiert: Zoomst du heran, hörst du Schweißer, Wasser oder die Musik auf dem Sonnendeck.
 Bedienung: links ziehen = schieben, rechts ziehen = drehen, Mausrad = zoomen, auf dem Handy mit zwei Fingern.
 Beim ersten Spiel erklärt ein Tutorial die Werft Schritt für Schritt.
 
@@ -56,7 +58,9 @@ damit das Spiel auch per Doppelklick ohne Server startet.
 | `js/werftplan.js` | Lage und Maße der Werft, Wege, Schiffsformen |
 | `js/render.js` | Funken, Texte, Regen und Licht über dem 3D-Bild |
 | `js/emsfahrt.js`, `js/emsfahrt-3d.js` | Minispiel Emsfahrt (Steuerung und 3D-Bild) |
-| `js/ui.js`, `js/main.js`, `js/sound.js`, `js/musik.js` | Bedienung, Zeittakt, Töne, Musik |
+| `js/kran.js` | Minispiel am Brückenkran |
+| `js/ui.js`, `js/main.js` | Bedienung, Zeittakt |
+| `js/sound.js`, `js/klangwelt.js`, `js/musik.js` | Töne, Dauergeräusche, Musik |
 | `tools/` | Test- und Simulationsprogramme, z. B. `node tools/konsistenz.js` |
 
 ## Hinweis

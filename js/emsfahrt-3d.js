@@ -511,7 +511,7 @@
   function starten(canvas, w) {
     R3 = WT.Render3D && WT.Render3D.intern;
     E = WT.Emsfahrt;
-    if (!R3 || !R3.schiffBauen || !WT.Werftplan) return false;
+    if (!R3 || !R3.schiffBauen || !WT.Werftplan || !WT.Render3D.bereit()) return false;
     try {
       renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true });
     } catch (e) {

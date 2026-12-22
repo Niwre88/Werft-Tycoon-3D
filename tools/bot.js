@@ -39,6 +39,13 @@
       var klein = passend.filter(function (a) { return WT.DATA.schiffe[a.typ].nurAmStart; });
       if (klein.length) passend = klein;
     }
+    // Minispiel am Kran (opts.kran = Liste von Noten reihum, z. B. ['sauber', 'gut', 'schief']; Standard: spielt nicht)
+    if (opts.kran) s.projekte.forEach(function (p) {
+      var w = L.kranWerte(s, p), noten = [];
+      if (!w) return;
+      for (var i = 0; i < w.anzahl; i++) noten.push({ note: opts.kran[(p.id + i) % opts.kran.length] });
+      signale = signale.concat(L.kranFertig(s, p.id, { bloecke: noten, anecken: p.id % 3 }));
+    });
     // Sonderwünsche: opts.extras = true nimmt alle mit, Standard keine
     if (passend.length && opts.extras) passend[0].extras.forEach(function (id) { L.extraUmschalten(s, passend[0].id, id); });
     if (passend.length) L.annehmen(s, passend[0].id);

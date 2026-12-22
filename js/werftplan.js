@@ -16,7 +16,7 @@
   var UFER = 1380;            // anderes Emsufer
   var HORIZONT = -260;        // auf der Linie x + y = HORIZONT liegt der Horizont
   var HALLEN = [
-    { x0: 150, x1: KAI, y0: 0, y1: 120, h: 115, g: { x0: 175, x1: KAI - 4, y0: 18, y1: 102, t: 18 } },
+    { x0: 150, x1: KAI, y0: 0, y1: 120, h: 126, g: { x0: 175, x1: KAI - 4, y0: 18, y1: 102, t: 18 } },
     { x0: 150, x1: KAI, y0: 200, y1: 340, h: 135, g: { x0: 170, x1: KAI - 4, y0: 218, y1: 322, t: 22 } }
   ];
   var STRASSE = [160, 360];   // y der Fahrwege: zwischen den Hallen und Hauptstraße vor Halle 2

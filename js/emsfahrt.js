@@ -213,6 +213,11 @@
     schriften.forEach(function (s) { s.t -= dt; });
     schriften = schriften.filter(function (s) { return s.t > 0; });
     zeichnen(dt);
+    if (WT.Klangwelt) {   // Schiffsdiesel, Bugwelle und Wind; die Schlepper hört man beim Lenken stärker
+      var bw = Math.abs(windJetzt(w, z.t)), seite = Math.max(-1, Math.min(1, z.vx / 12));
+      WT.Klangwelt.melden(pausiert ? {} : { motor: { laut: 0.55 + 0.25 * Math.abs(steuer), nah: 0.7, seite: 0 }, wasser: { laut: 0.6, nah: 0.8, seite: seite * 0.4 },
+        wind: { laut: 0.15 + bw * 0.7, nah: 0.6, seite: windJetzt(w, z.t) * 0.5 }, regen: { laut: w.werte.wetter === 'regen' || w.werte.wetter === 'sturm' ? 0.5 : 0, nah: 0.7 } });
+    }
     bild = root.requestAnimationFrame(takt);
   }
 

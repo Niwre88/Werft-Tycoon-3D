@@ -28,7 +28,7 @@
     for (var i = 0; i < 3; i++) { var v = Math.round(x[i] + (y[i] - x[i]) * t); r += (v < 16 ? '0' : '') + v.toString(16); }
     return r;
   }
-  function klang(name) { if (WT.Sound) WT.Sound.spiele(name); }
+  function klang(name, ort) { if (WT.Sound) WT.Sound.spiele(name, ort); }   // ort: { nah, seite } aus render-3d.js (hoeren)
   function klemm(x, a, b) { return Math.max(a, Math.min(b, x)); }
   function weich(t) { t = klemm(t, 0, 1); return t * t * (3 - 2 * t); }
   function zz(a, b) { return a + Math.random() * (b - a); }
@@ -155,10 +155,7 @@
     return !p.gestoppt && WT.Logic.kannArbeiten(p, paket);
   }
 
-  function platzierteSektionen(p, N) {
-    var a = p.arbeit.dock.ist / p.arbeit.dock.soll;
-    return klemm(Math.ceil(a * N * 1.25), a > 0 ? 1 : 0, N);
-  }
+  function platzierteSektionen(p) { return WT.Logic.bloeckeGesetzt(p); }
 
   function ausruestungsStand(p) {
     var A = WT.Logic.AUSRUESTUNG, soll = 0, ist = 0, z = {};
@@ -220,6 +217,7 @@
     if (wetterId === 'sturm') {
       if (blitz <= 0 && Math.random() < dt * 0.25) {
         blitz = 0.35;
+        setTimeout(function () { klang('donner'); }, 500 + Math.random() * 2000);   // der Schall kommt später an
         var bx = zz(300, 1100), pfad = [[bx, 0]];
         for (var y = 0; y < 300; y += 30) pfad.push([pfad[pfad.length - 1][0] + zz(-25, 25), y + 30]);
         blitzPfad = pfad;

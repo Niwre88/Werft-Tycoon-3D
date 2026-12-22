@@ -61,7 +61,7 @@ function pruefe(s, saat) {
       s.passivTest = art[0] !== 'bedarf';   // feste Mannschaft: lange Wartezeiten sind dort gewollt
       spiele++;
       for (var i = 0; i < wochen && s.status === 'laeuft'; i++) {
-        try { WT.Bot.woche(s, { stil: art[0], lieferant: art[1], vorbau: saat % 2 === 0, option: saat % 3, extras: saat % 4 < 2 }); }
+        try { WT.Bot.woche(s, { stil: art[0], lieferant: art[1], vorbau: saat % 2 === 0, option: saat % 3, extras: saat % 4 < 2, kran: saat % 3 ? ['sauber', 'gut', 'schief', 'profi'] : null }); }
         catch (e) { melde('Absturz: ' + e.message, saat, s); break; }
         pruefe(s, saat);
         if (s.status === 'gewonnen' && saat % 2) L.weiterspielen(s);   // jedes zweite Spiel geht ins freie Spiel

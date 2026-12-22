@@ -753,6 +753,49 @@
     return signale;
   }
 
+  /* ---------- Blockmontage und Minispiel am Kran (js/kran.js) ------------- */
+  // Wie viele Rumpfblöcke stehen schon im Dock? Gesetzt wird schneller als geschweißt (Faktor 1,25).
+  // Vom Spieler gesetzte Blöcke bleiben stehen, auch wenn die Schweißer noch nicht so weit sind (p.kran.bis).
+  function bloeckeGesetzt(p) {
+    var N = typVon(p).bloecke, a = p.arbeit.dock.ist / p.arbeit.dock.soll;
+    return begrenzen(Math.max(Math.ceil(a * N * 1.25), p.kran ? p.kran.bis : 0), a > 0 ? 1 : 0, N);
+  }
+  // Was das Minispiel wissen muss; null = gerade nicht möglich (nur in der Blockmontage, einmal je Schiff)
+  function kranWerte(s, p) {
+    if (!kannHandeln(s) || !p || p.phase !== 'dock' || p.kran || !p.material.stahl.da) return null;
+    var N = typVon(p).bloecke, c = bloeckeGesetzt(p);
+    if (c >= N) return null;
+    return { typ: p.typ, name: p.name, halle: p.dock, bloecke: N, c: c, anzahl: Math.min(D.kran.anzahl, N - c) };
+  }
+  // Ergebnis übernehmen: { bloecke: [{ note: 'sauber' | 'gut' | 'schief' | 'profi' }], anecken }
+  function kranFertig(s, id, ergebnis) {
+    var p = projekt(s, id), w = kranWerte(s, p), K = D.kran;
+    if (!w || !ergebnis.bloecke.length) return [];
+    var liste = ergebnis.bloecke.slice(0, w.anzahl), a = p.arbeit.dock, jeBlock = typVon(p).arbeit.dock / w.bloecke, arbeit = 0, qual = 0, zahl = {};
+    liste.forEach(function (b) {
+      var f = K.folgen[b.note] || {};
+      zahl[b.note] = (zahl[b.note] || 0) + 1;
+      arbeit += (f.arbeit || 0) * jeBlock; qual += f.qualitaet || 0;
+    });
+    var stoesse = Math.min(K.aneckenMax, ergebnis.anecken || 0);
+    qual += stoesse * K.aneckenQualitaet;
+    p.kran = { bis: w.c + liste.length };
+    if (arbeit > 0) a.ist = Math.min(a.soll, a.ist + arbeit); else a.soll -= arbeit;
+    p.qual.stahl.bonus += qual;
+    var meister = zahl.sauber === w.anzahl && !stoesse;
+    if (meister) { s.ruf = begrenzen(s.ruf + K.meisterRuf, 0, 100); s.stats.sauberGesetzt = (s.stats.sauberGesetzt || 0) + 1; }
+    var teile = [['sauber', 'sauber'], ['gut', 'ordentlich'], ['schief', 'schief'], ['profi', 'vom Kranführer']].filter(function (t) { return zahl[t[0]]; })
+      .map(function (t) { return (liste.length > 1 ? zahl[t[0]] + ' ' : '') + t[1]; });
+    var mw = Math.round(Math.abs(arbeit) * 10) / 10;
+    var text = (liste.length > 1 ? liste.length + ' Blöcke' : 'Ein Block') + ' der „' + p.name + '" gesetzt: ' + teile.join(', ') + '.' +
+      (mw ? ' Dockmontage ' + (arbeit > 0 ? 'spart ' : 'braucht zusätzlich ') + String(mw).replace('.', ',') + ' Mann-Wochen.' : '') +
+      (stoesse ? ' ' + stoesse + '× angeeckt.' : '') + (qual ? ' Qualität Stahl ' + (qual > 0 ? '+' : '−') + Math.abs(qual) + '.' : '') + (meister ? ' Die Kollegen klatschen: Ruf +' + K.meisterRuf + '.' : '');
+    log(s, text, arbeit >= 0 && qual >= 0 ? 'gut' : 'schlecht');
+    var signale = [{ typ: 'kranText', text: text }];
+    zielePruefen(s, signale);
+    return signale;
+  }
+
   // Partnerwerft beauftragen: weniger Arbeit in Papenburg, dafür Kosten und Lieferzeit
   function partnerBestellen(s, projektId, id) {
     var p = projekt(s, projektId), P = D.partner[id];
@@ -2144,7 +2187,7 @@
     eigene: eigene, eigeneQualitaet: eigeneQualitaet, meisterAktiv: meisterAktiv, meisterEinstellen: meisterEinstellen,
     reederei: reederei, kundenStatus: kundenStatus, besuchen: besuchen, werftfest: werftfest,
     forschungStand: forschungStand, forschungWochen: forschungWochen, forschungStarten: forschungStarten, tiefgang: tiefgang, ausbauen: ausbauen, ausbauStufe: ausbauStufe, ausbauNaechste: ausbauNaechste, ausbauStand: ausbauStand, wirkung: wirkung,
-    unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
+    unterhaltProWoche: unterhaltProWoche, lagerPlatz: lagerPlatz, vorratKaufen: vorratKaufen, emsBedarf: emsBedarf, emsGefahren: emsGefahren, bloeckeGesetzt: bloeckeGesetzt, kranWerte: kranWerte, kranFertig: kranFertig, zieleAnzeige: zieleAnzeige, stoerfallLoesen: stoerfallLoesen, stoerfallAnzeige: stoerfallAnzeige, kriseLaeuft: kriseLaeuft, staatsanteilZurueckkaufen: staatsanteilZurueckkaufen, standortStarten: standortStarten, partnerBestellen: partnerBestellen, partnerKosten: partnerKosten,
     freiesDock: freiesDock, stufe: stufe, leihFrei: leihFrei, krankFaktor: krankFaktor, maxProGewerk: maxProGewerk, kannAnnehmen: kannAnnehmen, aktivePakete: aktivePakete, ablaufIndex: ablaufIndex,
     kannArbeiten: kannArbeiten, bedarf: bedarf, termine: termine, angebotTermin: angebotTermin, lohnProWoche: lohnProWoche,
     lieferant: lieferant, projekt: projekt, euro: euro, fertig: fertig,

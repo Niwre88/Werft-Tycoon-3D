@@ -22,6 +22,16 @@
       B:  { akkorde: 'Em C G D Em C D G', melodie: ['E5 G5 B5 G5', 'A5:2 G5 E5', 'D5:2 B4 D5', 'A4 D5 F#5:2', 'G5 F#5 E5 B4', 'C5 E5 G5:2', 'F#5 E5 D5 A4', 'G5:2 D5 B4'] },
       B2: { akkorde: 'Em C G D Em C D G', melodie: ['E5 G5 B5 G5', 'A5:2 G5 E5', 'D5:2 B4 D5', 'A4 D5 F#5:2', 'G5 F#5 E5 B4', 'C5 E5 G5:2', 'F#5 E5 D5 A4', 'G5:4'] }
     } },
+    // „Feierabend“: C-Dur, 3/4, ruhig, für die goldene Stunde
+    abend: { bpm: 84, schlaege: 3, begleitung: 'walzer', form: ['A', 'B', 'A'], teile: {
+      A: { akkorde: 'C Am F G Em Am Dm G', melodie: ['E5:2 G5', 'C5:3', 'A4 C5 F5', 'D5:3', 'G5:2 E5', 'C5:2 A4', 'F5 E5 D5', 'G4:3'] },
+      B: { akkorde: 'F G Em Am F C G C', melodie: ['A5:2 F5', 'G5:2 D5', 'E5:2 G5', 'C5:3', 'A4 C5 F5', 'E5:2 C5', 'D5 F5 B4', 'C5:3'] }
+    } },
+    // „Sonnendeck“: G-Dur, lockerer Bossa der Bordkapelle. Klingt nur vom Schiff her (js/klangwelt.js), nicht als Hintergrundmusik
+    sonnendeck: { bpm: 126, schlaege: 4, begleitung: 'bossa', form: ['A', 'B', 'A'], teile: {
+      A: { akkorde: 'G Em Am D G Em C D', melodie: ['B4:2 D5 G5', 'E5:3 -', 'C5:2 E5 A5', 'F#5:3 -', 'G5 F#5 E5 D5', 'B4:2 G4 B4', 'C5 D5 E5 G5', 'A5:3 -'] },
+      B: { akkorde: 'C D Bm Em Am D G G', melodie: ['E5:2 G5 E5', 'F#5:2 A5:2', 'D5:2 F#5 B5', 'G5:3 -', 'A5 G5 E5 C5', 'D5:2 F#5 A5', 'G5:4', '-:4'] }
+    } },
     // „Nachtwache“: d-Moll, langsam, Flächen und Harfe, ohne feste Melodie
     nacht: { bpm: 56, schlaege: 4, begleitung: 'flaeche', form: ['A', 'A'], teile: {
       A: { akkorde: 'Dm Bb F C Dm Bb Gm A', melodie: [] }
@@ -54,7 +64,7 @@
   function hz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
 
   /* ---------- Instrumente ------------------------------------------------ */
-  var ac = null, bus = null, akkBus = null, wege = {};
+  var ac = null, bus = null, akkBus = null, wege = {}, rauschen = null;
 
   function weg(pan) {   // Ausgang mit Stereo-Position, damit die Instrumente nebeneinander klingen
     if (wege[pan]) return wege[pan];
@@ -117,6 +127,16 @@
     huelle(g, t, v, 1.2, d, 1.4);
     lp.connect(g); g.connect(weg(0));
   }
+  function rassel(t, v) {
+    if (!rauschen || rauschen.sampleRate !== ac.sampleRate) {
+      rauschen = ac.createBuffer(1, Math.round(ac.sampleRate * 0.2), ac.sampleRate);
+      for (var d = rauschen.getChannelData(0), i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    var q = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    q.buffer = rauschen; f.type = 'highpass'; f.frequency.value = 6000;
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    q.connect(f); f.connect(g); g.connect(weg(0.2)); q.start(t); q.stop(t + 0.1);
+  }
   function glocke(m, t, v) {
     [[1, 1], [2.76, 0.3], [5.4, 0.12]].forEach(function (p) {
       var o = ac.createOscillator(), g = ac.createGain();
@@ -149,22 +169,28 @@
       for (var b = 0; b < st.schlaege; b++) bass(a.grund - (b % 2 ? 0 : 12), t + b * s, s * 0.8, b ? 0.13 : 0.2);
       a.toene.forEach(function (m) { akkordeon(m + 12, t, s * st.schlaege - 0.05, 0.018, 800, -0.25); });
     }
+    else if (st.begleitung === 'bossa') {   // Bass auf 1, 2+ und 3, Gitarre gegen den Takt, Rassel in Achteln
+      [[0, -12, 0.26], [1.5, -5, 0.16], [2, -5, 0.22], [3.5, -12, 0.16]].forEach(function (b) { bass(a.grund + b[1], t + b[0] * s, s * 0.8, b[2]); });
+      [0, 1, 2.5, 3.5].forEach(function (b) { oben.forEach(function (m) { zupf(m, t + b * s + locker(), 0.045, 0.5, -0.25); }); });
+      for (var r = 0; r < 8; r++) rassel(t + r * s / 2, r % 2 ? 0.012 : 0.022);
+    }
     tk.melodie.forEach(function (n) {
       if (n[0] === null) return;
       var start = t + n[1] * s + locker(), lang = n[2] * s;
-      if (variante) zupf(n[0], start, 0.12, Math.max(1.2, lang * 1.4), 0.2);
+      if (variante || st.begleitung === 'bossa') zupf(n[0], start, 0.12, Math.max(1.2, lang * 1.4), 0.2);
       else akkordeon(n[0], start, lang * 0.92, 0.05, st.begleitung === 'puls' ? 1300 : 2400, 0.2);
     });
   }
 
   /* ---------- Ablauf: Stück wählen, Takte vorausplanen ------------------- */
-  var an = true, laut = 0.5, uhr = null, zeit = 0, stueck = null, runde = 0;
+  var an = true, laut = 0.5, geduckt = 0, uhr = null, zeit = 0, stueck = null, runde = 0;
 
   function stimmung() {
     var s = WT.Main && WT.Main.stand && WT.Main.stand();
     if (s && WT.Logic && WT.Logic.kriseLaeuft(s)) return 'krise';
     var z = WT.Render && WT.Render.tageszeit && WT.Render.tageszeit();
     if (z && z.hell < 0.25) return 'nacht';
+    if (z && WT.Render.daemmerung && WT.Render.daemmerung(z) > 0.35) return 'abend';
     return runde % 2 ? 'arbeit' : 'walzer';
   }
   function stueckBauen(name, variante) {
@@ -188,9 +214,14 @@
 
   function lautSetzen(sofort) {
     if (!bus) return;
-    var ziel = an && !(root.document && root.document.hidden) ? laut * 0.7 : 0;
+    var ziel = an && !(root.document && root.document.hidden) ? laut * 0.7 * (1 - geduckt) : 0;
     bus.gain.cancelScheduledValues(ac.currentTime);
     bus.gain.setTargetAtTime(ziel, ac.currentTime, sofort ? 0.05 : 1.2);
+  }
+  // Leiser werden, wenn im Bild selbst Musik spielt (Bordkapelle auf dem Sonnendeck). anteil 0..1
+  function ducken(anteil) {
+    if (Math.abs(anteil - geduckt) < 0.05 && (anteil || !geduckt)) return;
+    geduckt = anteil; lautSetzen();
   }
   function weiter() {   // Planung (neu) anwerfen, wenn Musik an und Fenster sichtbar
     var soll = ac && an && !(root.document && root.document.hidden);
@@ -218,17 +249,18 @@
   if (root.document) root.document.addEventListener('visibilitychange', function () { if (ac) weiter(); });
 
   // Hörprobe ohne Lautsprecher: Stücke nacheinander in einen Puffer rechnen (zum Testen)
-  function probe(namen, rate) {
-    var laenge = namen.reduce(function (sum, n) {
-      var st = STUECKE[n]; return sum + (st.form.length * 8 + 1) * 60 / st.bpm * st.schlaege;
-    }, 0) + 3;
-    var off = new root.OfflineAudioContext(1, Math.ceil(laenge * rate), rate);
+  // pausen: Atempausen zwischen den Stücken (0 für Schleifen)
+  function laenge(n) { var st = STUECKE[n]; return st.form.length * 8 * 60 / st.bpm * st.schlaege; }
+  function probe(namen, rate, pausen) {
+    if (pausen == null) pausen = 1;
+    var gesamt = namen.reduce(function (sum, n) { return sum + laenge(n) + pausen * 60 / STUECKE[n].bpm * STUECKE[n].schlaege; }, 0) + 3;
+    var off = new root.OfflineAudioContext(1, Math.ceil(gesamt * rate), rate);
     var alt = { ac: ac, bus: bus, akkBus: akkBus, wege: wege };
     verkabeln(off, off.destination); bus.gain.value = 0.7;
-    var t = 0.2;
+    var t = pausen ? 0.2 : 0.01;
     namen.forEach(function (n) {
       var s = stueckBauen(n, false), dauer = 60 / s.st.bpm * s.st.schlaege;
-      s.takte.forEach(function (tk) { if (!tk.pause) taktSpielen(s.st, tk, t, false); t += dauer; });
+      s.takte.forEach(function (tk) { if (tk.pause && !pausen) return; if (!tk.pause) taktSpielen(s.st, tk, t, false); t += dauer; });
     });
     ac = alt.ac; bus = alt.bus; akkBus = alt.akkBus; wege = alt.wege;
     return off.startRendering();
@@ -252,5 +284,5 @@
     return fehler;
   }
 
-  WT.Musik = { start: start, pruefen: pruefen, einstellen: einstellen, probe: probe, stuecke: Object.keys(STUECKE), jetzt: function () { return stueck && stueck.name; } };
+  WT.Musik = { start: start, pruefen: pruefen, einstellen: einstellen, probe: probe, laenge: laenge, ducken: ducken, stuecke: Object.keys(STUECKE), jetzt: function () { return stueck && stueck.name; } };
 })(typeof window !== 'undefined' ? window : globalThis);

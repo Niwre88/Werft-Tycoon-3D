@@ -253,7 +253,7 @@
         figur(fx, ys, fz, -Math.PI / 2, OVERALL, I.HELM.stahl, 'schweissen', zt.animT * 1.3 + i, 300 + i);
         funkenBei(fx, ys - 3, fz + 5);
       }
-      if (n && Math.random() < 0.03) I.klang('klonk');
+      if (n && Math.random() < 0.03) I.klang('klonk', R.hoeren((xa + xb) / 2, ys, m.zk + m.top / 2));
     });
     Object.keys(gerueste).forEach(function (k) { if (!benutzt[k]) gerueste[k].g.visible = false; });
   }
@@ -356,7 +356,7 @@
       var fl = Math.sin(t * 8 + i * 2) * 0.5;
       e.fluegel[0].rotation.x = -fl; e.fluegel[1].rotation.x = fl;
     });
-    if (!weg && dt > 0 && Math.random() < dt * 0.05) I.klang('moewe');
+    if (!weg && dt > 0 && Math.random() < dt * 0.05) { var mw = M.MOEWEN[Math.floor(Math.random() * M.MOEWEN.length)], o = R.hoeren(mw[0], mw[1], mw[3]); I.klang('moewe', { nah: Math.max(0.25, o.nah), seite: o.seite }); }
   }
 
   // Störche staksen von KW 14 bis 30 über die Weiden. Gänse ziehen im Herbst (KW 38 bis 46) und im
@@ -626,10 +626,56 @@
     });
     var zuVorher = kanal.klappe === 0;
     kanal.klappe = I.klemm(kanal.klappe + (Math.abs(b.x - M.PIERWEG) < 70 ? dt : -dt) * 0.6, 0, 1);
-    if (zuVorher && kanal.klappe > 0) I.klang('bruecke');   // Warnglocke, wenn die Brücke hochgeht
+    if (zuVorher && kanal.klappe > 0) I.klang('bruecke', R.hoeren(M.PIERWEG, Kn.y1, 10));   // Warnglocke, wenn die Brücke hochgeht
     kanal.bruecke.rotation.x = kanal.klappe * 1.25;
     if (kanal.klappe > 0.05 && Math.sin(zt.echtT * 6) > 0) R.lichtPunkt(M.PIERWEG + 12, Kn.y1 + 4, 3, 5, 'rgba(255,60,40,0.9)');
-    if (dt > 0 && Math.random() < dt * 0.03) I.klang('schaf');
+    if (dt > 0 && Math.random() < dt * 0.03) { var sch = M.SCHAFE[Math.floor(Math.random() * M.SCHAFE.length)]; I.klang('schaf', R.hoeren(sch.x, sch.y, 5)); }
+  }
+
+  /* ---------- Klang: was man wo hört (abgespielt in js/klangwelt.js) ------- */
+  var WIND = { sonnig: 0.12, wolkig: 0.22, regen: 0.4, nebel: 0.1, schnee: 0.45, sturm: 1 }, kircheTag = null;
+  function klangwelt(s, z) {
+    if (!WT.Klangwelt) return;
+    var liste = {}, K = R.kamera().position, hoch = I.klemm(K.z / 900, 0, 1), arbeitet = zt.funkenTempo > 0;
+    // Mehrere Quellen derselben Art: die lauteste zählt
+    function quelle(name, x, y, zz, staerke) {
+      var o = R.hoeren(x, y, zz), l = o.nah * staerke;
+      if (!liste[name] || l > liste[name].laut) liste[name] = { laut: l, nah: o.nah, seite: o.seite };
+    }
+    function ueberall(name, l, nah) { if (l > 0.004) liste[name] = { laut: l, nah: nah == null ? 0.5 : nah, seite: 0 }; }
+    // Wetter: in der Höhe mehr Wind, am Boden mehr Regen
+    ueberall('wind', (WIND[s.wetter] || 0.15) * (0.45 + 0.55 * hoch));
+    if (s.wetter === 'regen' || s.wetter === 'sturm') ueberall('regen', (s.wetter === 'sturm' ? 0.55 : 0.4) * (1 - 0.5 * hoch), 0.7);
+    quelle('wasser', I.klemm(K.x, M.KAI, M.UFER), I.klemm(-K.y, -900, 900), 0, 0.55);   // nächste Stelle am Wasser
+    if (!liste.wasser || liste.wasser.laut < 0.1) ueberall('wasser', 0.1, 0.3);
+    if (arbeitet) {
+      if (s.projekte.some(function (p) { return ['paneele', 'sektionen', 'bloecke'].indexOf(p.phase) >= 0 && I.aktiv(p, p.phase); })) {
+        quelle('werkhalle', M.FERTIGUNG.x1, (M.FERTIGUNG.y0 + M.FERTIGUNG.y1) / 2, 20, 0.9);
+      }
+      R.imDock().forEach(function (e) {
+        if (e.p.phase !== 'dock' || !I.aktiv(e.p, 'dock')) return;
+        var x = e.m.x + e.m.L * (e.st.sicht || 0) * 0.8, y = e.m.y;
+        quelle('schweissen', x, y, 10, 1); quelle('werkhalle', x, y, 30, 0.7);
+      });
+      R.amKai().forEach(function (e) { if (e.p.phase === 'ausruestung') quelle('werkhalle', e.m.x + e.m.L * 0.4, e.m.y, 30, 0.45); });
+    }
+    // Sonnendeck: tagsüber bei schönem Wetter voll, abends nur noch die Bar mit Musik
+    if (!R.nass() && !R.winter()) R.deckSchiffe().forEach(function (g) {
+      var plan = g.userData.deck, p = new T.Vector3((plan.pool ? (plan.pool[0] + plan.pool[1]) / 2 : plan.bar ? plan.bar.x : 0), 0, plan.pool ? plan.pool[3] : 40).applyMatrix4(g.matrixWorld);
+      quelle('stimmen', p.x, -p.y, p.z, hell > 0.45 ? 1 : 0.5);
+      if (plan.bar || plan.pool) quelle('deckmusik', p.x, -p.y, p.z, 0.75);
+    });
+    if (WT.Kran && WT.Kran.offen()) liste.kranmotor = { laut: Math.min(1, WT.Kran.motor() * 1.2), nah: 0.8, seite: 0 };
+    R.amKai().forEach(function (e) { if (!e.liegt && e.p.phase === 'probefahrt') quelle('motor', e.m.x + e.m.L * 0.2, e.m.y, 10, 1); });
+    boote.forEach(function (b) { if (b.g && b.g.visible) quelle('motor', b.g.position.x, -b.g.position.y, 5, b.b.art === 'segel' ? 0 : 0.7); });
+    // Vögel am Tag von KW 10 bis 32 (morgens am lautesten), Grillen in Sommernächten, dazu die Kirche, wenn der Ort sie hat
+    var kw = WT.Logic.kalender(s.woche).kw, ruhig = s.wetter === 'sonnig' || s.wetter === 'wolkig';
+    if (ruhig && kw >= 10 && kw <= 32 && hell > 0.35) ueberall('voegel', (z.phase < 0.42 ? 0.35 : 0.15) * (1 - 0.7 * hoch), 0.6);
+    if (ruhig && kw >= 24 && kw <= 36 && hell < 0.3) ueberall('grillen', 0.3 * (1 - 0.7 * hoch), 0.6);
+    var glocke = z.phase >= 0.5 && z.phase < 0.52;
+    if (glocke && !kircheTag && s.ort >= 4) { var ki = M.ORT_BAUTEN.filter(function (b) { return b.art === 'kirche'; })[0]; if (ki) { var ok = R.hoeren(ki.r[0], ki.r[1], 60); I.klang('kirche', { nah: Math.max(0.2, ok.nah), seite: ok.seite }); } }
+    kircheTag = glocke;
+    WT.Klangwelt.melden(liste);
   }
 
   /* ---------- Wolken ------------------------------------------------------ */
@@ -1137,6 +1183,7 @@
     wolkenZeigen(s, wetter, dt);
     parkenZeigen();
     schichtwechsel();
+    klangwelt(s, z);
     return ausbauZonen;
   }
 

@@ -22,7 +22,8 @@
     einstellungen: {
       stufe: 'normal',        // Schwierigkeit, gilt ab dem nächsten Neustart
       ton: true,
-      geraeusche: true,       // leise Werftgeräusche: Schweißen, Möwen
+      geraeusche: true,       // Geräusche der Umgebung: Halle, Wasser, Wetter, Tiere, Sonnendeck (js/klangwelt.js)
+      geraeuscheLaut: 0.7,
       lautstaerke: 0.6,
       musik: true,            // Hintergrundmusik (js/musik.js), braucht „ton“
       musikLaut: 0.5,
@@ -66,7 +67,7 @@
     // Schwierigkeitsstufen. Faktoren wirken auf Angebotspreise, Fristen, Löhne, Ereignishäufigkeit.
     // leihMarkt: so viele Leiharbeiter gibt der Markt insgesamt her (alle Gewerke zusammen).
     // Fristen (frist) bestimmen fast allein, ob man Ruf aufbaut: verspätet = Ruf −2 je Woche.
-    // Abgestimmt am 11.12. mit tools/tuning.js (20 Spiele, 450 Wochen), siehe CLAUDE.md „Stand der Balance“.
+    // Abgestimmt am 11.12. mit tools/tuning.js (20 Spiele, 450 Wochen).
     schwierigkeit: {
       leicht: { name: 'Leicht', text: 'Großzügige Kunden, viele Leiharbeiter, wenig Ärger. Zum Kennenlernen.',
         startGeld: 1.3, preis: 1.06, frist: 1.15, lohn: 0.92, ereignis: 0.7, leihMarkt: 40, erschoepfung: 0.6 },
@@ -610,6 +611,25 @@
         maxSchaeden: 3                // mehr Grundberührungen werden nicht mehr zusätzlich berechnet
       }
     },
+    // Minispiel „Selbst an den Kran“ (js/kran.js): einmal je Schiff während der Blockmontage, freiwillig.
+    // Strecken in Welt-Einheiten (1 Einheit = 20 cm), Tempo in Einheiten je Sekunde. Alles Spielwerte.
+    kran: {
+      anzahl: 3,                      // so viele Blöcke setzt der Spieler
+      frist: 75,                      // Sekunden je Block, danach übernimmt der Kranführer (ohne Vor- und Nachteil)
+      tempo: 58, beschleunigung: 20,  // Kranfahrt
+      heben: 26,                      // Heben und Senken
+      daempfung: 0.4,                 // wie schnell das Pendeln von selbst nachlässt
+      schwung: { hafenschlepper: 0.6, tiertransporter: 0.7, faehre: 0.8, gastanker: 0.8, kreuzfahrtschiff: 0.95, grosskreuzer: 1 },   // wie stark die Last pendelt
+      sauber: 1.5, gut: 4,            // Spalt bis hierhin „sauber“ bzw. „gut“, darüber „schief“
+      weit: 14,                       // weiter weg darf der Block nicht abgesetzt werden
+      ruhig: 14,                      // schneller darf die Last beim Aufsetzen nicht pendeln
+      sanft: 7,                       // langsamer darf der Block seitlich an den Rumpf anlegen
+      fuehrung: 3,                    // so knapp überlappend helfen Führungsbleche beim Absenken
+      // Folgen je Block: arbeit = Anteil der Dockmontage eines Blocks, der gespart (plus) oder zusätzlich nötig ist (minus)
+      folgen: { sauber: { arbeit: 0.5, qualitaet: 1 }, gut: { arbeit: 0.25 }, schief: { arbeit: -0.3 }, profi: {} },
+      aneckenQualitaet: -1, aneckenMax: 3,   // je Anecken, höchstens so oft
+      meisterRuf: 1                   // alle Blöcke sauber und nirgends angeeckt
+    },
     zielSchiff: 'kreuzfahrtschiff',   // Sieg nach Ablieferung dieses Typs (ab Etappe 3)
     bestenWoche: 400,                 // Bestenliste: Vermögen (Konto − Kredit) in dieser Woche
 
@@ -652,6 +672,7 @@
     ziele: [
       { id: 'erstes',     text: 'Das erste Schiff abliefern',                bedingung: { art: 'abgeliefert' },              belohnung: { geld: 150000 } },
       { id: 'steuer',     text: 'Selbst die Ems hinab, ohne Grundberührung', bedingung: { art: 'sauberGefahren' },           belohnung: { geld: 100000 } },
+      { id: 'kran',       text: 'Selbst am Kran: alle Blöcke sauber gesetzt', bedingung: { art: 'sauberGesetzt' },            belohnung: { geld: 100000 } },
       { id: 'stoerung',   text: 'Fünf Störfälle rechtzeitig beheben',        bedingung: { art: 'stoerfaelleBehoben', soll: 5 }, belohnung: { geld: 150000 } },
       { id: 'puenktlich', text: 'Zwei Schiffe pünktlich abliefern',          bedingung: { art: 'puenktlich', soll: 2 },      belohnung: { ruf: 2 } },
       { id: 'qualitaet',  text: 'Ein Schiff mit Qualität 80 im Schnitt',     bedingung: { art: 'besteQualitaet', soll: 80 }, belohnung: { ruf: 2 } },
