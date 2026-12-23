@@ -336,15 +336,8 @@
     schiff.userData.radar = modell.userData.radar;
     schiff.userData.modell = modell;
     // zwei Schlepper mit Leinen
-    var rot = mat('#c8402e'), weiss = mat('#f4f4f0'), schwarz = mat('#222222');
     for (var i = 0; i < 2; i++) {
-      var g = new T.Group();
-      klotz(-13, -5, -2, 10, 5, 3, rot, g);
-      klotz(10, -3.4, -2, 14, 3.4, 3, rot, g);
-      klotz(-13.3, -5.3, 1.4, 10.3, 5.3, 2.4, schwarz, g);
-      klotz(-6, -3.6, 3, 4, 3.6, 8, weiss, g);
-      klotz(-2, -3, 8, 3, 3, 10.5, weiss, g);
-      klotz(-9.5, -1.2, 3, -7, 1.2, 11, schwarz, g);
+      var g = WT.Modelle3D.teil('schlepper', '#c0392b', true);
       szene.add(g);
       schlepper.push(g);
       var lg = new T.BufferGeometry();

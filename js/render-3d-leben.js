@@ -13,6 +13,15 @@
   var gruppe = null, zt = null, hell = 1, dA = 0, letzteAnimT = null, leute = 0;
 
   function mat(f) { return R.mat(f); }
+  // Fertige Modelle aus Blender, eines oder mehrere übereinander (Fahrzeug und Ladung): [[name, farbe], …]
+  function fertigBauen(liste) {
+    var g = new T.Group();
+    g.name = liste[0][0];
+    liste.forEach(function (t) { if (t) g.add(WT.Modelle3D.teil(t[0], t[1], true)); });
+    return g;
+  }
+  var PKW = ['limousine', 'kombi', 'kleinwagen', 'kleinbus', 'limousine', 'kleinwagen', 'kombi'];   // Mischung im Verkehr
+  function pkwBauen(nr) { var g = WT.Modelle3D.teil(PKW[nr % PKW.length], M.AUTO[nr % M.AUTO.length], true); gruppe.add(g); return g; }
   function neueGruppe() { var g = new T.Group(); gruppe.add(g); return g; }
   function stellen(o, x, y, z, h) { o.position.set(x, -y, z); o.rotation.z = -(h || 0); o.visible = true; }
   // Fahrtrichtung eines Wegpunkts (Achse und Vorzeichen) als Winkel
@@ -46,8 +55,8 @@
   }
   function verstecken(name) { var e = modelle[name]; if (e) Object.keys(e).forEach(function (k) { e[k].visible = false; }); }
   // Orange Rundumleuchte, blinkt während der Fahrt
-  function rundum(g, z) {
-    var l = R.kasten(-2, -1, z, 0, 1, z + 1.4, rundumMat, g);
+  function rundum(g, x, z) {
+    var l = R.kasten(x - 0.6, -0.6, z, x + 0.6, 0.6, z + 1.2, rundumMat, g);
     l.castShadow = false;
     g.userData.rundum = R.lebt(l);
     return g;
@@ -75,37 +84,38 @@
     var stahlArbeit = s.projekte.some(function (p) { return (p.phase === 'paneele' || p.phase === 'sektionen') && !p.gestoppt; });
     var ausr = s.projekte.filter(function (p) { return (p.phase === 'ausruestung' || p.phase === 'nachbesserung') && !p.gestoppt; });
     torOffen = false;
-    function zeigen(name, weg, v, pausen, aktiv, teile, rundumZ, z, abladen) {
+    function zeigen(name, weg, v, pausen, aktiv, teile, leuchte, z, abladen) {   // leuchte: [x, z] der Rundumleuchte
       var q = fahrt(name, weg, v, pausen, aktiv), voll = !!q.hin;
       // abladen: Ladung verschwindet mitten in der Pause am Ziel (der Brückenkran übernimmt sie)
       if (abladen && voll && fahrten[name].t % (2 * M.wegLaenge(weg) / v + pausen[0] + pausen[1]) > M.wegLaenge(weg) / v + pausen[1] * 0.5) voll = false;
       var g = modell(name, voll ? 'voll' : 'leer', function () {
-        var neu = teileBauen(teile(voll));
-        return rundumZ ? rundum(neu, rundumZ) : neu;
+        var neu = fertigBauen(teile(voll));
+        return leuchte ? rundum(neu, leuchte[0], leuchte[1]) : neu;
       });
+      var c = Math.cos(kurs(q)), sn = Math.sin(kurs(q));
       stellen(g, q.x, q.y, z || 0, kurs(q));
       var blinkt = q.faehrt && (zt.echtT * 3) % 1 < 0.5;
       if (g.userData.rundum) {
         g.userData.rundum.visible = blinkt;
-        if (blinkt) R.lichtPunkt(q.x, q.y, (z || 0) + rundumZ + 1, 10, 'rgba(255,150,40,0.6)');
+        if (blinkt) R.lichtPunkt(q.x + c * leuchte[0], q.y + sn * leuchte[0], (z || 0) + leuchte[1] + 1, 10, 'rgba(255,150,40,0.6)');
       }
       if (hell < 0.55 && q.faehrt) {   // Scheinwerfer
-        var c = Math.cos(kurs(q)), sn = Math.sin(kurs(q)), vorn = name === 'stahl' || name === 'pier' ? 32 : 10;
+        var vorn = name === 'stahl' || name === 'pier' ? 32 : 10;
         R.lichtPunkt(q.x + c * vorn, q.y + sn * vorn, (z || 0) + 4, 14, 'rgba(255,240,200,0.7)');
       }
       if ((name === 'stahl' || name === 'pier') && Math.abs(q.x - M.TOR_X) < 70 && q.y > 340) torOffen = true;
       return q;
     }
-    zeigen('stahl', vonWeiter(W.stahl), 45, [30, 8], stahlArbeit, function (v) { return M.lkwTeile('#2e5d8c', v ? 'stahl' : null); }, 17);
-    zeigen('pier', vonWeiter(W.pier), 50, [40, 10], ausr.length > 0, function (v) { return M.lkwTeile('#c8402e', v ? 'container' : null); });
-    zeigen('stapler', W.stapler, 26, [4, 4], stahlArbeit, function (v) { return M.staplerTeile(v ? '#6f777e' : null); }, 17);
+    zeigen('stahl', vonWeiter(W.stahl), 45, [30, 8], stahlArbeit, function (v) { return [['lkw', '#2e5d8c'], v && ['last_stahl']]; }, [27, 17.2]);
+    zeigen('pier', vonWeiter(W.pier), 50, [40, 10], ausr.length > 0, function (v) { return [['lkw', '#c8402e'], v && ['last_container', '#2e6f9e']]; });
+    zeigen('stapler', W.stapler, 26, [4, 4], stahlArbeit, function (v) { return [['stapler'], [v ? 'gabel_stahl' : 'gabel_leer']]; }, [-4, 16.4]);
     zeigen('pierStapler', W.pierStapler, 26, [5, 5], ausr.some(function (p) { return s.docks.length < 2 || (p.kai || 0) === 0; }),
-      function (v) { return M.staplerTeile(v ? '#b98a4f' : null); }, 17, 2);
+      function (v) { return [['stapler'], [v ? 'gabel_kisten' : 'gabel_leer']]; }, [-4, 16.4], 2);
     [0, 1].forEach(function (i) {
       var p = s.projekte.filter(function (x) { return x.phase === 'dock' && x.dock === i; })[0];
       var arbeit = !!p && !p.gestoppt && I.aktiv(p, 'dock') && I.anteil(p, 'dock') < 0.97;
       if (i >= s.docks.length) { verstecken('block' + i); blockwagen[i] = null; return; }
-      blockwagen[i] = zeigen('block' + i, W['block' + i], 40, [4, 6], arbeit, function (v) { return M.blockwagenTeile(v); }, 12, 0, true);
+      blockwagen[i] = zeigen('block' + i, W['block' + i], 40, [4, 6], arbeit, function (v) { return [['blockwagen'], v && ['last_block']]; }, [27.3, 9.8], 0, true);
     });
   }
 
@@ -293,7 +303,7 @@
     wege.forEach(function (v, i) {
       var weg = v.weg3 || (v.weg3 = stadtWeg(v.weg)), L = M.wegLaenge(weg);
       var q = M.wegPunkt(weg, (zt.echtT * v.v + v.versatz) % L);
-      var g = stadtAutos[i] || (stadtAutos[i] = teileBauen(M.pkwTeile(M.AUTO[(i * 3 + 1) % M.AUTO.length], false), neueGruppe()));
+      var g = stadtAutos[i] || (stadtAutos[i] = pkwBauen(i * 3 + 1));
       stellen(g, q.x, q.y, 0, kurs(q));
       if (hell < 0.55) R.lichtPunkt(q.x + Math.cos(kurs(q)) * 10, q.y + Math.sin(kurs(q)) * 10, 3.5, 12, 'rgba(255,240,200,0.7)');
     });
@@ -436,19 +446,7 @@
   var EMS = { von: -5000, bis: 3000 };   // so weit fahren die Boote, dann tauchen sie am anderen Ende wieder auf
   function bootBauen(art) {
     var B = M.BOOTE[art], g = new T.Group();
-    teileBauen(B.teile, g);
-    if (art === 'segel') {
-      R.walze(2, 0, 5, 42, 0.4, mat('#d8d8d8'), g);
-      [[[2, 41], [2, 7], [-10, 7]], [[2, 36], [12, 4], [2, 6]]].forEach(function (pts, k) {
-        var form = new T.Shape(pts.map(function (p) { return new T.Vector2(p[0], p[1]); }));
-        var segel = new T.Mesh(new T.ShapeGeometry(form), R.mat(k ? '#ecebe5' : '#fbfbf7', { side: T.DoubleSide }));
-        segel.rotation.x = Math.PI / 2;
-        segel.castShadow = true;
-        g.add(segel);
-      });
-    } else {
-      R.kasten(-B.L * 0.4, -1, 24, -B.L * 0.4 + 2, 1, 26, R.lampenMat('#fff0c0'), g);   // Topplicht
-    }
+    g.add(WT.Modelle3D.teil(art === 'segel' ? 'segelboot' : art, null, true));
     // Kielwasser: heller Keil hinter dem Heck
     var kiel = new T.Mesh(kielGeo, kielMat);
     kiel.scale.set(B.L * 1.3, B.L * 0.5, 1);
@@ -460,7 +458,7 @@
   /* Ems-Verkehr mit Ausweichen: Jedes Boot fährt auf seiner Spur, schaut voraus und prüft, ob eigene Schiffe (mit Schleppern,
      Lotsenboot und dem Stück Weg, das sie gleich fahren, aus R.hindernisse()) oder andere Boote im Weg sind. Ist die Spur
      belegt, sucht es die nächste freie Spur seitlich davon; gibt es keine, bremst es und wartet. Danach zurück auf die eigene Spur.
-     Frachter sind echte Schiffsmodelle aus render-3d.js (FORMEN.kuemo/feeder), Segel- und Motorboot einfache Teile. */
+     Frachter sind echte Schiffsmodelle aus render-3d.js (FORMEN.kuemo/feeder), Segel- und Motorboot aus modelle.js. */
   var EMS_SPUR = { links: 1088, rechts: 1362 };
   function bootAnlegen(b, k, nr) {
     var lang = EMS.bis - EMS.von, bt = { b: b, x: b.x, v: Math.abs(b.v), quer: 0, h: b.v > 0 ? Math.PI / 2 : -Math.PI / 2 };
@@ -541,7 +539,7 @@
         if (rr && E && Math.random() < 0.08) E.rauchAus(bt.x + c2 * (rr[0] - bt.L / 2), bt.y + s2 * (rr[0] - bt.L / 2), g.position.z + rr[1], false, 0.8);
       } else {
         stellen(g, bt.x, bt.y, M.WZ + R.gezeit() + bob, bt.h);
-        if (hell < 0.5 && b.art !== 'segel') R.lichtPunkt(bt.x, bt.y, M.WZ + 26, 9, 'rgba(255,230,170,0.7)');
+        if (hell < 0.5 && b.art !== 'segel') R.lichtPunkt(bt.x, bt.y, M.WZ + 6, 7, 'rgba(255,230,170,0.7)');
       }
     });
     bojen.forEach(function (e, i) {
@@ -586,12 +584,12 @@
     });
     gruppe.add(R.buendeln(brigg));
     [[205, '#3d3a33'], [255, '#2d4a5e']].forEach(function (k) {   // Kähne am Ufer
-      var g = new T.Group();
+      var g = WT.Modelle3D.teil('kahn', k[1]);
       g.position.set(k[0], -(Kn.y1 - 5), wz);
-      teileBauen([[-14, -3.5, 0, 14, 3.5, 4.5, k[1], '#6b5a3a'], [-14, -3, 4.5, -8, 3, 7, '#e9e5da', '#7b3b30']], g);
       gruppe.add(g);
     });
-    kanal.boot = teileBauen(M.BOOTE.motorboot.teile, neueGruppe());
+    kanal.boot = WT.Modelle3D.teil('motorboot', null, true);
+    gruppe.add(kanal.boot);
     // Stemmtore der Schleuse: zu = quer über den Kanal, offen = zwei Flügel an der Mauer
     var holz = mat('#4a3b2c');
     Kn.tore.forEach(function (x) {
@@ -808,26 +806,22 @@
       for (var c = 0; c < spalten; c++) plaetze.push({ x: x0 + c * 15 + 7.5, y: y0 + r * abstand + 9, h: r % 2 ? -Math.PI / 2 : Math.PI / 2, rang: R.zufall(r * spalten + c + seed * 100) });
     }
     plaetze.sort(function (a, b) { return a.rang - b.rang; });
-    // Je Autoteil ein InstancedMesh mit passend gerundeter Form (gleiche Teile, nur Lage und Farbe je Auto)
-    var teile = M.pkwTeile('#ffffff', true), lackMat = new T.MeshStandardMaterial({ roughness: 0.45, metalness: 0.2 });
-    var meshes = teile.map(function (t) {
-      var m = new T.InstancedMesh(R.rundForm(t[3] - t[0], t[4] - t[1], t[5] - t[2]), lackMat, plaetze.length);
-      m.castShadow = m.receiveShadow = true;
-      gruppe.add(m);
-      return m;
-    });
-    var o = new T.Object3D(), farbe = new T.Color();
-    plaetze.forEach(function (p, i) {
-      var lack = M.AUTO[Math.floor(R.zufall(i * 7 + seed) * M.AUTO.length)], c = Math.cos(p.h), sn = Math.sin(p.h);
-      teile.forEach(function (t, k) {
-        var u = (t[0] + t[3]) / 2, v = (t[1] + t[4]) / 2;
-        o.position.set(p.x + c * u - sn * v, -(p.y + sn * u + c * v), (t[2] + t[5]) / 2);
-        o.rotation.z = -p.h;
-        o.scale.set(t[3] - t[0], t[4] - t[1], t[5] - t[2]);
+    // Je Automodell ein InstancedMesh (nur Lage und Farbe je Auto)
+    var arten = {}, o = new T.Object3D(), farbe = new T.Color();
+    plaetze.forEach(function (p, i) { var a = PKW[Math.floor(R.zufall(i * 11 + seed + 5) * PKW.length)]; (arten[a] || (arten[a] = [])).push(i); });
+    var meshes = Object.keys(arten).map(function (a) {
+      var m = WT.Modelle3D.viele(a, arten[a].length);
+      arten[a].forEach(function (i, k) {
+        var p = plaetze[i];
+        // etwas schief und ungleich eingeparkt, wie im echten Leben
+        o.position.set(p.x + (R.zufall(i * 5 + seed) - 0.5) * 1.6, -(p.y + (R.zufall(i * 3 + seed) - 0.5) * 2), 0);
+        o.rotation.z = -p.h + (R.zufall(i * 13 + seed) - 0.5) * 0.06;
         o.updateMatrix();
-        meshes[k].setMatrixAt(i, o.matrix);
-        meshes[k].setColorAt(i, farbe.set(t[6] === '#ffffff' ? lack : t[6]));
+        m.setMatrixAt(k, o.matrix);
+        m.setColorAt(k, farbe.set(M.AUTO[Math.floor(R.zufall(i * 7 + seed) * M.AUTO.length)]));
       });
+      gruppe.add(m);
+      return { mesh: m, rang: arten[a] };   // rang: aufsteigend, das wievielte Auto auf dem Parkplatz
     });
     parkplaetze.push({ meshes: meshes, teiler: teiler, min: min, max: max });
   }
@@ -852,7 +846,7 @@
         if (t > 0 && t < 1) {   // Auto: morgens zum Parkplatz, abends weg
           var weg = art === 'kommen' ? SCHICHT_FAHRT : SCHICHT_FAHRT.slice().reverse();
           var q = M.wegPunkt(weg, t * L);
-          var g = schichtAutos[benutzt] || (schichtAutos[benutzt] = teileBauen(M.pkwTeile(M.AUTO[(benutzt * 5 + 2) % M.AUTO.length], false), neueGruppe()));
+          var g = schichtAutos[benutzt] || (schichtAutos[benutzt] = pkwBauen(benutzt * 5 + 2));
           g.visible = true; benutzt++;
           stellen(g, q.x, q.y, 0, kurs(q));
           if (hell < 0.55) R.lichtPunkt(q.x + Math.cos(kurs(q)) * 10, q.y + Math.sin(kurs(q)) * 10, 3.5, 12, 'rgba(255,240,200,0.7)');
@@ -873,7 +867,7 @@
     var anteil = schichtAnteil();
     parkplaetze.forEach(function (p) {
       var autos = Math.round(I.klemm(leute * anteil / p.teiler, p.min * anteil, p.max));
-      p.meshes.forEach(function (m) { m.count = autos; });
+      p.meshes.forEach(function (m) { m.mesh.count = m.rang.filter(function (r) { return r < autos; }).length; });
     });
   }
 

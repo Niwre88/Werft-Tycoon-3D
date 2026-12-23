@@ -1,6 +1,6 @@
 /* ==========================================================================
    Werft-Tycoon – Werftplan: Maße und Lage aller Gebäude, Straßen, Wege,
-   Häuser, Schiffsformen und Fahrzeugteile. Zeichnet nichts, render-3d.js und
+   Häuser und Schiffsformen. Zeichnet nichts, render-3d.js und
    render-3d-leben.js bauen daraus die 3D-Werft (WT.Werftplan.welt()).
 
    Koordinaten: x läuft von den Hallen zum Hafenbecken, y quer dazu, z nach
@@ -46,7 +46,7 @@
   var PIER_X = 670;           // Heck der Schiffe am Pier
   var AUSSER = 2600;          // so weit fahren Schiffe zur Probefahrt hinaus
   var ROH = { rumpf: '#8c4a35', boden: '#7a3d2b', aufbau: '#95563f', schornstein: '#8c4a35', streifen: '#8c4a35', kuppel: '#95563f' };   // rotbraune Grundierung
-  var AUTO = ['#b03a2e', '#2e5d8c', '#d9d9d9', '#2b2b2b', '#c9a227', '#4f7f4a', '#7a7f85', '#f2f2f2', '#6b3e8c'];
+  var AUTO = ['#b03a2e', '#2e5d8c', '#d9d9d9', '#2b2b2b', '#c9a227', '#4f7f4a', '#7a7f85', '#f2f2f2', '#2c3f58'];
 
   // Straßen, Wege und Parkplätze als Rechtecke [x0, y0, x1, y1] (auch für die 3D-Ansicht)
   function strassen() {
@@ -178,60 +178,7 @@
     { art: 'segel', x: 1330, v: -7, y: -600 },
     { art: 'motorboot', x: 1205, v: 46, y: -400 }
   ];
-  var BOOTE = {
-    kies: { L: 130, teile: [[-65, -11, 0, 65, 11, 7, '#24384f', '#3b3f44'], [-50, -9, 7, 44, 9, 12, '#6b5a3a', '#7d6a48'],
-      [-63, -8, 7, -50, 8, 17, '#e9e5da'], [-61, -7, 17, -52, 7, 21, '#2c3e50', '#e9e5da']] },
-    container: { L: 140, teile: (function () {
-      var t = [[-70, -11, 0, 70, 11, 7, '#3b2626', '#3b3f44']], f = ['#b03a2e', '#2e6f9e', '#c9a227', '#4f7f4a', '#d9d9d9', '#7a3b8c', '#c8662e'];
-      for (var k = 0; k < 7; k++) {
-        var u = -52 + k * 16;
-        t.push([u, -10, 7, u + 15, -0.5, 15, f[k % 7]], [u, 0.5, 7, u + 15, 10, 15, f[(k + 3) % 7]]);
-        if (k % 3 !== 1) t.push([u, -10, 15, u + 15, -0.5, 23, f[(k + 5) % 7]]);
-      }
-      return t.concat([[-68, -8, 7, -56, 8, 20, '#e9e5da'], [-66, -7, 20, -58, 7, 24, '#2c3e50', '#e9e5da']]);
-    })() },
-    segel: { L: 26, teile: [[-12, -4, 0, 12, 4, 3, '#f4f4f4', '#d8c9a8'], [-4, -2.5, 3, 4, 2.5, 5.5, '#e0ddd5']] },
-    motorboot: { L: 16, teile: [[-8, -3.5, 0, 8, 3.5, 2.6, '#f4f4f4', '#e9e5da'], [-3, -2.6, 2.6, 2, 2.6, 5.4, '#2c3e50', '#f4f4f4']] }
-  };
-
-  /* ---------- Fahrzeuge ------------------------------------------------------ */
-  // Fahrzeug-Koordinaten: u zeigt nach vorn, v quer dazu. f = { x, y, z, ach: 'x' oder 'y', s: 1 oder -1 }
-  // Teile als Kästen [u0, v0, z0, u1, v1, z1, farbe, dach], von hinten nach vorn gezeichnet
-  function raeder(u, v, r) { return [[u[0] - r, -v - 1.5, 0, u[0] + r, -v, r * 1.4, '#1d1f22'], [u[0] - r, v, 0, u[0] + r, v + 1.5, r * 1.4, '#1d1f22'], [u[1] - r, -v - 1.5, 0, u[1] + r, -v, r * 1.4, '#1d1f22'], [u[1] - r, v, 0, u[1] + r, v + 1.5, r * 1.4, '#1d1f22']]; }
-
-  // Gabelstapler mit Fahrerschutzdach, Hubmast und Gabeln. last: Farbe der Ladung oder null
-  function staplerTeile(last) {
-    var gabel = last ? 3 : 1.5, dunkel = '#2a2a2a';
-    var L = raeder([-4, 5], 4.5, 2).concat([
-      [-8, -4.5, 2, 7, 4.5, 7, '#e8a317', '#f0b52a'], [-9.5, -4.5, 2, -6, 4.5, 9.5, '#3a3f44'],
-      [7, -3.5, 1, 8.5, 3.5, 18, '#4a4f55'], [8.5, -3, gabel, 17, 3, gabel + 0.8, '#5a5f64'],
-      [-4, -4.2, 7, -3.3, -3.5, 15.5, dunkel], [-4, 3.5, 7, -3.3, 4.2, 15.5, dunkel], [3, -4.2, 7, 3.7, -3.5, 15.5, dunkel], [3, 3.5, 7, 3.7, 4.2, 15.5, dunkel],
-      [-4.5, -4.5, 15.5, 4, 4.5, 16.3, dunkel]]);
-    if (last) L.push([9, -4.5, gabel + 0.8, 17, 4.5, gabel + 5, last, I.mischenHex(last, '#ffffff', 0.25)]);
-    return L;
-  }
-  // Selbstfahrender Schwerlasttransporter mit vielen Rädern, bringt Blöcke in die Halle
-  function blockwagenTeile(block) {
-    var L = [];
-    for (var u = -20; u <= 20; u += 8) L.push([u - 2.5, -10, 0, u + 2.5, -7.5, 3.5, '#1d1f22'], [u - 2.5, 7.5, 0, u + 2.5, 10, 3.5, '#1d1f22']);
-    L.push([-24, -9.5, 2.5, 24, 9.5, 6, '#3c4650', '#56616c'], [24, -6, 2.5, 29, 6, 11, '#e0b020', '#e9c449']);
-    if (block) L.push([-19, -9.5, 6, 19, 9.5, 24, '#8b7262', '#a08676']);
-    return L;
-  }
-  // Lastwagen. ladung: 'stahl', 'container' oder null
-  function lkwTeile(farbe, ladung) {
-    var L = raeder([-14, 24], 6, 2.6).concat([[-24, -6, 3, 20, 6, 5.5, '#4a4f55'], [21, -6.5, 2.5, 31, 6.5, 16, farbe, I.mischenHex(farbe, '#ffffff', 0.2)],
-      [30.6, -5.5, 9.5, 31.3, 5.5, 14.5, '#2c3e50']]);
-    if (ladung === 'stahl') L.push([-22, -5.5, 5.5, 18, 5.5, 10, '#6f777e', '#9aa3aa']);
-    if (ladung === 'container') L.push([-23, -6, 5.5, 19, 6, 21, '#2e6f9e', '#3f86b8']);
-    return L;
-  }
-  // Auto. einfach: geparkt, ohne Räder (spart Rechenzeit)
-  function pkwTeile(farbe, einfach) {
-    var hell2 = I.mischenHex(farbe, '#ffffff', 0.2);
-    var L = [[-9, -4, 1.5, 9, 4, 5.2, farbe, hell2], [-5, -3.6, 5.2, 4, 3.6, 8.2, '#2c3e50'], [-4.6, -3.6, 8.2, 3.4, 3.6, 9, farbe, hell2]];
-    return einfach ? L : raeder([-5.5, 5.5], 4, 1.8).concat(L);
-  }
+  var BOOTE = { segel: { L: 26 }, motorboot: { L: 16 } };   // Körper: modelle.js
 
   /* ---------- Wege: Fahrzeuge und Leute pendeln auf festen Strecken -------- */
   function wegLaenge(w) {
@@ -512,8 +459,7 @@
       // für Fahrzeuge, Leute und Verkehr (render-3d-leben.js)
       HORIZONT: HORIZONT, STADT: STADT, TOR_BREITE: TOR_BREITE, STAPEL_X: STAPEL_X, PIERWEG: PIERWEG, WEGE: WEGE, GAENGE: GAENGE, GANG_HELM: GANG_HELM, LATERNEN: LATERNEN,
       STADT_WEGE: STADT_WEGE, VORSTADT_WEGE: VORSTADT_WEGE, SCHAFE: SCHAFE, MOEWEN: MOEWEN, BOJEN: BOJEN, VERKEHR: VERKEHR,
-      vorbau: vorbau, sprung: sprung, BOOTE: BOOTE, AUTO: AUTO, schafHoehe: schafHoehe, wegLaenge: wegLaenge, wegPunkt: wegPunkt, pendel: pendel,
-      staplerTeile: staplerTeile, blockwagenTeile: blockwagenTeile, lkwTeile: lkwTeile, pkwTeile: pkwTeile };
+      vorbau: vorbau, sprung: sprung, BOOTE: BOOTE, AUTO: AUTO, schafHoehe: schafHoehe, wegLaenge: wegLaenge, wegPunkt: wegPunkt, pendel: pendel };
   }
 
   WT.Werftplan = { welt: welt };

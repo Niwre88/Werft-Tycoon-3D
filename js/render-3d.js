@@ -597,9 +597,11 @@
     for (var i = 0; i < 900; i++) setzen(-1560 + zufall(i * 1.31) * (K + 1540), -640 + zufall(i * 2.77) * 1590, 8 + zufall(i * 0.9) * 5);
   }
   function auto(x, y, laengs, farbe, ziel) {
-    var l = laengs ? 9 : 4.6, b = laengs ? 4.6 : 9;
-    kasten(x - l / 2, y - b / 2, 0.6, x + l / 2, y + b / 2, 3, mat(farbe, { roughness: 0.4, metalness: 0.3 }), ziel);
-    kasten(x - l * 0.3, y - b * 0.3, 3, x + l * 0.3, y + b * 0.3, 4.6, mat('#2a3138', { roughness: 0.2 }), ziel);
+    var nr = Math.floor(zufall(x * 0.7 + y) * 3), a = WT.Modelle3D.teil(['limousine', 'kombi', 'kleinwagen'][nr], farbe);
+    a.scale.setScalar(0.62);   // die Häuser im Ort sind kleiner gezeichnet als die Werft
+    a.position.set(x, -y, 0.5);
+    a.rotation.z = (laengs ? 0 : Math.PI / 2) + (zufall(x + y * 0.3) < 0.5 ? Math.PI : 0);
+    ziel.add(a);
   }
 
   /* ---------- Fenster als Bild (nachts leuchten sie über emissiveMap) ------- */
@@ -918,9 +920,10 @@
     }
     zone(z, 'stahllager', S.x0, S.y0, 0, S.x1, S.y1, 25);
     var C = M.CONTAINER, cf = ['#b03a2e', '#2e5d8c', '#c9a227', '#4f7f4a', '#7a7f85'];
-    for (var c = 0; c < 8; c++) {
-      var cx = C.x0 + (c % 2) * 30, cy = C.y0 + Math.floor(c / 2) % 2 * 20, cz = Math.floor(c / 4) * 9;
-      kasten(cx, cy, cz, cx + 28, cy + 18, cz + 9, mat(cf[c % 5]), g);
+    for (var c = 0; c < 5; c++) {   // drei nebeneinander, zwei obendrauf
+      var ct = WT.Modelle3D.teil('last_container', cf[c]);
+      ct.position.set((C.x0 + C.x1) / 2 + zufall(c + 3) * 3, -(C.y0 + 7 + (c % 3) * 12.6 + (c > 2 ? 6 : 0)), (c > 2 ? 14.2 : 0) - 5.85);   // die Ladung liegt im Modell 5,85 hoch (Lkw)
+      g.add(ct);
     }
     // Pier mit Kranschienen, Pollern und Laternen
     var P = M.PIER;
@@ -990,6 +993,7 @@
     });
     toepfe.forEach(function (topf, m) {
       var pos = new Float32Array(topf.n * 3), nor = new Float32Array(topf.n * 3), uvs = new Float32Array(topf.n * 2), n = 0;
+      var extra = m.vertexColors ? { color: new Float32Array(topf.n * 3), aStoff: new Float32Array(topf.n * 3) } : {};   // Modelle aus Blender
       topf.teile.forEach(function (t) {
         var A = t.o.geometry.attributes, idx = t.o.geometry.index, e = t.o.matrixWorld.elements, f = nm.getNormalMatrix(t.o.matrixWorld).elements;
         var P = A.position.array, N = A.normal.array, U = A.uv && A.uv.array;
@@ -1002,12 +1006,14 @@
           var a = f[0] * x + f[3] * y + f[6] * z, b = f[1] * x + f[4] * y + f[7] * z, c = f[2] * x + f[5] * y + f[8] * z, l = Math.sqrt(a * a + b * b + c * c) || 1;
           nor[n * 3] = a / l; nor[n * 3 + 1] = b / l; nor[n * 3 + 2] = c / l;
           if (U) { uvs[n * 2] = U[k * 2]; uvs[n * 2 + 1] = U[k * 2 + 1]; }
+          for (var name in extra) for (var j = 0; j < 3; j++) if (A[name]) extra[name][n * 3 + j] = A[name].array[k * 3 + j];
         }
       });
       var geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
       geo.setAttribute('normal', new T.BufferAttribute(nor, 3));
       geo.setAttribute('uv', new T.BufferAttribute(uvs, 2));
+      Object.keys(extra).forEach(function (name) { geo.setAttribute(name, new T.BufferAttribute(extra[name], 3)); });
       setzen(new T.Mesh(geo, m), g, topf.schatten);
     });
     quelle.traverse(function (o) { if (o.isMesh && !o.geometry.userData.geteilt) o.geometry.dispose(); });
@@ -2490,32 +2496,24 @@
     });
   }
 
-  // Schlepper: kleines Modell, mehrfach verwendet
+  // Schlepper, mehrfach verwendet
   function schlepper(nr, x, y, h) {
     var s = schlepperPool[nr];
     if (!s) {
-      s = schlepperPool[nr] = new T.Group();
-      kasten(-12, -5, -3, 12, 5, 4, mat('#c0392b'), s);
-      kasten(-4, -3.5, 4, 5, 3.5, 10, mat('#f0ede4'), s);
-      kasten(-7, -1.5, 4, -4, 1.5, 13, mat('#222222'), s);
+      s = schlepperPool[nr] = WT.Modelle3D.teil('schlepper', '#c0392b', true);
       welt3.add(s);
     }
     s.visible = true;
     s.position.set(x, -y, M.WZ + gezeit() + Math.sin(zt.echtT * 2 + nr) * 0.6);
     s.rotation.z = -h;
-    if (E && Math.random() < 0.25) E.rauchAus(x - Math.cos(h) * 5.5, y - Math.sin(h) * 5.5, M.WZ + gezeit() + 14, true, 0.6);   // Schlepper arbeiten mit Volldampf
+    if (E && Math.random() < 0.25) E.rauchAus(x - Math.cos(h) * 5.5, y - Math.sin(h) * 5.5, M.WZ + gezeit() + 11.5, true, 0.6);   // Schlepper arbeiten mit Volldampf
   }
 
-  // Lotsenboot: schwarzer Rumpf, weißes Steuerhaus, rote Kennung
+  // Lotsenboot: schwarzer Rumpf, weißes Steuerhaus, orange Kennung
   function lotse(nr, x, y, h) {
     var b = lotsenPool[nr];
     if (!b) {
-      b = lotsenPool[nr] = new T.Group();
-      kasten(-10, -3.5, -2, 10, 3.5, 2.5, mat('#1f2428'), b);
-      kasten(-10, -3.6, 1.6, 10, 3.6, 2.6, mat('#c0392b'), b);
-      kasten(-3, -2.6, 2.5, 5, 2.6, 7, mat('#f0ede4'), b);
-      kasten(-2.6, -2.7, 4.8, 4.6, 2.7, 6.2, mat('#2c4a5e', { metalness: 0.3, roughness: 0.25 }), b);
-      kasten(0, -0.3, 7, 0.6, 0.3, 11, mat('#d9d9d9'), b);
+      b = lotsenPool[nr] = WT.Modelle3D.teil('lotsenboot', '#23282d', true);
       welt3.add(b);
     }
     b.visible = true;
@@ -2678,7 +2676,11 @@
       schlepper(schlepperNr++, m.x + c * (m.L + 28), m.y + sn * (m.L + 28), h);
       schlepper(schlepperNr++, m.x - c * 28, m.y - sn * 28, h);
       // Probefahrt: das Lotsenboot fährt voraus, leicht seitlich versetzt
-      if (lotsenboot) lotse(lotseNr++, m.x + c * (m.L + 75) - sn * (m.B / 2 + 22), m.y + sn * (m.L + 75) + c * (m.B / 2 + 22), h);
+      if (!lotsenboot) return;
+      var lx = m.x + c * (m.L + 75) - sn * (m.B / 2 + 22), ly = m.y + sn * (m.L + 75) + c * (m.B / 2 + 22);
+      // Vor dem anderen Ufer biegt es schon ab, sonst führe es in der Kurve über den Deich
+      var zuviel = Math.max(0, lx - (M.UFER - 25)), ab = Math.sign(wegPunkt(m, 0, WEG_ENDE)[2]);
+      lotse(lotseNr++, lx - zuviel, ly + ab * zuviel, h + (ab * Math.PI / 2 - h) * Math.min(1, zuviel / 40));
     }
     function schiffZone(id, m, h) {
       var c = Math.abs(Math.cos(h)), sn = Math.abs(Math.sin(h)), cx = m.x + Math.cos(h) * m.L / 2, cy = m.y + Math.sin(h) * m.L / 2;
@@ -3407,6 +3409,7 @@
     adventSchalten(s);
     silvester(s, dt);
     regenbogen(s, dt);
+    WT.Modelle3D.licht(Math.max(0, Math.min(1, (0.6 - hell) * 4)));   // Scheinwerfer der Fahrzeuge und Boote
     var leben = WT.Leben3D ? WT.Leben3D.schritt(s, dt, z, wetter, aus) : [];   // Fahrzeuge, Leute, Tiere, Verkehr
     zonen = festeZonen.concat(hallenZonen, ortZonen, dyn, leben);
     fertigungFunken(s);

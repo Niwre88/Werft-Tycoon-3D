@@ -58,6 +58,7 @@ damit das Spiel auch per Doppelklick ohne Server startet.
 | `js/werftplan.js` | Lage und Maße der Werft, Wege, Schiffsformen |
 | `js/render.js` | Funken, Texte, Regen und Licht über dem 3D-Bild |
 | `js/emsfahrt.js`, `js/emsfahrt-3d.js` | Minispiel Emsfahrt (Steuerung und 3D-Bild) |
+| `js/modelle.js`, `js/render-3d-modelle.js` | Fahrzeuge und kleine Boote, gebaut mit Blender (`tools/blender-modelle.py`) |
 | `js/kran.js` | Minispiel am Brückenkran |
 | `js/ui.js`, `js/main.js` | Bedienung, Zeittakt |
 | `js/sound.js`, `js/klangwelt.js`, `js/musik.js` | Töne, Dauergeräusche, Musik |
